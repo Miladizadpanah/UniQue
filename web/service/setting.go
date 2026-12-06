@@ -681,6 +681,13 @@ func (s *SettingService) GetSecret() ([]byte, error) {
 }
 
 func (s *SettingService) SetBasePath(basePath string) error {
+	// Empty means "served at the host root". Store it as empty rather than
+	// rewriting it to "/", so the value the panel reports is the value the
+	// operator set. GetBasePath still resolves empty to "/" for routing.
+	basePath = strings.TrimSpace(basePath)
+	if basePath == "" {
+		return s.setString("webBasePath", "")
+	}
 	if !strings.HasPrefix(basePath, "/") {
 		basePath = "/" + basePath
 	}

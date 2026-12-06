@@ -154,11 +154,18 @@ func (s *AllSetting) CheckValid() error {
 		}
 	}
 
-	if !strings.HasPrefix(s.WebBasePath, "/") {
-		s.WebBasePath = "/" + s.WebBasePath
-	}
-	if !strings.HasSuffix(s.WebBasePath, "/") {
-		s.WebBasePath += "/"
+	// An empty base path is valid and means "the panel is served at the host
+	// root". Keep it empty in the database so Panel Settings shows exactly what
+	// is stored; GetBasePath resolves it to "/" for routing. A non-empty value
+	// still gets its leading and trailing slash. Do not turn "" into "/" here:
+	// that would silently rewrite the operator's choice on every settings save.
+	if s.WebBasePath != "" {
+		if !strings.HasPrefix(s.WebBasePath, "/") {
+			s.WebBasePath = "/" + s.WebBasePath
+		}
+		if !strings.HasSuffix(s.WebBasePath, "/") {
+			s.WebBasePath += "/"
+		}
 	}
 	if !strings.HasPrefix(s.SubPath, "/") {
 		s.SubPath = "/" + s.SubPath

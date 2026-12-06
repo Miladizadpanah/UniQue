@@ -33,6 +33,27 @@ func TestCliSettingMutations(t *testing.T) {
 		t.Errorf("GetBasePath = %q, want /panel/", bp)
 	}
 
+	// Empty means "served at the host root". It must stay empty in the DB so
+	// Panel Settings reports exactly what the operator set, while GetBasePath
+	// still resolves it to "/" for routing.
+	if err := settingService.SetBasePath(""); err != nil {
+		t.Fatalf("SetBasePath(\"\"): %v", err)
+	}
+	if raw, err := settingService.getString("webBasePath"); err != nil || raw != "" {
+		t.Errorf("stored webBasePath = %q (err %v), want empty", raw, err)
+	}
+	if bp, _ := settingService.GetBasePath(); bp != "/" {
+		t.Errorf("GetBasePath after empty = %q, want /", bp)
+	}
+
+	// A whitespace-only value is the same as empty, not a path named " ".
+	if err := settingService.SetBasePath("   "); err != nil {
+		t.Fatalf("SetBasePath(spaces): %v", err)
+	}
+	if raw, _ := settingService.getString("webBasePath"); raw != "" {
+		t.Errorf("stored webBasePath after spaces = %q, want empty", raw)
+	}
+
 	// Create the first admin, verify the password hashes and checks out.
 	if err := userService.UpdateFirstUser("alice", "secret-pw"); err != nil {
 		t.Fatalf("UpdateFirstUser: %v", err)

@@ -239,34 +239,16 @@
 <script>
   const basePath = '{{ .base_path }}';
   // All API/asset call sites use root-absolute URLs ("/panel/api/...",
-  // "/assets/...", "/subscription/..."). The panel is mounted under a base path
-  // (e.g. "/subs/"), so the real route is "/subs/panel/api/...". Axios treats a
-  // leading "/" as absolute and ignores baseURL, which is why a root-absolute
-  // request 404s under a base path. Prepend the base path to any such URL so the
-  // request lands on the route the server actually registered. Relative URLs
-  // (no leading "/") are left alone; they already resolve under the page.
+  // "/assets/...", "/subscription/..."). The panel can be mounted under a base
+  // path (e.g. "/subs/"), and axios' own buildFullPath joins baseURL with any
+  // URL that is not scheme-absolute, including one that starts with a single
+  // "/": with baseURL "/subs/" it turns "/panel/api/x" into
+  // "/subs/panel/api/x". That is the whole fix, and it is why there must be NO
+  // request interceptor here that prepends basePath again. An earlier release
+  // added one on the false premise that axios ignores baseURL for a leading
+  // "/"; the result was "/subs/subs/panel/api/..." and a panel full of 404s.
+  // Do not reintroduce it.
   axios.defaults.baseURL = basePath;
-  if (basePath && basePath !== "/") {
-    axios.interceptors.request.use((config) => {
-      if (typeof config.url !== "string") {
-        return config;
-      }
-      // Only rewrite the request paths the server registers under basePath:
-      // API ("/panel/..."), assets ("/assets/..."), subscriptions
-      // ("/subscription/..."), the WebSocket ("/ws"), and login routes
-      // ("/login", "/getTwoFactorEnable", "/logout"). A favicon or other
-      // host-root document URL must keep resolving against the host, not the
-      // base path, so it is left untouched. Idempotent: an already-prefixed
-      // URL is not stacked again.
-      if (
-        /^\/(panel|assets|subscription|ws|login|getTwoFactorEnable|logout)(\/|$)/.test(config.url)
-          && !config.url.startsWith(basePath)
-      ) {
-        config.url = basePath + config.url;
-      }
-      return config;
-    });
-  }
 </script>
 <script src="{{ .base_path }}assets/js/websocket.js?{{ .asset_ver }}"></script>
 <!-- PWA service worker: caches the panel's static assets so the login page

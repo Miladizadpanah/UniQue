@@ -65,8 +65,13 @@ func main() {
 		`id="subscription-data"`, `data-sid="42"`, `data-host="sub.example.com"`,
 		`id="subscription-links"`, `id="qrcode"`, `id="qrcode-subjson"`, `id="qrcode-subclash"`,
 		`class="sub-brand"`, `class="sub-hero"`, `class="sub-ring"`,
-		`class="sub-quota"`, `class="sub-stats"`, `class="sub-actions"`,
-		`class="sub-link-list"`, `class="sub-link-row"`,
+		// The quota card carries both classes on one element.
+		`class="sub-card sub-quota"`,
+		`class="sub-stats"`, `class="sub-actions"`,
+		`class="sub-link-list"`,
+		// The link row and app cards are v-for loops: the template ships ONE
+		// instance each, which Vue duplicates client-side.
+		`v-for="(link, idx) in links"`,
 		`class="sub-configs"`, `class="sub-config-btn"`, `download="client.ovpn"`,
 		`class="sub-app-grid"`, `class="sub-app-card"`,
 		`class="sub-qr-canvas-wrap"`, `class="sub-footer"`,
@@ -83,15 +88,23 @@ func main() {
 
 	appCards := strings.Count(body, `class="sub-app-card"`)
 	cfgBtns := strings.Count(body, `class="sub-config-btn"`)
-	linkRows := strings.Count(body, `class="sub-link-row"`)
-	fmt.Printf("rendered: app-cards=%d config-btns=%d link-rows=%d bytes=%d\n",
-		appCards, cfgBtns, linkRows, len(body))
+	linkRowTpls := strings.Count(body, `v-for="(link, idx) in links"`)
+	fmt.Printf("rendered: app-card-templates=%d config-btns=%d link-row-templates=%d bytes=%d\n",
+		appCards, cfgBtns, linkRowTpls, len(body))
+	// The config range is server-rendered per element, so both pilot buttons
+	// must appear verbatim.
 	if cfgBtns != 2 {
 		fmt.Printf("EXPECTED 2 config buttons, got %d\n", cfgBtns)
 		fail = true
 	}
-	if linkRows != 2 {
-		fmt.Printf("EXPECTED 2 link rows, got %d\n", linkRows)
+	// The link rows and app cards are v-for loops in Vue, so exactly ONE
+	// instance of each belongs in the server-rendered output.
+	if linkRowTpls != 1 {
+		fmt.Printf("EXPECTED 1 link row template (v-for), got %d\n", linkRowTpls)
+		fail = true
+	}
+	if appCards != 1 {
+		fmt.Printf("EXPECTED 1 app card template (v-for), got %d\n", appCards)
 		fail = true
 	}
 	if fail {

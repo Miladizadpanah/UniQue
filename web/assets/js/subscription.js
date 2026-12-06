@@ -52,20 +52,37 @@
     }
   }
 
-  // The panel's own calendar, in one place: Jalali when the panel is configured
-  // on it (Settings -> datepicker), Gregorian otherwise, as "YYYY/MM/DD | HH:mm:ss".
+  // Which calendar this page renders dates on. The Shamsi (Jalali) calendar is
+  // the default: it is what the panel's own customer-facing screens have always
+  // shown, and the subscription page exists to be read by that customer. The
+  // operator can still force Gregorian through Settings -> datepicker
+  // ("gregorian" / "en"), and a non-Persian panel language follows suit.
+  function useJalali() {
+    const d = (data.datepicker || '').toLowerCase();
+    if (d === 'gregorian' || d === 'en' || d === 'english') return false;
+    if (d === 'jalali' || d === 'fa' || d.indexOf('jalali') !== -1) return true;
+    try {
+      if (typeof LanguageManager !== 'undefined') {
+        if (String(LanguageManager.getLanguage() || '').toLowerCase().startsWith('fa')) return true;
+      }
+    } catch (e) { /* fall through */ }
+    try {
+      if (typeof navigator !== 'undefined' &&
+          String(navigator.language || '').toLowerCase().startsWith('fa')) return true;
+    } catch (e) { /* fall through */ }
+    // Default: Shamsi.
+    return true;
+  }
+
+  // The panel's own calendar, in one place, with the TIME always shown (the
+  // "YYYY/MM/DD | HH:mm:ss" shape the 2.7.0 page used) so a subscriber can see
+  // when the account was last online, not just which day.
   function formatDate(ms) {
     if (!ms || ms <= 0) return '-';
-    let jalali = false;
-    const d = (data.datepicker || '').toLowerCase();
-    if (d === 'jalalian' || d === 'jalali') jalali = true;
-    try {
-      if (!jalali && typeof LanguageManager !== 'undefined') {
-        jalali = String(LanguageManager.getLanguage() || '').toLowerCase().startsWith('fa');
-      }
-    } catch (e) { /* keep Gregorian */ }
+    const jalali = useJalali();
+    const fmt = jalali ? 'jYYYY/jMM/jDD | HH:mm:ss' : 'YYYY/MM/DD | HH:mm:ss';
     if (typeof moment !== 'undefined') {
-      return moment(ms).format(jalali ? 'jYYYY/jMM/jDD | HH:mm:ss' : 'YYYY/MM/DD | HH:mm:ss');
+      return moment(ms).format(fmt);
     }
     return (typeof IntlUtil !== 'undefined') ? IntlUtil.formatDate(ms) : new Date(ms).toLocaleString();
   }
@@ -256,10 +273,8 @@
       viewportWidth: (typeof window !== 'undefined' ? window.innerWidth : 1024),
       // The page is always "as of now"; a static timestamp is enough for the
       // footer and it makes the page honest ("you are seeing data as of X").
-      refreshedAt: new Date().toLocaleString(undefined, {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-      }),
+      // Rendered on the same calendar as the rest of the page.
+      refreshedAt: formatDate(Date.now()),
     },
     async mounted() {
       this.lang = LanguageManager.getLanguage();

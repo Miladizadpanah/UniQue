@@ -17,8 +17,10 @@
  *    1. Brand row (logo + panel name + a floating theme switch)
  *    2. Identity hero: subscriber name, ID chip, status pill, live ring
  *    3. Quota progress bar with used / remaining / total labels
- *    4. Stat grid: up / down / last online / expiry
- *    5. Actions row: copy subscription URL, open in browser, share
+ *    4. Stat grid — a permanent 2x2: down / up, then last online / expiry
+ *      (two wide boxes, so a date and its time are never clipped; dates render
+ *      on the Shamsi calendar by default)
+ *    5. One action: copy the subscription URL
  *    6. Individual link rows (tap to copy) with protocol + server label
  *    7. Config-file pills (OpenVPN / WireGuard / GRE, when applicable)
  *    8. QR grid: Sub / Sub-JSON / Clash (v-show keeps canvases warm)
@@ -215,22 +217,24 @@
   inset: 0;
 }
 
-/* --- stat grid --------------------------------------------------------- */
-/* minmax(0, 1fr) — not 1fr — so a long value ("2026/02/23 | 03:30:00") can
-   never widen its track and push the grid past the viewport. The value cell
-   ellipsizes instead. */
+/* --- stat grid: a permanent 2x2 ------------------------------------------
+   Two columns, not four: a date reads "1405/09/17 | 10:03:00" and a
+   four-across box clips it mid-string. Two wide boxes keep date AND time
+   visible on the same line at every width, and the layout never changes
+   between desktop and phone.
+   minmax(0, 1fr) — not 1fr — so a long value can never widen its track and
+   push the grid past the viewport. */
 .sub-page .sub-stats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--sp-2);
 }
-.sub-page .sub-stats.is-mobile { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sub-page .sub-stat {
   min-width: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) var(--sp-4);
   text-align: center;
   box-shadow: var(--shadow-sm);
 }
@@ -249,46 +253,43 @@
   font-size: var(--fs-md);
   font-weight: var(--fw-semibold);
   color: var(--text);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  /* Wrapped, never clipped: a date + time must be readable in full.
+     overflow-wrap:anywhere keeps a long byte string ("1.2 GiB") or a
+     Gregorian-stamped "2026/12/06 | 23:14:05" inside its box. */
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+  line-height: 1.25;
 }
 
 /* --- action row -------------------------------------------------------- */
-.sub-page .sub-actions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-2);
-}
+.sub-page .sub-actions { text-align: center; }
 .sub-page .sub-action {
+  display: inline-flex;
   min-width: 0;
   min-height: 44px;
-  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
+  padding: 12px 20px;
+  border-radius: var(--radius-pill);
   background: var(--surface);
   border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
   color: var(--text);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   cursor: pointer;
   text-decoration: none;
-  white-space: nowrap;
-  overflow: hidden;
   transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
     background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
-}
-.sub-page .sub-action > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .sub-page .sub-action:hover {
   border-color: var(--accent);
   color: var(--accent);
   transform: translateY(-1px);
 }
+.sub-page .sub-action:active { transform: translateY(0); }
 .sub-page .sub-action .anticon { color: var(--accent); }
 
 /* --- link rows --------------------------------------------------------- */
@@ -510,7 +511,7 @@
   .sub-page .sub-quota { padding: var(--sp-5); }
   .sub-page .sub-stat { padding: var(--sp-3) var(--sp-4); }
   .sub-page .sub-stat-value { font-size: var(--fs-md); }
-  .sub-page .sub-action { padding: 12px 16px; font-size: var(--fs-sm); }
+  .sub-page .sub-action { padding: 12px 24px; font-size: var(--fs-sm); }
   .sub-page .sub-link-row { padding: 12px var(--sp-4); }
   .sub-page .sub-link-name { font-size: var(--fs-sm); }
   .sub-page .sub-link-url { font-size: 11px; }
@@ -541,8 +542,7 @@
   .sub-page .sub-stats { gap: var(--sp-2); }
   .sub-page .sub-stat { padding: var(--sp-2); }
   .sub-page .sub-stat-value { font-size: var(--fs-sm); }
-  .sub-page .sub-actions { gap: var(--sp-2); }
-  .sub-page .sub-action { padding: 10px 8px; font-size: var(--fs-xs); }
+  .sub-page .sub-action { padding: 10px 16px; font-size: var(--fs-xs); }
   .sub-page .sub-link-row { padding: 10px var(--sp-2); }
   .sub-page .sub-link-badge { min-width: 44px; padding: 2px 6px; font-size: 9px; }
   .sub-page .sub-qr-canvas-wrap { width: 140px; height: 140px; padding: 6px; }
@@ -571,8 +571,7 @@
   .sub-page .sub-stat { padding: var(--sp-1) var(--sp-2); }
   .sub-page .sub-stat-label { font-size: 10px; gap: 3px; }
   .sub-page .sub-stat-value { font-size: var(--fs-xs); }
-  .sub-page .sub-actions { grid-template-columns: 1fr; gap: var(--sp-1); }
-  .sub-page .sub-action { padding: 12px 10px; font-size: var(--fs-xs); }
+  .sub-page .sub-action { padding: 12px 14px; font-size: var(--fs-xs); }
   .sub-page .sub-link-row { padding: 8px var(--sp-2); }
   .sub-page .sub-link-name { font-size: var(--fs-xs); }
   .sub-page .sub-link-url { font-size: 9px; }
@@ -745,8 +744,9 @@
       </div>
     </div>
 
-    <!-- Stat grid: up / down / last online / expiry -->
-    <div class="sub-stats" :class="{ 'is-mobile': isMobile }">
+    <!-- Stat grid: down / up on the first row, last online / expiry on the
+         second — a permanent 2x2, so a date and its time always fit. -->
+    <div class="sub-stats">
       <div class="sub-stat">
         <div class="sub-stat-label"><a-icon type="cloud-download"></a-icon>{{ i18n "down" }}</div>
         <div class="sub-stat-value">[[ app.download ]]</div>
@@ -771,16 +771,13 @@
       </div>
     </div>
 
-    <!-- Action row: copy the raw sub URL, open it in a new tab, share. -->
+    <!-- The one action the page needs: copy the raw subscription URL. The
+         "open" and "share" variants were removed — the URL opens itself in
+         any browser, and every other copy target on this page already has its
+         own affordance (the QR codes, the link rows, the app install cards). -->
     <div class="sub-actions" v-if="app.subUrl">
       <a class="sub-action" @click="copy(app.subUrl)">
-        <a-icon type="copy"></a-icon>{{ i18n "subscription.copy" }}
-      </a>
-      <a class="sub-action" @click="open(app.subUrl)">
-        <a-icon type="export"></a-icon>{{ i18n "subscription.openLink" }}
-      </a>
-      <a class="sub-action" @click="share">
-        <a-icon type="share-alt"></a-icon>{{ i18n "subscription.share" }}
+        <a-icon type="copy"></a-icon>{{ i18n "subscription.copyLink" }}
       </a>
     </div>
 

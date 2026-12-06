@@ -269,10 +269,11 @@ idاش source port است؛ همتا آن port را با map خودش resolve و
   - وقتی `BaseUrl` خالی است، به **listen خود snapshot** برمی‌گردد — مگر listen `0.0.0.0` باشد که نمی‌شود
   - پلر خودکشفی BaseUrl در چرخه بعدی آن را ارتقا می‌دهد
 
-### ۲.۶ رفع خطای ۴۰۴ API هنگام استفاده از base_path (v3.0.0)
-- **مسئله**: وقتی پنل زیر base_path غیرخالی (مثلاً `/subs/`) اجرا می‌شد، ۷ تا toast "Request failed with status code 404" روی Overview/Inbounds/Clients/Nodes نمایش داده می‌شد.
-- **ریشه‌یابی**: `common/page.html` مقدار `basePath` را از `{{ .base_path }}` می‌گرفت و آن را به `axios.defaults.baseURL` می‌داد. اما صدها فراخوانی API در کل پنل با مسیر مطلق `/panel/api/...` نوشته شده بودند. axios وقتی URL مطلق باشد (با `/` شروع می‌شود)، `baseURL` را نادیده می‌گیرد. در نتیجه همه درخواست‌ها به ریشه‌ی سرور می‌خوردند به‌جای `/subs/panel/api/...` و سرور ۴۰۴ برمی‌گرداند.
-- **رفع** (`web/html/common/page.html`): یک axios request interceptor اضافه شد که هر URL با پیشوند `/panel/` را به مسیر نسبی تبدیل می‌کند تا axios بتواند `baseURL` را به‌درستی در پیشوند آن بگذارد. همین‌طور `HttpUtil` (در `web/assets/js/util/index.js`) حالا پاسخ‌های ۴۰۴ را به‌صورت بی‌صدا (log-only) برمی‌گرداند تا در صورت ناهماهنگی نسخه‌ی HTML با binary، پیام‌های تکراری نمایش داده نشود.
+### ۲.۶ رفع خطای ۴۰۴ API هنگام استفاده از base_path
+- **مسئله**: وقتی پنل زیر base_path غیرخالی (مثلاً `/subs/`) اجرا می‌شد، همه‌ی درخواست‌های API با مسیر `/subs/subs/panel/api/...` (دو بار `/subs/`) به سرور می‌رفتند و ۴۰۴ می‌گرفتند؛ در نتیجه صفحه‌ها خالی می‌ماندند.
+- **ریشه‌یابی**: `common/page.html` مقدار `basePath` را از `{{ .base_path }}` می‌گرفت و آن را به `axios.defaults.baseURL` می‌داد. خود axios مسیرهای ریشه‌مطلق مثل `/panel/api/x` را با `baseURL` ترکیب می‌کند و `/subs/panel/api/x` می‌سازد. یک request interceptor هم بعداً اضافه شده بود که `basePath` را دستی به همان URL می‌چسباند؛ حاصلش `/subs/subs/panel/api/x` بود. فرض «axios برای URL شروع‌شده با `/` مقدار baseURL را نادیده می‌گیرد» غلط بود.
+- **رفع** (`web/html/common/page.html`): interceptor حذف شد و فقط `axios.defaults.baseURL = basePath;` ماند. یک تست regression (`web/page_basepath_test.go`) اضافه شد که اگر کسی دوباره interceptor یا `config.url = basePath + ...` را وارد کند، تست fail می‌شود. `HttpUtil` هم پاسخ ۴۰۴ را بی‌صدا برمی‌گرداند تا ناهماهنگی نسخه‌ی HTML با binary باعث اسپم نشود.
+- **base_path خالی**: مقدار خالی یعنی «سرو در ریشه‌ی هاست». `webBasePath` خالی در دیتابیس خالی می‌ماند (تا Panel Settings همان چیزی را نشان دهد که ذخیره شده) و `GetBasePath` هنگام مسیریابی آن را به `/` تبدیل می‌کند.
 
 ---
 
@@ -283,7 +284,7 @@ idاش source port است؛ همتا آن port را با map خودش resolve و
 | 1 | **Test step** شکست | `TestDonateAddressesMatchReadme` — README.md به یک 줄 تقلص کرده بود و بخش «## Donate» را نداشت | بازسازی README با ۷ آدرس donate که با `donateAddresses` در کد مطابق دارد |
 | 2 | **Logger permission** | تست‌ها `logger.InitLogger` را بدون root صدا می‌زدند و `/var/log/vpn-ui` قابل‌ساخت نبود | `initTestLogger(t)` در `web/controller` + `VPNUI_LOG_FOLDER` به temp dir + `ensureLogger()` nil-safe در `logger/logger.go` |
 | 3 | **Build step** — `unexpected EOF while looking for matching '"'` | خط `STAMP_REPO="${VPNUI_REPO:-$(... sed -E '...')}"` در `build.sh` — single-quote داخل `$(...)` داخل `"..."` parse bash را خراب می‌کرد | بازنویسی با `${var#prefix}` / `${var%.git}` خالص بدون quote تودرتو |
-| 4 | **404 toasts** با base_path | فراخوانی‌های API با مسیر مطلق `/panel/api/...` نوشته شده بودند و axios `baseURL` را نادیده می‌گرفت | افزودن interceptor برای rewrite مسیرهای `/panel/` + بی‌صدا کردن ۴۰۴ در HttpUtil |
+| 4 | **404 toasts** با base_path | interceptor دستی `basePath` را دوباره به URL اضافه می‌کرد و axios هم `baseURL` را اعمال می‌کرد؛ نتیجه `/subs/subs/panel/...` | حذف interceptor و اتکا به `axios.defaults.baseURL` + تست regression + بی‌صدا کردن ۴۰۴ در HttpUtil |
 
 **نتیجه**: CI run #11 (v2.9.8) و run #42 (v3.0.0) سبز شدند — test + build + release publish.
 

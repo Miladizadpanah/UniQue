@@ -107,7 +107,7 @@
                       <a-button icon="thunderbolt">
                         <template v-if="!isMobile">{{ i18n "pages.inbounds.inboundPresets" }}</template>
                       </a-button>
-                      <a-menu slot="overlay" @click="a => openPresetModal(a)"
+                      <a-menu slot="overlay" @click="a => openPresetModal(a.key)"
                         :theme="themeSwitcher.currentTheme">
                         <a-menu-item v-for="p in presets" :key="p.name" :title="p.description">
                           <a-icon :type="p.recommended ? 'star' : 'bolt'"></a-icon>
@@ -1094,7 +1094,11 @@
         await this.loadPresets();
       },
       // Open the preset options modal: seed the form, show it.
-      async openPresetModal(name) {
+      // Accept either the preset name or ant's menu click event, whose key is
+      // the preset name. Passing the event object straight through used to leave
+      // `name` as an object, so find() never matched and the click appeared dead.
+      async openPresetModal(arg) {
+        const name = typeof arg === 'string' ? arg : (arg && arg.key);
         await this.loadPresets();
         const preset = this.presets.find(p => p.name === name);
         if (!preset) return;

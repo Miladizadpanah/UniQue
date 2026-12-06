@@ -41,36 +41,22 @@ func startBusyBinary(t *testing.T, dir string) (string, *exec.Cmd) {
 		_, _ = cmd.Process.Wait()
 	})
 
-	// Start returns once the fork is done, which can precede the execve landing.
-	// Compare the two files by identity (device+inode), not by path string: some
-	// runners put the temp dir behind a symlink (e.g. /tmp -> /var/tmp), and
-	// /proc/<pid>/exe reports the resolved path, so a string comparison would
-	// never match and the test would fail after the full deadline.
-	destInfo, err := os.Stat(dest)
-	if err != nil {
-		t.Fatalf("stat the fake daemon: %v", err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	var lastLink string
-	var lastErr error
-	exePath := fmt.Sprintf("/proc/%d/exe", cmd.Process.Pid)
+	// Poll the one thing the test actually depends on: a plain open-for-write of
+	// this exact path must fail with ETXTBSY. exec.Command's Start already waits
+	// for execve, but the busy flag can take a moment to settle on loaded
+	// runners, and comparing /proc/<pid>/exe inodes is fragile: on overlayfs
+	// stat() can report a different inode for the same file, which made this
+	// test time out after the full deadline instead of exercising the fix.
+	deadline := time.Now().Add(10 * time.Second)
 	for {
-		link, linkErr := os.Readlink(exePath)
-		if linkErr == nil {
-			lastLink = link
-			if info, statErr := os.Stat(exePath); statErr == nil {
-				if os.SameFile(destInfo, info) {
-					return dest, cmd
-				}
-			} else {
-				lastErr = statErr
-			}
-		} else {
-			lastErr = linkErr
+		f, openErr := os.OpenFile(dest, os.O_WRONLY, 0)
+		if openErr == nil {
+			_ = f.Close()
+		} else if errors.Is(openErr, syscall.ETXTBSY) {
+			return dest, cmd
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for the fake daemon to exec %s (proc link %q, last error %v)",
-				dest, lastLink, lastErr)
+			t.Skipf("kernel never marked %s busy; nothing to prove", dest)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

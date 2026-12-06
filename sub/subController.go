@@ -257,7 +257,6 @@ func (a *SUBController) subs(c *gin.Context) {
 				"title":           "subscription.title",
 				"cur_ver":         config.GetVersion(),
 				"asset_ver":       config.GetAssetVersion(),
-				"host":            page.Host,
 				"base_path":       page.BasePath,
 				"sId":             page.SId,
 				"download":        page.Download,
@@ -277,6 +276,7 @@ func (a *SUBController) subs(c *gin.Context) {
 				"subClashUrl":     page.SubClashUrl,
 				"result":          page.Result,
 				"configs":         page.Configs,
+				"host":            page.Host,
 			})
 			return
 		}

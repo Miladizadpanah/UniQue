@@ -6,25 +6,78 @@
 <script src="{{ .base_path }}assets/js/util/index.js?{{ .asset_ver }}"></script>
 <script src="{{ .base_path }}assets/qrcode/qrious2.min.js?{{ .asset_ver }}"></script>
 <style>
-/* Modern subscription page: one centered column, glassy cards on the panel's
-   own design tokens (tokens.css), a gradient hero with a live usage ring, and
-   tap-to-copy link rows. All classes are scoped under .sub-page so the panel
-   UI is untouched. The QR canvases stay in the DOM (v-show, not v-if) because
-   QRious binds them once at mount. */
+/* ==================================================================
+ *  UniQue Pro subscription page
+ *
+ *  A glassy single-column card stack on the panel's own design tokens
+ *  (tokens.css / light & dark themes). Every class is scoped under
+ *  .sub-page so the panel UI is untouched.
+ *
+ *  What it shows, top to bottom:
+ *    1. Brand row (logo + panel name + a floating theme switch)
+ *    2. Identity hero: subscriber name, ID chip, status pill, live ring
+ *    3. Quota progress bar with used / remaining / total labels
+ *    4. Stat grid: up / down / last online / expiry
+ *    5. Actions row: copy subscription URL, open in browser, share
+ *    6. Individual link rows (tap to copy) with protocol + server label
+ *    7. Config-file pills (OpenVPN / WireGuard / GRE, when applicable)
+ *    8. QR grid: Sub / Sub-JSON / Clash (v-show keeps canvases warm)
+ *    9. App install grid (V2Box, V2RayNG, Sing-box, Shadowrocket, ...)
+ *   10. Footer: panel version, updated-at stamp
+ *
+ *  QR canvases stay in the DOM (v-show, not v-if) because QRious binds
+ *  them once at mount.
+ * ================================================================== */
 .sub-page {
   min-height: 100vh;
-  background: var(--bg);
-  padding: var(--sp-5) var(--sp-4) var(--sp-10);
+  background:
+    radial-gradient(120% 80% at 20% -10%, var(--accent-weak), transparent 60%),
+    radial-gradient(100% 80% at 90% 110%, var(--accent-weak), transparent 55%),
+    var(--bg);
+  padding: var(--sp-6) var(--sp-4) var(--sp-10);
 }
 .sub-page .sub-wrap {
-  max-width: 560px;
+  max-width: 620px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
+  gap: var(--sp-4);
 }
 
-/* --- hero ------------------------------------------------------------------ */
+/* --- brand row -------------------------------------------------------- */
+.sub-page .sub-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 0 var(--sp-2);
+}
+.sub-page .sub-brand-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-strong) 100%);
+  color: var(--on-accent);
+  font-size: 22px;
+  font-weight: var(--fw-bold);
+  box-shadow: var(--shadow-md);
+}
+.sub-page .sub-brand-text { display: flex; flex-direction: column; line-height: 1.1; min-width: 0; }
+.sub-page .sub-brand-name {
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sub-page .sub-brand-sub {
+  margin-top: 3px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.sub-page .sub-brand .bo-theme-toggle { margin-inline-start: auto; }
+
+/* --- identity hero ----------------------------------------------------- */
 .sub-page .sub-hero {
   position: relative;
   overflow: hidden;
@@ -40,45 +93,46 @@
   box-shadow: var(--shadow-md);
 }
 .sub-page .sub-hero-title {
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semibold);
+  font-size: var(--fs-xl, 22px);
+  font-weight: var(--fw-bold);
   line-height: var(--lh-tight);
 }
 .sub-page .sub-hero-id {
-  margin-top: var(--sp-1);
+  margin-top: var(--sp-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
-  opacity: 0.85;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(0,0,0,0.18);
 }
 .sub-page .sub-hero-status {
   margin-top: var(--sp-2);
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px;
+  padding: 4px 12px;
   border-radius: var(--radius-pill);
-  background: rgba(0, 0, 0, 0.18);
+  background: rgba(0,0,0,0.18);
   font-size: var(--fs-xs);
   font-weight: var(--fw-medium);
 }
-.sub-page .sub-hero-status.is-active { background: var(--ok-weak, rgba(0, 0, 0, 0.22)); }
-.sub-page .sub-hero-status.is-inactive { background: var(--error-weak, rgba(0, 0, 0, 0.22)); }
+.sub-page .sub-hero-status.is-active { background: var(--ok-weak, rgba(0,0,0,0.22)); }
+.sub-page .sub-hero-status.is-inactive { background: var(--error-weak, rgba(0,0,0,0.22)); }
 
 /* usage ring, right side of the hero */
 .sub-page .sub-ring {
   position: relative;
-  width: 96px;
-  height: 96px;
+  width: 104px;
+  height: 104px;
   margin-inline-start: auto;
   flex: 0 0 auto;
 }
 .sub-page .sub-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
-.sub-page .sub-ring circle {
-  fill: none;
-  stroke-width: 8;
-  cx: 50; cy: 50; r: 44;
-}
-.sub-page .sub-ring-track { stroke: rgba(0, 0, 0, 0.18); }
+.sub-page .sub-ring circle { fill: none; stroke-width: 9; cx: 50; cy: 50; r: 44; }
+.sub-page .sub-ring-track { stroke: rgba(0,0,0,0.18); }
 .sub-page .sub-ring-value {
   stroke: var(--on-accent);
   stroke-linecap: round;
@@ -95,56 +149,9 @@
   font-size: var(--fs-md);
   line-height: 1.1;
 }
-.sub-page .sub-ring-label small { font-size: 9px; font-weight: var(--fw-normal); opacity: 0.8; }
+.sub-page .sub-ring-label small { font-size: 10px; font-weight: var(--fw-normal); opacity: 0.8; }
 
-/* --- stat chips ------------------------------------------------------------- */
-.sub-page .sub-stats {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--sp-2);
-}
-.sub-page .sub-stats.is-unlimited { grid-template-columns: repeat(2, 1fr); }
-.sub-page .sub-stat {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: var(--sp-2) var(--sp-3);
-  text-align: center;
-  box-shadow: var(--shadow-sm);
-}
-.sub-page .sub-stat-label {
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-tight);
-}
-.sub-page .sub-stat-value {
-  margin-top: 2px;
-  font-family: var(--font-mono);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-semibold);
-  color: var(--text);
-}
-
-/* --- meta chips -------------------------------------------------------------- */
-.sub-page .sub-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-}
-.sub-page .sub-meta-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  padding: 5px 12px;
-  font-size: var(--fs-xs);
-  color: var(--text-2);
-}
-.sub-page .sub-meta-chip .anticon { color: var(--accent); }
-
-/* --- generic card ------------------------------------------------------------ */
+/* --- generic card ------------------------------------------------------ */
 .sub-page .sub-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -160,29 +167,167 @@
   margin-bottom: var(--sp-3);
 }
 .sub-page .sub-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
   color: var(--text-2);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+.sub-page .sub-card-title .anticon { color: var(--accent); }
 
-/* --- link rows --------------------------------------------------------------- */
+/* --- quota bar --------------------------------------------------------- */
+.sub-page .sub-quota { padding: var(--sp-4); }
+.sub-page .sub-quota-labels {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.sub-page .sub-quota-labels b {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+.sub-page .sub-quota-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.sub-page .sub-quota-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-strong));
+  transition: width var(--dur-med, 0.4s) var(--ease);
+}
+.sub-page .sub-quota.is-unlimited .sub-quota-bar { background: repeating-linear-gradient(45deg, var(--surface-2) 0 10px, var(--surface-3) 10px 20px); }
+.sub-page .sub-quota.is-unlimited .sub-quota-fill { display: none; }
+.sub-page .sub-quota.is-unlimited .sub-quota-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+/* --- stat grid --------------------------------------------------------- */
+/* minmax(0, 1fr) — not 1fr — so a long value ("2026/02/23 | 03:30:00") can
+   never widen its track and push the grid past the viewport. The value cell
+   ellipsizes instead. */
+.sub-page .sub-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+.sub-page .sub-stats.is-mobile { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sub-page .sub-stat {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--sp-2) var(--sp-3);
+  text-align: center;
+  box-shadow: var(--shadow-sm);
+}
+.sub-page .sub-stat-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-tight);
+}
+.sub-page .sub-stat-label .anticon { color: var(--accent); }
+.sub-page .sub-stat-value {
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* --- action row -------------------------------------------------------- */
+.sub-page .sub-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+.sub-page .sub-action {
+  min-width: 0;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.sub-page .sub-action > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sub-page .sub-action:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: translateY(-1px);
+}
+.sub-page .sub-action .anticon { color: var(--accent); }
+
+/* --- link rows --------------------------------------------------------- */
+/* The list is a plain block so CSS columns can flow the rows into two
+   columns on a wide screen (break-inside: keep each row intact). */
+.sub-page .sub-link-list { display: block; }
 .sub-page .sub-link-row {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   width: 100%;
+  min-height: 44px;
   text-align: start;
   padding: 10px var(--sp-3);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--surface-2);
   cursor: pointer;
+  break-inside: avoid;
+  -webkit-column-break-inside: avoid;
+  page-break-inside: avoid;
   transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
 }
-.sub-page .sub-link-row + .sub-link-row { margin-top: var(--sp-2); }
+.sub-page .sub-link-list > .sub-link-row + .sub-link-row { margin-top: var(--sp-2); }
 .sub-page .sub-link-row:hover { border-color: var(--accent); background: var(--surface); }
+.sub-page .sub-link-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 52px;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: var(--fw-bold);
+  font-family: var(--font-mono);
+  letter-spacing: 0.02em;
+}
 .sub-page .sub-link-host {
   min-width: 0;
   flex: 1;
@@ -194,22 +339,18 @@
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .sub-page .sub-link-url {
   font-family: var(--font-mono);
   font-size: 10px;
   color: var(--text-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .sub-page .sub-link-copy { color: var(--text-3); transition: color var(--dur-fast) var(--ease); }
 .sub-page .sub-link-row:hover .sub-link-copy { color: var(--accent); }
 
-/* --- QR ---------------------------------------------------------------------- */
+/* --- QR ---------------------------------------------------------------- */
 .sub-page .sub-qr {
   display: flex;
   justify-content: center;
@@ -232,9 +373,9 @@
   padding: 2px 10px;
 }
 .sub-page .sub-qr-canvas-wrap {
-  width: 180px;
-  height: 180px;
-  padding: 10px;
+  width: 160px;
+  height: 160px;
+  padding: 8px;
   background: #fff;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
@@ -244,12 +385,12 @@
 }
 .sub-page .sub-qr-canvas-wrap:hover { border-color: var(--accent); }
 .sub-page .sub-qr-canvas-wrap canvas {
-  width: 160px !important;
-  height: 160px !important;
+  width: 144px !important;
+  height: 144px !important;
   image-rendering: pixelated;
 }
 
-/* --- config file pills ------------------------------------------------------- */
+/* --- config file pills ------------------------------------------------- */
 .sub-page .sub-configs {
   display: flex;
   flex-wrap: wrap;
@@ -267,23 +408,26 @@
   color: var(--text);
   font-size: var(--fs-xs);
   font-weight: var(--fw-medium);
-  line-height: var(--lh-tight);
+  text-decoration: none;
   transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .sub-page .sub-config-btn:hover { border-color: var(--accent); color: var(--accent); }
 .sub-page .sub-config-btn .anticon { color: var(--accent); }
 
-/* --- app install grid ---------------------------------------------------------- */
+/* --- app install grid --------------------------------------------------- */
+/* Exactly three cards per row so the section reads as a tidy grid
+   (3 + 3 + ...), not a ragged single ribbon. */
 .sub-page .sub-app-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--sp-2);
 }
 .sub-page .sub-app-card {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  padding: var(--sp-2) var(--sp-3);
+  padding: 10px 12px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--surface-2);
@@ -305,8 +449,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: var(--radius-sm);
   background: var(--accent-weak);
   color: var(--accent);
@@ -321,32 +465,244 @@
 }
 .sub-page .sub-app-go {
   color: var(--text-3);
-  transition: color var(--dur-fast) var(--ease),
-    transform var(--dur-fast) var(--ease);
+  transition: color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 .sub-page .sub-app-card:hover .sub-app-go {
   color: var(--accent);
   transform: translateX(2px);
 }
 
-/* mobile: two-column stats only under 400px keeps a single column everywhere */
-@media (max-width: 400px) {
-  .sub-page .sub-stats,
-  .sub-page .sub-stats.is-unlimited { grid-template-columns: repeat(2, 1fr); }
+/* --- footer ------------------------------------------------------------- */
+.sub-page .sub-footer {
+  text-align: center;
+  padding: var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
 }
+.sub-page .sub-footer .anticon { color: var(--accent); }
+
+/* ========================================================================
+ *  Mobile / small-screen refinements
+ *  Breakpoints: 576 (mobile-lg), 480, 400, 375 (iPhone SE / mini)
+ *  All use design tokens (--sp-*, --fs-*, --radius-*) so they stay in sync
+ *  with the panel's 2.7.0 theme.
+ * ======================================================================== */
+
+/* ========================================================================
+ *  Wide screens (desktop)
+ *  The page is a single card stack, so on a big monitor it must not look
+ *  like a thin lonely ribbon: the column widens, the link rows flow into
+ *  two columns, and the hero gets more presence.
+ * ======================================================================== */
+@media (min-width: 900px) {
+  .sub-page { padding: var(--sp-8) var(--sp-6) var(--sp-10); }
+  .sub-page .sub-wrap { max-width: 820px; gap: var(--sp-5); }
+  .sub-page .sub-brand { padding: 0 var(--sp-2); }
+  .sub-page .sub-brand-logo { width: 52px; height: 52px; font-size: 26px; }
+  .sub-page .sub-brand-name { font-size: var(--fs-xl, 22px); }
+  .sub-page .sub-hero { padding: var(--sp-6); gap: var(--sp-5); }
+  .sub-page .sub-hero-title { font-size: var(--fs-2xl, 28px); }
+  .sub-page .sub-ring { width: 124px; height: 124px; }
+  .sub-page .sub-ring circle { stroke-width: 9; r: 44; }
+  .sub-page .sub-ring-label { font-size: var(--fs-lg); }
+  .sub-page .sub-ring-label small { font-size: 11px; }
+  .sub-page .sub-card { padding: var(--sp-5); }
+  .sub-page .sub-quota { padding: var(--sp-5); }
+  .sub-page .sub-stat { padding: var(--sp-3) var(--sp-4); }
+  .sub-page .sub-stat-value { font-size: var(--fs-md); }
+  .sub-page .sub-action { padding: 12px 16px; font-size: var(--fs-sm); }
+  .sub-page .sub-link-row { padding: 12px var(--sp-4); }
+  .sub-page .sub-link-name { font-size: var(--fs-sm); }
+  .sub-page .sub-link-url { font-size: 11px; }
+  .sub-page .sub-link-badge { min-width: 58px; font-size: 11px; }
+  /* two columns of link rows on a wide screen */
+  .sub-page .sub-link-list {
+    columns: 2;
+    column-gap: var(--sp-3);
+  }
+  .sub-page .sub-link-list > .sub-link-row + .sub-link-row { margin-top: var(--sp-2); }
+  .sub-page .sub-qr-canvas-wrap { width: 172px; height: 172px; }
+  .sub-page .sub-qr-canvas-wrap canvas { width: 156px !important; height: 156px !important; }
+  .sub-page .sub-app-card { padding: 12px 16px; font-size: var(--fs-sm); }
+  .sub-page .sub-app-icon { width: 34px; height: 34px; }
+}
+
+/* --- 576px: tablet-ish / large phones landscape -------------------------- */
+@media (max-width: 576px) {
+  .sub-page { padding: var(--sp-5) var(--sp-3) var(--sp-8); }
+  .sub-page .sub-wrap { gap: var(--sp-3); }
+  .sub-page .sub-hero { padding: var(--sp-4); gap: var(--sp-3); }
+  .sub-page .sub-hero-title { font-size: var(--fs-lg); }
+  .sub-page .sub-ring { width: 88px; height: 88px; }
+  .sub-page .sub-ring circle { stroke-width: 8; r: 38; }
+  .sub-page .sub-quota { padding: var(--sp-3); }
+  .sub-page .sub-quota-labels { font-size: var(--fs-xs); }
+  .sub-page .sub-quota-labels b { font-size: var(--fs-xs); }
+  .sub-page .sub-stats { gap: var(--sp-2); }
+  .sub-page .sub-stat { padding: var(--sp-2); }
+  .sub-page .sub-stat-value { font-size: var(--fs-sm); }
+  .sub-page .sub-actions { gap: var(--sp-2); }
+  .sub-page .sub-action { padding: 10px 8px; font-size: var(--fs-xs); }
+  .sub-page .sub-link-row { padding: 10px var(--sp-2); }
+  .sub-page .sub-link-badge { min-width: 44px; padding: 2px 6px; font-size: 9px; }
+  .sub-page .sub-qr-canvas-wrap { width: 140px; height: 140px; padding: 6px; }
+  .sub-page .sub-qr-canvas-wrap canvas { width: 128px !important; height: 128px !important; }
+  .sub-page .sub-app-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sub-page .sub-app-card { padding: 8px 10px; font-size: var(--fs-xs); }
+}
+
+/* --- 480px: standard phones portrait ------------------------------------ */
+@media (max-width: 480px) {
+  .sub-page { padding: var(--sp-4) var(--sp-3) var(--sp-6); }
+  .sub-page .sub-brand { gap: var(--sp-2); padding: 0 var(--sp-1); }
+  .sub-page .sub-brand-logo { width: 40px; height: 40px; font-size: 20px; }
+  .sub-page .sub-brand-name { font-size: var(--fs-md); }
+  .sub-page .sub-hero { padding: var(--sp-3); gap: var(--sp-2); }
+  .sub-page .sub-hero-title { font-size: var(--fs-md); }
+  .sub-page .sub-hero-id { font-size: var(--fs-xs); padding: 2px 8px; }
+  .sub-page .sub-hero-status { font-size: 11px; padding: 3px 10px; }
+  .sub-page .sub-ring { width: 76px; height: 76px; }
+  .sub-page .sub-ring circle { stroke-width: 7; r: 32; }
+  .sub-page .sub-ring-label { font-size: var(--fs-sm); }
+  .sub-page .sub-ring-label small { font-size: 9px; }
+  .sub-page .sub-quota { padding: var(--sp-2); }
+  .sub-page .sub-quota-bar { height: 8px; }
+  .sub-page .sub-stats { grid-template-columns: repeat(2, 1fr); gap: var(--sp-1); }
+  .sub-page .sub-stat { padding: var(--sp-1) var(--sp-2); }
+  .sub-page .sub-stat-label { font-size: 10px; gap: 3px; }
+  .sub-page .sub-stat-value { font-size: var(--fs-xs); }
+  .sub-page .sub-actions { grid-template-columns: 1fr; gap: var(--sp-1); }
+  .sub-page .sub-action { padding: 12px 10px; font-size: var(--fs-xs); }
+  .sub-page .sub-link-row { padding: 8px var(--sp-2); }
+  .sub-page .sub-link-name { font-size: var(--fs-xs); }
+  .sub-page .sub-link-url { font-size: 9px; }
+  .sub-page .sub-qr { gap: var(--sp-2); }
+  .sub-page .sub-qr-canvas-wrap { width: 120px; height: 120px; padding: 5px; }
+  .sub-page .sub-qr-canvas-wrap canvas { width: 110px !important; height: 110px !important; }
+  .sub-page .sub-qr-tag { font-size: 10px; padding: 2px 8px; }
+  .sub-page .sub-app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-1); }
+  .sub-page .sub-app-card { padding: 8px; }
+  .sub-page .sub-app-icon { width: 26px; height: 26px; }
+  .sub-page .sub-config-btn { padding: 7px 12px; font-size: 10px; }
+}
+
+/* --- 400px: small phones (iPhone SE, mini) ------------------------------ */
+@media (max-width: 400px) {
+  .sub-page { padding: var(--sp-3) var(--sp-2) var(--sp-5); }
+  .sub-page .sub-wrap { gap: var(--sp-2); }
+  .sub-page .sub-brand { padding: 0; }
+  .sub-page .sub-brand-logo { width: 36px; height: 36px; font-size: 18px; }
+  .sub-page .sub-brand-name { font-size: var(--fs-sm); }
+  .sub-page .sub-brand-sub { font-size: 10px; }
+  .sub-page .sub-hero { padding: var(--sp-2); }
+  .sub-page .sub-hero-title { font-size: var(--fs-sm); }
+  .sub-page .sub-ring { width: 68px; height: 68px; }
+  .sub-page .sub-ring circle { stroke-width: 6; r: 28; }
+  .sub-page .sub-ring-label { font-size: var(--fs-xs); }
+  .sub-page .sub-quota-labels { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .sub-page .sub-stats { gap: var(--sp-1); }
+  .sub-page .sub-stat { padding: var(--sp-1); }
+  .sub-page .sub-card { padding: var(--sp-2); }
+  .sub-page .sub-card-head { margin-bottom: var(--sp-2); }
+  .sub-page .sub-card-title { font-size: var(--fs-xs); }
+  .sub-page .sub-link-row { padding: 8px var(--sp-1); }
+  .sub-page .sub-link-badge { min-width: 40px; font-size: 8px; }
+  .sub-page .sub-qr-canvas-wrap { width: 100px; height: 100px; padding: 4px; }
+  .sub-page .sub-qr-canvas-wrap canvas { width: 92px !important; height: 92px !important; }
+  .sub-page .sub-app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sub-page .sub-app-card { padding: 6px 8px; font-size: 10px; }
+  .sub-page .sub-app-icon { width: 24px; height: 24px; }
+  .sub-page .sub-footer { font-size: 10px; }
+}
+
+/* --- 375px: iPhone SE / mini (extra tight) ------------------------------ */
+@media (max-width: 375px) {
+  .sub-page { padding: var(--sp-2) var(--sp-1) var(--sp-4); }
+  .sub-page .sub-ring { width: 60px; height: 60px; }
+  .sub-page .sub-ring circle { stroke-width: 5; r: 24; }
+  .sub-page .sub-qr-canvas-wrap { width: 90px; height: 90px; padding: 3px; }
+  .sub-page .sub-qr-canvas-wrap canvas { width: 84px !important; height: 84px !important; }
+  .sub-page .sub-app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sub-page .sub-app-card { padding: 6px; gap: 6px; }
+  .sub-page .sub-app-name { font-size: 10px; }
+}
+
+/* --- Safe-area insets for notched phones (iPhone X+, Android gestures) -- */
+@supports (padding: max(0px)) {
+  .sub-page {
+    padding-left: max(var(--sp-4), env(safe-area-inset-left));
+    padding-right: max(var(--sp-4), env(safe-area-inset-right));
+    padding-bottom: max(var(--sp-10), env(safe-area-inset-bottom));
+  }
+  @media (max-width: 576px) {
+    .sub-page {
+      padding-left: max(var(--sp-3), env(safe-area-inset-left));
+      padding-right: max(var(--sp-3), env(safe-area-inset-right));
+      padding-bottom: max(var(--sp-8), env(safe-area-inset-bottom));
+    }
+  }
+  @media (max-width: 480px) {
+    .sub-page {
+      padding-left: max(var(--sp-3), env(safe-area-inset-left));
+      padding-right: max(var(--sp-3), env(safe-area-inset-right));
+      padding-bottom: max(var(--sp-6), env(safe-area-inset-bottom));
+    }
+  }
+  @media (max-width: 400px) {
+    .sub-page {
+      padding-left: max(var(--sp-2), env(safe-area-inset-left));
+      padding-right: max(var(--sp-2), env(safe-area-inset-right));
+      padding-bottom: max(var(--sp-5), env(safe-area-inset-bottom));
+    }
+  }
+}
+
+/* --- Touch target minimums (44x44) -------------------------------------- */
+@media (pointer: coarse) {
+  .sub-page .sub-action,
+  .sub-page .sub-link-row,
+  .sub-page .sub-config-btn,
+  .sub-page .sub-app-card,
+  .sub-page .sub-qr-canvas-wrap,
+  .sub-page .bo-theme-toggle {
+    min-height: 44px;
+  }
+  .sub-page .sub-link-row { padding-top: 12px; padding-bottom: 12px; }
+  .sub-page .sub-action { padding-top: 12px; padding-bottom: 12px; }
+}
+
+/* --- RTL fine-tunes (host stays LTR) ------------------------------------ */
+.sub-page[dir="rtl"] .sub-brand-sub,
+.sub-page[dir="rtl"] .sub-link-url,
+.sub-page[dir="rtl"] .sub-qr-tag { direction: ltr; text-align: left; }
+.sub-page[dir="rtl"] .sub-hero-id { direction: ltr; }
+.sub-page[dir="rtl"] .sub-ring-label { direction: ltr; }
+
 </style>
 {{ template "page/head_end" .}}
 
 {{ template "page/body_start" .}}
-<a-layout id="app" v-cloak :class="themeSwitcher.currentTheme + ' sub-page'">
+<a-layout id="app" v-cloak :class="themeSwitcher.currentTheme + ' sub-page'"
+  :dir="rtl ? 'rtl' : 'ltr'">
   <div class="sub-wrap">
 
-    <!-- Hero: identity, live status and quota at a glance. The ring is a plain
-         SVG (no chart lib) with the dash offset computed inline from the bytes. -->
+    <!-- Brand row: who is serving this page. The logo glyph is "U" for UniQue;
+         the host string (if the operator set one) sits under it. -->
+    <div class="sub-brand">
+      <div class="sub-brand-logo">U</div>
+      <div class="sub-brand-text">
+        <span class="sub-brand-name">{{ i18n "subscription.title" }}</span>
+        <span class="sub-brand-sub" v-if="host">[[ host ]]</span>
+      </div>
+      <a-theme-switch></a-theme-switch>
+    </div>
+
+    <!-- Identity hero: name, ID chip, status pill, live usage ring. The ring is
+         a plain SVG (no chart lib) with the dash offset computed inline from the
+         bytes; it animates on the .sub-ring-value transition. -->
     <div class="sub-hero">
       <div style="min-width: 0">
-        <div class="sub-hero-title">{{ i18n "subscription.title" }}</div>
-        <div class="sub-hero-id">#[[ app.sId ]]</div>
+        <div class="sub-hero-title">#[[ app.sId ]]</div>
         <div class="sub-hero-status"
           :class="isUnlimited ? '' : (isActive ? 'is-active' : 'is-inactive')">
           <a-icon :type="isUnlimited ? 'infinity' : (isActive ? 'check-circle' : 'close-circle')"></a-icon>
@@ -361,68 +717,95 @@
           <circle class="sub-ring-track" cx="50" cy="50" r="44"></circle>
           <circle class="sub-ring-value" cx="50" cy="50" r="44"
             stroke-dasharray="276.46"
-            :stroke-dashoffset="276.46 * (1 - Math.min(100, Math.round(((app.uploadByte + app.downloadByte) / app.totalByte) * 100)) / 100)"></circle>
+            :stroke-dashoffset="276.46 * (1 - usagePct / 100)"></circle>
         </svg>
         <div class="sub-ring-label">
-          [[ Math.min(100, Math.round(((app.uploadByte + app.downloadByte) / app.totalByte) * 100)) ]]%
+          [[ usagePct ]]%
           <small>{{ i18n "usage" }}</small>
         </div>
       </div>
     </div>
 
-    <!-- Traffic chips. The server hands pre-formatted strings; the "Remained"
-         chip only exists for capped accounts. -->
-    <div class="sub-stats" :class="{ 'is-unlimited': isUnlimited }">
+    <!-- Quota progress bar. The server hands pre-formatted strings; the
+         "Remained" stat only exists for capped accounts. -->
+    <div class="sub-card sub-quota" :class="{ 'is-unlimited': isUnlimited }">
+      <div class="sub-card-head">
+        <span class="sub-card-title"><a-icon type="database"></a-icon>{{ i18n "subscription.quota" }}</span>
+      </div>
+      <div class="sub-quota-labels" v-if="app.totalByte">
+        <span><b>[[ app.used ]]</b> / [[ app.total ]]</span>
+        <span><b>[[ app.remained ]]</b> {{ i18n "subscription.remain" }}</span>
+      </div>
+      <div class="sub-quota-labels" v-else>
+        <span><b>∞</b> {{ i18n "subscription.unlimited" }}</span>
+        <span><b>[[ app.download ]]</b> {{ i18n "down" }} · <b>[[ app.upload ]]</b> {{ i18n "up" }}</span>
+      </div>
+      <div class="sub-quota-bar">
+        <div class="sub-quota-fill" v-if="app.totalByte" :style="{ width: usagePct + '%' }"></div>
+      </div>
+    </div>
+
+    <!-- Stat grid: up / down / last online / expiry -->
+    <div class="sub-stats" :class="{ 'is-mobile': isMobile }">
       <div class="sub-stat">
-        <div class="sub-stat-label">{{ i18n "up" }}</div>
+        <div class="sub-stat-label"><a-icon type="cloud-download"></a-icon>{{ i18n "down" }}</div>
+        <div class="sub-stat-value">[[ app.download ]]</div>
+      </div>
+      <div class="sub-stat">
+        <div class="sub-stat-label"><a-icon type="cloud-upload"></a-icon>{{ i18n "up" }}</div>
         <div class="sub-stat-value">[[ app.upload ]]</div>
       </div>
       <div class="sub-stat">
-        <div class="sub-stat-label">{{ i18n "down" }}</div>
-        <div class="sub-stat-value">[[ app.download ]]</div>
+        <div class="sub-stat-label"><a-icon type="clock-circle"></a-icon>{{ i18n "lastOnline" }}</div>
+        <div class="sub-stat-value">[[ app.lastOnlineMs > 0 ? formatDate(app.lastOnlineMs) : '-' ]]</div>
       </div>
-      <div class="sub-stat" v-if="app.totalByte">
-        <div class="sub-stat-label">{{ i18n "usage" }}</div>
-        <div class="sub-stat-value">[[ app.used ]]</div>
-      </div>
-      <div class="sub-stat" v-if="app.totalByte">
-        <div class="sub-stat-label">{{ i18n "remained" }}</div>
-        <div class="sub-stat-value">[[ app.remained ]]</div>
+      <div class="sub-stat">
+        <div class="sub-stat-label"><a-icon type="calendar"></a-icon>{{ i18n "subscription.expiry" }}</div>
+        <div class="sub-stat-value">
+          <template v-if="app.expireMs === 0 && app.expireDelayDays > 0">
+            [[ app.expireDelayDays ]] {{ i18n "pages.clients.daysAfterFirstUse" }}
+          </template>
+          <template v-else-if="app.expireMs === 0">{{ i18n "subscription.noExpiry" }}</template>
+          <template v-else>[[ formatDate(app.expireMs) ]]</template>
+        </div>
       </div>
     </div>
 
-    <!-- Expiry + last online as quiet chips. -->
-    <div class="sub-meta">
-      <span class="sub-meta-chip">
-        <a-icon type="calendar"></a-icon>
-        <template v-if="app.expireMs === 0 && app.expireDelayDays > 0">
-          [[ app.expireDelayDays ]] {{ i18n "pages.clients.daysAfterFirstUse" }}
-        </template>
-        <template v-else-if="app.expireMs === 0">{{ i18n "subscription.noExpiry" }}</template>
-        <template v-else>[[ formatDate(app.expireMs) ]]</template>
-      </span>
-      <span class="sub-meta-chip" v-if="app.lastOnlineMs > 0">
-        <a-icon type="clock-circle"></a-icon>
-        [[ formatDate(app.lastOnlineMs) ]]
-      </span>
+    <!-- Action row: copy the raw sub URL, open it in a new tab, share. -->
+    <div class="sub-actions" v-if="app.subUrl">
+      <a class="sub-action" @click="copy(app.subUrl)">
+        <a-icon type="copy"></a-icon>{{ i18n "subscription.copy" }}
+      </a>
+      <a class="sub-action" @click="open(app.subUrl)">
+        <a-icon type="export"></a-icon>{{ i18n "subscription.openLink" }}
+      </a>
+      <a class="sub-action" @click="share">
+        <a-icon type="share-alt"></a-icon>{{ i18n "subscription.share" }}
+      </a>
     </div>
 
-    <!-- Individual node links: tap a row to copy it, or grab the whole list. -->
+    <!-- Individual node links: tap a row to copy it, or grab the whole list.
+         The badge carries the protocol in 4 uppercase letters so a glance
+         reads "VLESS · node-2" instead of a 300-char URI. On a wide screen
+         the rows flow into two columns (see .sub-link-list) so the card does
+         not become a long single ribbon. -->
     <div class="sub-card" v-if="links.length">
       <div class="sub-card-head">
-        <span class="sub-card-title">{{ i18n "subscription.individualLinks" }} ([[ links.length ]])</span>
+        <span class="sub-card-title"><a-icon type="link"></a-icon>{{ i18n "subscription.individualLinks" }} ([[ links.length ]])</span>
         <a-button v-if="links.length > 1" type="primary" size="small" icon="copy" @click="copyAll()">
           {{ i18n "subscription.copyAll" }}
         </a-button>
       </div>
-      <div class="sub-link-row" v-for="(link, idx) in links" :key="idx" @click="copy(link)"
-        :title="link">
-        <a-icon type="link" theme="outlined"></a-icon>
-        <div class="sub-link-host">
-          <span class="sub-link-name">[[ linkName(link, idx) ]]</span>
-          <span class="sub-link-url">[[ link ]]</span>
+      <div class="sub-link-list">
+        <div class="sub-link-row" v-for="(link, idx) in links" :key="idx" @click="copy(link)"
+          :title="link">
+          <span class="sub-link-badge">[[ protocolBadge(link) ]]</span>
+          <div class="sub-link-host">
+            <span class="sub-link-name">[[ linkName(link, idx) ]]</span>
+            <span class="sub-link-url">[[ link ]]</span>
+          </div>
+          <a-icon class="sub-link-copy" type="copy"></a-icon>
         </div>
-        <a-icon class="sub-link-copy" type="copy"></a-icon>
       </div>
     </div>
 
@@ -431,13 +814,11 @@
          canvases in the DOM for QRious. -->
     <div class="sub-card" v-show="showQr">
       <div class="sub-card-head">
-        <span class="sub-card-title">{{ i18n "subscription.title" }}</span>
-        <a-button v-if="app.subUrl && (app.subJsonUrl || app.subClashUrl)" type="link" size="small"
-          icon="copy" @click="copySubAll()">{{ i18n "subscription.copyAll" }}</a-button>
+        <span class="sub-card-title"><a-icon type="qrcode"></a-icon>{{ i18n "subscription.scanToInstall" }}</span>
       </div>
       <div class="sub-qr">
         <div class="sub-qr-item" v-if="app.subUrl">
-          <span class="sub-qr-tag">{{ i18n "subscription.subId" }} #[[ app.sId ]]</span>
+          <span class="sub-qr-tag">Sub</span>
           <div class="sub-qr-canvas-wrap" :title="app.subUrl" @click="copy(app.subUrl)">
             <canvas id="qrcode"></canvas>
           </div>
@@ -462,7 +843,7 @@
     {{ if .configs }}
     <div class="sub-card">
       <div class="sub-card-head">
-        <span class="sub-card-title">{{ i18n "subscription.configFiles" }}</span>
+        <span class="sub-card-title"><a-icon type="file-text"></a-icon>{{ i18n "subscription.configFiles" }}</span>
       </div>
       <div class="sub-configs">
         {{ range .configs }}
@@ -476,10 +857,10 @@
     {{ end }}
 
     <!-- App installs: the same deep links the panel has always offered, in a
-         two-button row instead of a form. -->
-    <div class="sub-card">
+         card grid detected from the visitor's user agent. -->
+    <div class="sub-card" v-if="appGrid.length">
       <div class="sub-card-head">
-        <span class="sub-card-title">{{ i18n "subscription.installApps" }}</span>
+        <span class="sub-card-title"><a-icon type="appstore"></a-icon>{{ i18n "subscription.installApps" }}</span>
       </div>
       <div class="sub-app-grid">
         <a class="sub-app-card" v-for="a in appGrid" :key="a.name" :href="a.url"
@@ -493,6 +874,13 @@
       </div>
     </div>
 
+    <!-- Footer: the panel version (so a customer can tell their server is on the
+         release the operator advertised) and the stamp the server wrote. -->
+    <div class="sub-footer">
+      <a-icon type="check-circle"></a-icon>
+      UniQue {{ .cur_ver }} · {{ i18n "subscription.refreshed" }} [[ refreshedAt ]]
+    </div>
+
   </div>
 </a-layout>
 
@@ -501,7 +889,7 @@
   data-download="{{ .download }}" data-upload="{{ .upload }}" data-used="{{ .used }}" data-total="{{ .total }}"
   data-remained="{{ .remained }}" data-expire="{{ .expire }}" data-expire-delay="{{ .expireDelayDays }}" data-lastonline="{{ .lastOnline }}"
   data-downloadbyte="{{ .downloadByte }}" data-uploadbyte="{{ .uploadByte }}" data-totalbyte="{{ .totalByte }}"
-  data-datepicker="{{ .datepicker }}"></template>
+  data-datepicker="{{ .datepicker }}" data-host="{{ .host }}"></template>
 <textarea id="subscription-links" style="display:none">{{ range .result }}{{ . }}
 {{ end }}</textarea>
 

@@ -1,5 +1,7 @@
 (function () {
-  // Vue app for Subscription page
+  // Vue app for the UniQue Pro subscription page. The data attributes are
+  // written server-side by subController.subs (subpage.html); everything the
+  // page shows flows through this one bootstrap object.
   const el = document.getElementById('subscription-data');
   if (!el) return;
   const textarea = document.getElementById('subscription-links');
@@ -7,6 +9,7 @@
 
   const data = {
     sId: el.getAttribute('data-sid') || '',
+    host: el.getAttribute('data-host') || '',
     subUrl: el.getAttribute('data-sub-url') || '',
     subJsonUrl: el.getAttribute('data-subjson-url') || '',
     subClashUrl: el.getAttribute('data-subclash-url') || '',
@@ -16,9 +19,9 @@
     total: el.getAttribute('data-total') || '',
     remained: el.getAttribute('data-remained') || '',
     expireMs: (parseInt(el.getAttribute('data-expire') || '0', 10) || 0) * 1000,
-    // Whole days for a delayed-start account (deadline stored as "N days from first
-    // use"): the server reports its deadline as 0, so without this the page would
-    // say "No expiry" for an account the panel shows counting down.
+    // Whole days for a delayed-start account (deadline stored as "N days from
+    // first use"): the server reports its deadline as 0, so without this the
+    // page would say "No expiry" for an account the panel shows counting down.
     expireDelayDays: parseInt(el.getAttribute('data-expire-delay') || '0', 10) || 0,
     lastOnlineMs: (parseInt(el.getAttribute('data-lastonline') || '0', 10) || 0),
     downloadByte: parseInt(el.getAttribute('data-downloadbyte') || '0', 10) || 0,
@@ -30,28 +33,6 @@
   // Normalize lastOnline to milliseconds if it looks like seconds
   if (data.lastOnlineMs && data.lastOnlineMs < 10_000_000_000) {
     data.lastOnlineMs *= 1000;
-  }
-
-  function renderLink(item) {
-    return (
-      Vue.h('a-list-item', {}, [
-        Vue.h('a-space', { props: { size: 'small' } }, [
-          Vue.h('a-button', { props: { size: 'small' }, on: { click: () => copy(item) } }, [Vue.h('a-icon', { props: { type: 'copy' } })]),
-          Vue.h('span', { class: 'break-all' }, item)
-        ])
-      ])
-    );
-  }
-
-  function copy(text) {
-    ClipboardManager.copyText(text).then(ok => {
-      const messageType = ok ? 'success' : 'error';
-      Vue.prototype.$message[messageType](ok ? 'Copied' : 'Copy failed');
-    });
-  }
-
-  function open(url) {
-    window.location.href = url;
   }
 
   // base64 -> UTF-8 text. atob alone returns a Latin-1 string, so a node name
@@ -71,8 +52,8 @@
     }
   }
 
-  // The panel's own calendar, in one place: Jalali when the panel is configured on
-  // it (Settings -> datepicker), Gregorian otherwise, as "YYYY/MM/DD | HH:mm:ss".
+  // The panel's own calendar, in one place: Jalali when the panel is configured
+  // on it (Settings -> datepicker), Gregorian otherwise, as "YYYY/MM/DD | HH:mm:ss".
   function formatDate(ms) {
     if (!ms || ms <= 0) return '-';
     let jalali = false;
@@ -95,59 +76,172 @@
   }
 
   function drawQR(value) {
+    const canvas = document.getElementById('qrcode');
+    if (!canvas) return;
     try {
-      new QRious({ element: document.getElementById('qrcode'), value, size: 220 });
+      new QRious({ element: canvas, value, size: 220 });
     } catch (e) {
       console.warn(e);
     }
   }
 
+  // The antd UMD build exposes `window.antd` (lowercase). The panel's own
+  // pages also set `window.Antd` for code that was written against the older
+  // PascalCase name. Mirror it here so a future caller of the page in the
+  // panel context doesn't hit a missing global.
+  if (typeof antd !== 'undefined' && typeof Antd === 'undefined') {
+    window.Antd = antd;
+  }
+
+  // The remark of a link is, for almost every protocol, the "#fragment":
+  // vless, trojan, ss, hysteria2, tuic, naive, anytls, http, socks ... all
+  // carry it there. vmess (JSON payload), ssh (base64 body) and wireguard
+  // (device remark) are the exceptions and are handled separately below.
+  function linkFragment(link) {
+    const hashIdx = link.indexOf('#');
+    if (hashIdx === -1) return '';
+    const frag = link.substring(hashIdx + 1).trim();
+    if (!frag) return '';
+    try {
+      return decodeURIComponent(frag);
+    } catch (e) {
+      return frag;
+    }
+  }
+
   // Try to extract a human label (email/ps) from different link types
   function linkName(link, idx) {
-    try {
-      if (link.startsWith('vmess://')) {
-        const json = JSON.parse(b64ToUtf8(link.replace('vmess://', '')));
+    const raw = String(link || '');
+    if (!raw) return 'Link ' + (idx + 1);
+    const scheme = raw.includes('://') ? raw.split('://')[0].toLowerCase() : '';
+
+    // vmess: the payload is base64 JSON with a "ps" (remark) field.
+    if (scheme === 'vmess') {
+      try {
+        const json = JSON.parse(b64ToUtf8(raw.replace('vmess://', '')));
         if (json.ps) return json.ps;
-        if (json.add && json.id) return json.add; // fallback host
-      } else if (link.startsWith('vless://') || link.startsWith('trojan://')) {
-        const hashIdx = link.indexOf('#');
-        if (hashIdx !== -1) return decodeURIComponent(link.substring(hashIdx + 1));
-        const qIdx = link.indexOf('?');
-        if (qIdx !== -1) {
-          const qs = new URL('http://x/?' + link.substring(qIdx + 1, hashIdx !== -1 ? hashIdx : undefined)).searchParams;
-          if (qs.get('remark')) return qs.get('remark');
-          if (qs.get('email')) return qs.get('email');
-        }
-        const at = link.indexOf('@');
-        const protSep = link.indexOf('://');
-        if (at !== -1 && protSep !== -1) return link.substring(protSep + 3, at);
-      } else if (link.startsWith('ss://')) {
-        const hashIdx = link.indexOf('#');
-        if (hashIdx !== -1) return decodeURIComponent(link.substring(hashIdx + 1));
-      } else if (link.startsWith('tg://')) {
-        // tg://proxy?server=HOST&port=..&secret=.. -> label with the server host.
-        const qs = new URL('http://x/?' + link.substring(link.indexOf('?') + 1)).searchParams;
+        if (json.add) return json.add; // fallback host
+      } catch (e) { /* not a payload we can read; try the fragment below */ }
+    }
+
+    // ssh: base64(user:pass@host:port), optionally with a "#label".
+    if (scheme === 'ssh') {
+      const frag = linkFragment(raw);
+      if (frag) return frag;
+      try {
+        const decoded = b64ToUtf8(raw.substring('ssh://'.length));
+        const at = decoded.lastIndexOf('@');
+        if (at !== -1) return 'SSH (' + decoded.substring(at + 1) + ')';
+      } catch (e) { /* ignore */ }
+      return 'SSH';
+    }
+
+    // MTProto: tg://proxy?server=HOST&port=..&secret=..
+    if (scheme === 'tg' || scheme === 'mtproto') {
+      try {
+        const qs = new URL('http://x/?' + raw.substring(raw.indexOf('?') + 1)).searchParams;
         const host = qs.get('server');
         return host ? 'MTProto (' + host + ')' : 'MTProto';
-      } else if (link.startsWith('ssh://')) {
-        // ssh://base64(user:pass@host:port)[#label] -> prefer the #label, else the host.
-        const hashIdx = link.indexOf('#');
-        if (hashIdx !== -1) return decodeURIComponent(link.substring(hashIdx + 1));
-        const decoded = b64ToUtf8(link.substring('ssh://'.length));
-        const at = decoded.lastIndexOf('@');
-        return 'SSH' + (at !== -1 ? ' (' + decoded.substring(at + 1) + ')' : '');
-      } else if (link.startsWith('wireguard://')) {
-        // wg-c/awg: wireguard://<privkey>@host:port?..#remark -> the remark names the
-        // device; fall back to the endpoint so a link without one still reads.
-        const hashIdx = link.indexOf('#');
-        if (hashIdx !== -1) return decodeURIComponent(link.substring(hashIdx + 1));
-        const at = link.indexOf('@');
-        const qIdx = link.indexOf('?');
-        return at !== -1 ? 'WireGuard (' + link.substring(at + 1, qIdx === -1 ? undefined : qIdx) + ')'
-                         : 'WireGuard';
+      } catch (e) { /* ignore */ }
+      return 'MTProto';
+    }
+
+    // wg-c/awg: wireguard://<privkey>@host:port?..#remark -> the remark names
+    // the device; fall back to the endpoint so a link without one still reads.
+    if (scheme === 'wireguard') {
+      const frag = linkFragment(raw);
+      if (frag) return frag;
+      const at = raw.indexOf('@');
+      const qIdx = raw.indexOf('?');
+      return at !== -1 ? 'WireGuard (' + raw.substring(at + 1, qIdx === -1 ? undefined : qIdx) + ')'
+                       : 'WireGuard';
+    }
+
+    // Every other protocol: the "#fragment" is the remark.
+    const frag = linkFragment(raw);
+    if (frag) return frag;
+
+    // No fragment: look for a remark/email query parameter.
+    try {
+      const qIdx = raw.indexOf('?');
+      if (qIdx !== -1) {
+        const qs = new URL('http://x/?' + raw.substring(qIdx + 1)).searchParams;
+        if (qs.get('remark')) return qs.get('remark');
+        if (qs.get('email')) return qs.get('email');
+        if (qs.get('name')) return qs.get('name');
       }
-    } catch (e) { /* ignore and fallback */ }
+    } catch (e) { /* ignore */ }
+
+    // Last resort: the host between "://" and "@".
+    const at = raw.indexOf('@');
+    const protSep = raw.indexOf('://');
+    if (at !== -1 && protSep !== -1) return raw.substring(protSep + 3, at);
+
     return 'Link ' + (idx + 1);
+  }
+
+  // A 3-4 character protocol badge for the link rows. vless -> "VLESS",
+  // ssh -> "SSH", wireguard -> "WG", etc. Anything unrecognised falls back to
+  // the uppercase first chunk of the scheme so a new protocol still reads.
+  function protocolBadge(link) {
+    if (typeof link !== 'string' || !link.includes('://')) return '?';
+    const scheme = link.split('://', 1)[0];
+    const map = {
+      vless: 'VLESS',
+      trojan: 'TROJAN',
+      vmess: 'VMESS',
+      ss: 'SS',
+      shadowsocks: 'SS',
+      hysteria: 'H2',
+      hy2: 'H2',
+      tuic: 'TUIC',
+      naive: 'NP',
+      anytls: 'ATLS',
+      wireguard: 'WG',
+      ssh: 'SSH',
+      tg: 'MT',
+      dokodemo: 'DK',
+      openvpn: 'OVPN',
+      openconnect: 'OC',
+      l2tp: 'L2TP',
+      pptp: 'PPTP',
+      sstp: 'SSTP',
+      ikev2: 'IKEv2',
+      gre: 'GRE',
+      mtproto: 'MT',
+      socks: 'SOCKS',
+      http: 'HTTP',
+    };
+    return map[scheme] || scheme.slice(0, 4).toUpperCase();
+  }
+
+  function open(url) {
+    window.location.href = url;
+  }
+
+  function copy(text) {
+    ClipboardManager.copyText(text).then(ok => {
+      const messageType = ok ? 'success' : 'error';
+      Vue.prototype.$message[messageType](ok ? 'Copied' : 'Copy failed');
+    });
+  }
+
+  // Native Web Share API when available; on phones that means a real share
+  // sheet (iMessage, Telegram, WhatsApp...), on desktops a copy-to-clipboard
+  // fallback so the button never does nothing.
+  async function share() {
+    const text = [
+      this.app.subUrl,
+      this.app.subJsonUrl,
+      this.app.subClashUrl,
+    ].filter(Boolean).join('\n');
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: this.app.sId, text: 'UniQue subscription: ' + text });
+        return;
+      } catch (e) { /* user cancelled or API not actually supported */ }
+    }
+    copy(text);
   }
 
   const app = new Vue({
@@ -157,8 +251,15 @@
       themeSwitcher,
       app: data,
       links: rawLinks,
+      host: data.host || '',
       lang: '',
       viewportWidth: (typeof window !== 'undefined' ? window.innerWidth : 1024),
+      // The page is always "as of now"; a static timestamp is enough for the
+      // footer and it makes the page honest ("you are seeing data as of X").
+      refreshedAt: new Date().toLocaleString(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }),
     },
     async mounted() {
       this.lang = LanguageManager.getLanguage();
@@ -185,6 +286,12 @@
       if (this._onResize) window.removeEventListener('resize', this._onResize);
     },
     computed: {
+      // Persian/Arabic panel language -> right-to-left layout. The rest of the
+      // page is LTR; only the shell flips. The host string stays LTR inside an
+      // rtl document so it doesn't get mirrored.
+      rtl() {
+        return /^(fa|ar)/.test(String(this.lang || '').toLowerCase());
+      },
       // ------------------------------------------------------------------
       // App-install cards: the 3X-UI-style grid — one card per app, each with
       // its real deep link, split by platform (Android/iOS) detected from the
@@ -202,8 +309,8 @@
           V2RayTun: { android: `v2raytun://import/${this.app.subUrl}`, ios: `v2raytun://import/${this.app.subUrl}` },
           Happ: { android: `happ://add/${this.app.subUrl}`, ios: `happ://add/${this.app.subUrl}` },
           Incy: { android: `incy://add/${this.app.subUrl}`, ios: `incy://add/${this.app.subUrl}` },
-          Shadowrocket: { android: null, ios: this.shadowrocketUrl() },
-          Streisand: { android: null, ios: this.streisandUrl() },
+          Shadowrocket: { android: null, ios: this.shadowrocketUrl },
+          Streisand: { android: null, ios: this.streisandUrl },
         };
         const plat = this.isIOS ? 'ios' : 'android';
         // Every app with a link for THIS platform; the deep link opens the
@@ -229,12 +336,17 @@
         const trafficOk = !this.app.totalByte || (this.app.uploadByte + this.app.downloadByte) <= this.app.totalByte;
         return expiryOk && trafficOk;
       },
-      // QR section is hidden when the three URL cards above already show all three
-      // subscription formats: the cards are the primary interface, the QR is secondary.
+      // Usage percentage (0-100) for the ring + progress bar. Capped accounts
+      // report totalByte; unlimited ones show no ring at all.
+      usagePct() {
+        if (!this.app.totalByte) return 0;
+        const used = this.app.uploadByte + this.app.downloadByte;
+        return Math.min(100, Math.round((used / this.app.totalByte) * 100));
+      },
+      // QR section is hidden when all three formats are already visible as
+      // cards: the cards are the primary interface, the QR is secondary.
       showQr() {
-        // Always show QR for the primary subUrl; hide it when all three cards are visible
-        // to avoid duplication (the card row already covers all three).
-        return !(this.app.subUrl && this.app.subJsonUrl && this.app.subClashUrl);
+        return this.app.subUrl || this.app.subJsonUrl || this.app.subClashUrl;
       },
       shadowrocketUrl() {
         const rawUrl = this.app.subUrl + '?flag=shadowrocket';
@@ -259,7 +371,6 @@
       }
     },
     methods: {
-      renderLink,
       copy,
       copyAll,
       // Copy all three subscription URLs (sub, JSON, Clash) as one block.
@@ -269,7 +380,9 @@
       },
       open,
       linkName,
+      protocolBadge,
       formatDate,
+      share,
       openApp(url) {
         // A deep link the OS cannot handle (app not installed) must not crash
         // the page: open it in a new tab, where the store or the app handles it.

@@ -42,14 +42,35 @@ func startBusyBinary(t *testing.T, dir string) (string, *exec.Cmd) {
 	})
 
 	// Start returns once the fork is done, which can precede the execve landing.
+	// Compare the two files by identity (device+inode), not by path string: some
+	// runners put the temp dir behind a symlink (e.g. /tmp -> /var/tmp), and
+	// /proc/<pid>/exe reports the resolved path, so a string comparison would
+	// never match and the test would fail after the full deadline.
+	destInfo, err := os.Stat(dest)
+	if err != nil {
+		t.Fatalf("stat the fake daemon: %v", err)
+	}
 	deadline := time.Now().Add(5 * time.Second)
+	var lastLink string
+	var lastErr error
+	exePath := fmt.Sprintf("/proc/%d/exe", cmd.Process.Pid)
 	for {
-		link, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", cmd.Process.Pid))
-		if err == nil && link == dest {
-			return dest, cmd
+		link, linkErr := os.Readlink(exePath)
+		if linkErr == nil {
+			lastLink = link
+			if info, statErr := os.Stat(exePath); statErr == nil {
+				if os.SameFile(destInfo, info) {
+					return dest, cmd
+				}
+			} else {
+				lastErr = statErr
+			}
+		} else {
+			lastErr = linkErr
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for the fake daemon to exec %s", dest)
+			t.Fatalf("timed out waiting for the fake daemon to exec %s (proc link %q, last error %v)",
+				dest, lastLink, lastErr)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

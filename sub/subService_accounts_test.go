@@ -638,25 +638,27 @@ func TestDistinctAccountsOnEquallyRemarkedInboundsKeepTheirNames(t *testing.T) {
 
 // The disambiguated name names the inbound the node belongs to rather than a bare
 // counter, so an operator reading a customer's screenshot can tell which one it is.
-func TestDuplicateNameFallsBackToTheInboundTag(t *testing.T) {
+// It must be the inbound's NAME (remark), never its tag: the tag is port-derived
+// ("inbound-58") and told nobody which server they were on.
+func TestDuplicateNameFallsBackToTheInboundName(t *testing.T) {
 	scope := newSubScopeForTest()
 	first := &model.Inbound{Id: 1, Tag: "inbound-443", Remark: "Germany"}
-	second := &model.Inbound{Id: 2, Tag: "inbound-8443", Remark: "Germany"}
-	third := &model.Inbound{Id: 3, Remark: "Germany"} // no tag at all
+	second := &model.Inbound{Id: 2, Tag: "inbound-8443", Remark: "Netherlands"}
+	third := &model.Inbound{Id: 3, Tag: "inbound-9443"} // no remark at all
 
 	if got := scope.uniqueName("Germany-alice", first, "-"); got != "Germany-alice" {
 		t.Errorf("first claimant = %q, want it untouched", got)
 	}
-	if got := scope.uniqueName("Germany-alice", second, "-"); got != "Germany-alice-inbound-8443" {
-		t.Errorf("second = %q, want the tag appended", got)
+	if got := scope.uniqueName("Germany-alice", second, "-"); got != "Germany-alice-Netherlands" {
+		t.Errorf("second = %q, want the inbound name appended", got)
 	}
 	if got := scope.uniqueName("Germany-alice", third, "-"); got != "Germany-alice-#3" {
-		t.Errorf("untagged inbound = %q, want the id appended", got)
+		t.Errorf("unnamed inbound = %q, want the id appended", got)
 	}
 	// One inbound emits several nodes when external proxies are configured, and those
 	// can share a remark too, so even the disambiguated name has to be able to repeat.
-	if got := scope.uniqueName("Germany-alice", second, "-"); got != "Germany-alice-inbound-8443-2" {
-		t.Errorf("third collision = %q, want a counter after the tag", got)
+	if got := scope.uniqueName("Germany-alice", second, "-"); got != "Germany-alice-Netherlands-2" {
+		t.Errorf("third collision = %q, want a counter after the name", got)
 	}
 }
 

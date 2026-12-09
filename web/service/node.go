@@ -17,6 +17,7 @@ import (
 
 	"github.com/shirou/gopsutil/v4/host"
 	"github.com/shirou/gopsutil/v4/mem"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/mhsanaei/3x-ui/v2/config"
@@ -1075,6 +1076,15 @@ func (s *NodeService) ListNodeAccounts(nodeId int, subId string) ([]model.NodeAc
 // rows.
 func (s *NodeService) SaveNodeAccount(na *model.NodeAccount) (*model.NodeAccount, error) {
 	db := database.GetDB()
+	// A node account without a subscription id is unreachable from every
+	// subscription URL: the page asks for subId, the row answers with nothing and
+	// the customer sees "No inbounds found". Mint one here, once, so the account
+	// is fetchable the moment it exists. The hub's account row receives the same
+	// id below, which is what the subscription scan reads.
+	providedSubId := strings.TrimSpace(na.SubId) != ""
+	if !providedSubId {
+		na.SubId = uuid.NewString()
+	}
 	var existing model.NodeAccount
 	err := db.Where("node_id = ? AND remote_inbound_id = ? AND email = ?",
 		na.NodeId, na.RemoteInboundId, na.Email).First(&existing).Error
@@ -1086,15 +1096,88 @@ func (s *NodeService) SaveNodeAccount(na *model.NodeAccount) (*model.NodeAccount
 		if err := db.Create(na).Error; err != nil {
 			return nil, err
 		}
+		s.hubAccountForNode(na.Email, na.SubId)
+		s.loadNode(na)
 		return na, nil
 	}
 	existing.ClientId = na.ClientId
-	existing.SubId = na.SubId
+	// Keep the id that is already on the row when the caller did not bring one:
+	// re-provisioning an account must not orphan the subscription URL the
+	// customer already has.
+	if providedSubId {
+		existing.SubId = na.SubId
+	} else if strings.TrimSpace(existing.SubId) == "" {
+		existing.SubId = na.SubId
+	}
 	existing.InboundSnapshot = na.InboundSnapshot
 	if err := db.Save(&existing).Error; err != nil {
 		return nil, err
 	}
+	s.hubAccountForNode(existing.Email, existing.SubId)
+	s.loadNode(&existing)
 	return &existing, nil
+}
+
+// hubAccountForNode makes the hub's account-centric layer aware of an account
+// that lives on a node. A NodeAccount row alone is invisible to the Clients page,
+// to the account search and to every reader that starts from model.Account, so a
+// client provisioned through the Nodes API (or before the account layer existed)
+// read as "on no inbound" even though its traffic flowed through the node. The
+// row is created with the node account's subId and left otherwise neutral; the
+// local save path is still the one that owns quota, expiry and credentials.
+//
+// Best effort on purpose: a conflicting email must not fail the provision that
+// already succeeded on the remote panel. The node row is the source of truth for
+// the membership; this is the index entry that makes it visible.
+func (s *NodeService) hubAccountForNode(email, subId string) {
+	email = strings.TrimSpace(email)
+	key := accountKey(email)
+	if key == "" {
+		return
+	}
+	db := database.GetDB()
+	var account model.Account
+	err := db.Where("LOWER(TRIM(email)) = ?", key).First(&account).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if _, serr := (&AccountService{}).SaveAccountWithoutInbound(map[string]any{
+			"email": email, "subId": subId, "enable": true,
+		}); serr != nil {
+			logger.Warning("node account", email, ": could not create the hub account row:", serr)
+		}
+		return
+	}
+	if err != nil {
+		logger.Warning("node account", email, ": could not read the hub account row:", err)
+		return
+	}
+	if subId == "" || account.SubID == subId {
+		return
+	}
+	// Only fill a BLANK subscription id. An account that already belongs to a
+	// subscription keeps it: the node row may carry an id minted for the node's
+	// own use, and overwriting the hub's id would move the customer's local
+	// subscription URL onto a different account.
+	if account.SubID != "" {
+		return
+	}
+	if uerr := db.Model(&model.Account{}).Where("id = ?", account.Id).
+		Update("sub_id", subId).Error; uerr != nil {
+		logger.Warning("node account", email, ": could not update the hub subId:", uerr)
+	}
+}
+
+// loadNode fills na.Node so a caller can build the importable link immediately.
+// Save is the only place that knows the node id for a row it just wrote; without
+// this the linker saw an empty BaseUrl and produced no link until the next
+// preloaded read.
+func (s *NodeService) loadNode(na *model.NodeAccount) {
+	if na == nil || na.NodeId <= 0 || na.Node.Id != 0 {
+		return
+	}
+	var node model.Node
+	if err := database.GetDB().First(&node, na.NodeId).Error; err == nil {
+		na.Node = node
+	}
 }
 
 // DelNodeAccount drops one ownership record. The REMOTE account is the
@@ -1157,7 +1240,7 @@ func (s *NodeService) UpsertPairingRequest(hubName, hubUrl string) (*model.NodeP
 	if err != nil {
 		req = model.NodePairingRequest{
 			HubName: name, HubUrl: hubUrl, Status: PairingPending,
-			CreatedAt: time.Now().UnixMilli(),
+			CreatedAt: time.Now().UnixMilli(), LastSeen: time.Now().UnixMilli(),
 		}
 		if cerr := db.Create(&req).Error; cerr != nil {
 			return nil, cerr
@@ -1173,6 +1256,9 @@ func (s *NodeService) UpsertPairingRequest(hubName, hubUrl string) (*model.NodeP
 	if hubUrl != "" {
 		req.HubUrl = hubUrl
 	}
+	// A re-ask is activity: keep the row safely inside the cleanup window even
+	// if the hub has not started polling yet.
+	req.LastSeen = time.Now().UnixMilli()
 	if uerr := db.Save(&req).Error; uerr != nil {
 		return nil, uerr
 	}
@@ -1213,7 +1299,130 @@ func (s *NodeService) PairingStatusFor(hubName string) string {
 	if err := database.GetDB().Where("hub_name = ?", name).First(&req).Error; err != nil {
 		return PairingNone
 	}
+	// This probe runs on every hub poll (and every approved write), so it is the
+	// node's one reliable "the hub still exists" signal. Stamp it for the cleanup
+	// job, throttled to once a minute so a busy hub does not cost a DB update per
+	// write.
+	if now := time.Now().UnixMilli(); req.LastSeen < now-60_000 {
+		if uerr := database.GetDB().Model(&model.NodePairingRequest{}).
+			Where("id = ?", req.Id).Update("last_seen", now).Error; uerr != nil {
+			logger.Warning("pairing last-seen update for", name, ":", uerr)
+		}
+	}
 	return req.Status
+}
+
+// PairingRetention is how long an incoming connection request may go without
+// its hub touching this node before the cleanup sweep treats the hub as gone.
+// Hubs poll their nodes every 60s, so anything past a few minutes is already
+// suspicious; ten minutes keeps a reboot, a network blip or a paused box from
+// losing its approval.
+const PairingRetention = 10 * time.Minute
+
+// PruneOrphanPairings removes incoming connection requests whose hub no longer
+// exists. A request is orphaned when BOTH are true:
+//
+//   - no row in this panel's node registry matches it (by name or by endpoint),
+//     i.e. there is no node it could correspond to, and
+//   - the hub has not touched this node within `grace` (its periodic pairing
+//     probe and its approved writes both stamp LastSeen).
+//
+// The second condition is what keeps a live hub alive even though a node panel
+// normally does not register its hubs as nodes: every hub in the fleet polls
+// this panel every 60s. Legacy rows carry LastSeen 0; they are adopted once with
+// a fresh stamp instead of being deleted, so an upgrade cannot drop an approval
+// before the next poll refreshes it. The sweep itself runs every 30s.
+func (s *NodeService) PruneOrphanPairings(grace time.Duration) (int, error) {
+	if grace <= 0 {
+		grace = PairingRetention
+	}
+	db := database.GetDB()
+	var nodes []model.Node
+	if err := db.Select("id", "name", "base_url").Find(&nodes).Error; err != nil {
+		return 0, err
+	}
+	var reqs []model.NodePairingRequest
+	if err := db.Find(&reqs).Error; err != nil {
+		return 0, err
+	}
+	now := time.Now().UnixMilli()
+	cutoff := now - grace.Milliseconds()
+	var prune, adopt []int
+	for i := range reqs {
+		req := &reqs[i]
+		if pairingHasNode(req, nodes) {
+			// A registry row still names this hub: the relationship is real and
+			// the operator can manage it, so leave the request alone.
+			continue
+		}
+		if req.LastSeen <= 0 {
+			adopt = append(adopt, req.Id)
+			continue
+		}
+		if req.LastSeen < cutoff {
+			prune = append(prune, req.Id)
+		}
+	}
+	if len(adopt) > 0 {
+		if err := db.Model(&model.NodePairingRequest{}).
+			Where("id IN ?", adopt).Update("last_seen", now).Error; err != nil {
+			return 0, err
+		}
+	}
+	if len(prune) == 0 {
+		return 0, nil
+	}
+	if err := db.Where("id IN ?", prune).Delete(&model.NodePairingRequest{}).Error; err != nil {
+		return 0, err
+	}
+	logger.Info("pairing cleanup: removed ", len(prune), " stale incoming connection request(s)")
+	return len(prune), nil
+}
+
+// pairingHasNode reports whether a pairing request still corresponds to a node
+// in this panel's registry. Name is matched case-insensitively and the endpoint
+// by host + effective port, so the hub's name and the operator's node label need
+// not agree and a base path (the hub's webBasePath) does not hide the match.
+func pairingHasNode(req *model.NodePairingRequest, nodes []model.Node) bool {
+	name := strings.TrimSpace(req.HubName)
+	for i := range nodes {
+		if name != "" && strings.EqualFold(name, strings.TrimSpace(nodes[i].Name)) {
+			return true
+		}
+		if sameNodeEndpoint(req.HubUrl, nodes[i].BaseUrl) {
+			return true
+		}
+	}
+	return false
+}
+
+// sameNodeEndpoint compares two base URLs by host and effective port. Paths are
+// ignored on purpose: HubUrl is the hub's panel base (it may carry a base path
+// such as /subs/), while BaseUrl is what the hub stored for the node.
+func sameNodeEndpoint(a, b string) bool {
+	ua, aerr := url.Parse(strings.TrimSpace(a))
+	ub, berr := url.Parse(strings.TrimSpace(b))
+	if aerr != nil || berr != nil || ua.Host == "" || ub.Host == "" {
+		return false
+	}
+	if !strings.EqualFold(ua.Hostname(), ub.Hostname()) {
+		return false
+	}
+	return endpointPort(ua) == endpointPort(ub)
+}
+
+// endpointPort is the URL's explicit port, or the scheme's default.
+func endpointPort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	}
+	return ""
 }
 
 // RemotePairingRequest asks the node's operator to approve THIS panel's
@@ -1347,6 +1556,14 @@ func (s *NodeService) NodeInboundOptions() []NodeOption {
 	return out
 }
 
+// NodeAccountLinker computes the importable link for one hub-owned, node-hosted
+// account (the credential and stream settings live in the account's snapshot).
+// It is INJECTED at boot (main.go) because the link generators live in the
+// subscription package, which this package cannot import without a cycle. Nil
+// means "link unavailable": the read models report an empty link rather than
+// failing.
+var NodeAccountLinker func(na *model.NodeAccount) string
+
 // NodeMembershipRef names one remote inbound on one node: what the client form
 // ticks when it attaches an account to a node.
 type NodeMembershipRef struct {
@@ -1388,6 +1605,19 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 	email = strings.TrimSpace(email)
 	if email == "" {
 		return common.NewError("email is required")
+	}
+	subId = strings.TrimSpace(subId)
+	if subId == "" && len(refs) > 0 {
+		// A node-only client created through an API or an older form can arrive
+		// without a subscription id. Without one the account is provisioned on
+		// the node but unreachable: the subscription lookup is by subId, so the
+		// customer's link answers "no inbounds". Mint one and persist it on the
+		// account row, exactly as the local paths mint a missing subId.
+		subId = uuid.NewString()
+		if uerr := database.GetDB().Model(&model.Account{}).
+			Where("email = ?", email).Update("sub_id", subId).Error; uerr != nil {
+			return uerr
+		}
 	}
 	current, err := s.ListNodeAccountsByEmail(email)
 	if err != nil {

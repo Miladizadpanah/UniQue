@@ -2520,8 +2520,18 @@ func NewSubServiceForFederation(inboundSvc service.InboundService, publicHost st
 // pro.uniqueme.ir or a bare IP like 141.0.11.200), with no scheme or port —
 // the port is the inbound's own, carried in the snapshot.
 func nodeHostFromBaseUrl(baseUrl string) string {
+	baseUrl = strings.TrimSpace(baseUrl)
 	if baseUrl == "" {
 		return ""
+	}
+	// The stored value is documented as a scheme-ful base, but an operator (or an
+	// auto-discovery that stored a bare IP) can hand us "1.2.3.4" or
+	// "1.2.3.4:2053". url.Parse reads the first form as a path and the second as
+	// scheme "1.2.3.4", both with an empty Hostname — so the link fell back to the
+	// snapshot's own listen and shipped nothing. Prefixing "//" makes both parse
+	// as an authority, which is what they are.
+	if !strings.Contains(baseUrl, "://") {
+		baseUrl = "//" + baseUrl
 	}
 	u, err := url.Parse(baseUrl)
 	if err != nil {
@@ -2548,7 +2558,19 @@ func (s *SubService) NodeAccountLink(na *model.NodeAccount) string {
 	if err := json.Unmarshal([]byte(na.InboundSnapshot), &inb); err != nil {
 		return ""
 	}
-	host := nodeHostFromBaseUrl(na.Node.BaseUrl)
+	// The caller may hand us a row saved a moment ago, before any Preload ran
+	// (the Nodes page's provision route does exactly that). Without the node row
+	// there is no BaseUrl, and the fallback below would either use a local bind
+	// address or refuse — which is how a freshly provisioned account answered
+	// "No inbounds" until the page was reloaded. Load it here rather than relying
+	// on every caller to preload.
+	node := na.Node
+	if node.Id == 0 && na.NodeId > 0 {
+		if err := database.GetDB().First(&node, na.NodeId).Error; err != nil {
+			node = na.Node
+		}
+	}
+	host := nodeHostFromBaseUrl(node.BaseUrl)
 	if host == "" {
 		// No discovered BaseUrl yet: the snapshot's listen is the node's local
 		// bind, which is the best available dial target. A "0.0.0.0"/"::" bind
@@ -2578,8 +2600,35 @@ func (s *SubService) NodeAccountLink(na *model.NodeAccount) string {
 // their nodes preloaded. A lookup error degrades to no node links, never to a
 // broken subscription: the local inbounds are what the sub is about.
 func (s *SubService) nodeAccountsBySubId(subId string) ([]model.NodeAccount, error) {
+	subId = strings.TrimSpace(subId)
+	if subId == "" {
+		return nil, nil
+	}
+	db := database.GetDB()
+	// The row's own sub_id is the fast path, but it cannot be the ONLY path: a
+	// node account provisioned before the mint-on-save fix (or by a caller that
+	// posted no subId) carries an empty one, and the subscription then answered
+	// "No inbounds found with <subId>" while the account was live on the node. The
+	// hub account row already stores the customer's subId, so resolve through the
+	// account's email too. That also keeps a node account attached after an edit
+	// rotated the client's subId, which is a legitimate state the old sub_id match
+	// silently dropped.
+	var emails []string
+	var accts []model.Account
+	if err := db.Model(&model.Account{}).Select("email").Where("sub_id = ?", subId).Find(&accts).Error; err == nil {
+		for i := range accts {
+			if e := strings.TrimSpace(accts[i].Email); e != "" {
+				emails = append(emails, e)
+			}
+		}
+	}
+	q := db.Model(&model.NodeAccount{}).Preload("Node")
+	if len(emails) > 0 {
+		q = q.Where("sub_id = ? OR LOWER(TRIM(email)) IN ?", subId, emails)
+	} else {
+		q = q.Where("sub_id = ?", subId)
+	}
 	var out []model.NodeAccount
-	err := database.GetDB().Model(&model.NodeAccount{}).Preload("Node").
-		Where("sub_id = ?", subId).Find(&out).Error
+	err := q.Order("id asc").Find(&out).Error
 	return out, err
 }

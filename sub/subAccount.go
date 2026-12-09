@@ -259,15 +259,18 @@ func (sc *subScope) uniqueName(name string, inbound *model.Inbound, separator st
 		return name
 	}
 
-	// The inbound tag is the distinguisher of choice: it is unique per inbound (a
-	// UNIQUE column, and Xray refuses a config with two identical tags anyway) and
-	// it is a value the operator can look up, unlike a bare row id. The id stands in
-	// for an inbound with no tag, and the counter after it covers the remaining
-	// case, since ONE inbound emits several nodes when external proxies are
-	// configured and those can share a remark too.
+	// The inbound's NAME is the distinguisher of choice: it is what the operator
+	// sees in the panel and what the customer reads in their app, so a node name
+	// ending in "Germany" or "MILAD" tells them which server they are on. The old
+	// source was inbound.Tag, which the panel derives from the PORT ("inbound-58"),
+	// so every duplicate read "-inbound-58-" and told nobody anything. The tag
+	// itself must NOT change: it is the routing key Xray addresses this inbound by.
+	// The id stands in for an inbound with no remark, and the counter after it
+	// covers the remaining case, since ONE inbound emits several nodes when
+	// external proxies are configured and those can share a remark too.
 	base := name
-	if tag := strings.TrimSpace(inbound.Tag); tag != "" {
-		base += separator + tag
+	if remark := strings.TrimSpace(inbound.Remark); remark != "" {
+		base += separator + remark
 	} else {
 		base += separator + "#" + strconv.Itoa(inbound.Id)
 	}

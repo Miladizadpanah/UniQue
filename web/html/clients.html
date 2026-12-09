@@ -227,25 +227,26 @@
                            on no inbound is a state someone chose, and it is the one
                            row on the page that is serving nobody. The tooltip carries
                            the consequence, since the tag only has room for the fact. -->
-                      <a-tooltip v-if="!row.memberships || !row.memberships.length">
+                      <a-tooltip v-if="!servingAll(row).length">
                         <template slot="title">{{ i18n "pages.clients.noInboundsHint" }}</template>
                         <a-tag class="bo-proto bo-proto--none">
                           {{ i18n "pages.clients.noInbounds" }}
                         </a-tag>
                       </a-tooltip>
-                      <a-tooltip v-for="m in shownMemberships(row)" :key="m.inboundId">
+                      <a-tooltip v-for="m in shownMemberships(row)" :key="m._key">
                         <template slot="title">
-                          [[ m.remark || ('#' + m.inboundId) ]]
+                          <span v-if="m.node">[[ m.nodeName ]] &middot; </span>[[ m.remark || ('#' + m.inboundId) ]]
                           <span v-if="!m.enable"> &middot; {{ i18n "disabled" }}</span>
                         </template>
                         <a-tag class="bo-proto" :class="'bo-proto--' + protocolFamily(m.protocol)">
+                          <a-icon v-if="m.node" type="cloud-server" style="margin-right: 3px"></a-icon>
                           [[ ProtocolLabels[m.protocol] || m.protocol ]]<span class="bo-lg-port">:[[ m.port ]]</span>
                         </a-tag>
                       </a-tooltip>
                       <a-tooltip v-if="hiddenMemberships(row).length">
                         <template slot="title">
-                          <div v-for="m in hiddenMemberships(row)" :key="m.inboundId">
-                            [[ m.remark || ('#' + m.inboundId) ]] ([[ m.protocol ]]:[[ m.port ]])
+                          <div v-for="m in hiddenMemberships(row)" :key="m._key">
+                            <span v-if="m.node">[[ m.nodeName ]] &middot; </span>[[ m.remark || ('#' + m.inboundId) ]] ([[ m.protocol ]]:[[ m.port ]])
                           </div>
                         </template>
                         <a-tag class="bo-proto">+[[ hiddenMemberships(row).length ]]</a-tag>
@@ -447,6 +448,42 @@
                               {{template "component/clientActionIcons"}}
                             </a-space>
                           </div>
+                        </div>
+                      </template>
+                      <!-- Node-hosted memberships: the account's remote half. The
+                           link is built server-side from the snapshot the hub took
+                           when it provisioned the account, so a client that lives
+                           ONLY on a node still gets a working config here instead
+                           of "not on any inbound". The remote inbound's bytes are
+                           counted on the node; the row above carries the account's
+                           quota and usage as the hub knows it. -->
+                      <template v-for="m in (row.nodeMemberships || [])">
+                        <div class="bo-mb bo-mb--node" :key="'n' + m.nodeAccountId"
+                          :class="{ off: !m.enable }">
+                          <div class="bo-mb-id">
+                            <a-tag :style="{ margin: '0' }" class="bo-proto"
+                              :class="'bo-proto--' + protocolFamily(m.protocol)">
+                              <a-icon type="cloud-server" style="margin-right: 3px"></a-icon>
+                              [[ ProtocolLabels[m.protocol] || m.protocol ]]
+                            </a-tag>
+                            <span class="bo-mb-name">[[ m.remark || ('#' + m.inboundId) ]]</span>
+                            <span class="bo-mb-port">:[[ m.port ]]</span>
+                            <a-tag :style="{ marginLeft: '6px' }" color="blue">[[ m.nodeName ]]</a-tag>
+                          </div>
+                          <div class="bo-mb-cred" v-if="m.link">
+                            <a-tooltip>
+                              <template slot="title">
+                                {{ i18n "pages.clients.shareLink" }} &middot; {{ i18n "copy" }}
+                                <div class="bo-mb-cred-full">[[ m.link ]]</div>
+                              </template>
+                              <span class="bo-mb-cred-one" @click="copyText(m.link)">
+                                <span class="bo-mb-cred-k">{{ i18n "pages.clients.shareLinkShort" }}</span>
+                                <span class="bo-mb-cred-v">[[ m.link ]]</span>
+                                <a-icon type="copy"></a-icon>
+                              </span>
+                            </a-tooltip>
+                          </div>
+                          <span v-else class="bo-mb-cred"></span>
                         </div>
                       </template>
                     </div>
@@ -776,7 +813,8 @@
       // traffic, so it is not disabled, not expired and not broken - and every row
       // action that is addressed to an inbound has nothing to address.
       isServed(row) {
-        return !!(row && row.memberships && row.memberships.length);
+        return !!(row && ((row.memberships && row.memberships.length) ||
+                          (row.nodeMemberships && row.nodeMemberships.length)));
       },
       // A positive deadline inside a week. Deliberately NOT true for a delayed
       // start or a frozen account: neither clock is running, so neither is
@@ -833,13 +871,25 @@
       // instead let a four-inbound account draw two chips and a "+2" - three
       // chips wide - and wrap anyway.
       servingCap() { return this.density === 'compact' ? 2 : Infinity; },
+      // Both ledgers in one list: the local inbounds and the node-hosted
+      // accounts. `_key` keeps the two id spaces apart (a remote inbound id can
+      // collide with a local one), and `node` lets the chip say where it lives.
+      servingAll(row) {
+        const local = (row.memberships || []).map(m => Object.assign({}, m, {
+          _key: 'i' + m.inboundId, node: false,
+        }));
+        const remote = (row.nodeMemberships || []).map(m => Object.assign({}, m, {
+          _key: 'n' + m.nodeAccountId, node: true,
+        }));
+        return local.concat(remote);
+      },
       shownMemberships(row) {
-        const all = row.memberships || [];
+        const all = this.servingAll(row);
         const cap = this.servingCap();
         return all.length <= cap ? all : all.slice(0, cap - 1);
       },
       hiddenMemberships(row) {
-        const all = row.memberships || [];
+        const all = this.servingAll(row);
         return all.slice(this.shownMemberships(row).length);
       },
       lastSeen(row) {

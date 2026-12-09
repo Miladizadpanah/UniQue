@@ -106,7 +106,6 @@
 "scanToInstall" = "Scan to import"
 "linksHint" = "Tap a row to copy that link"
 "copy" = "Copy"
-"copyLink" = "Copy subscription link"
 "copied" = "Copied"
 "copyFailed" = "Copy failed"
 "openLink" = "Open in browser"

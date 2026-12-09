@@ -78,7 +78,7 @@
       <div class="ai-sep"></div>
       <div class="ai-kv">
         <span class="k">{{ i18n "pages.clients.summaryInbounds" }}</span>
-        <span class="v">[[ memberships.length ]]</span>
+        <span class="v">[[ servingCount ]]</span>
       </div>
       <div class="ai-kv" v-if="row.limitIp > 0">
         <span class="k">{{ i18n "pages.clients.ipLimit" }}</span>
@@ -109,10 +109,10 @@
     <div class="ai-mem">
       <div class="ai-mem-head">
         <span class="ai-lbl">{{ i18n "menu.inbounds" }}</span>
-        <span class="ai-chip">[[ memberships.length ]]</span>
+        <span class="ai-chip">[[ servingCount ]]</span>
       </div>
 
-      <div v-if="!memberships.length" class="ai-empty">
+      <div v-if="!servingCount" class="ai-empty">
         {{ i18n "pages.clients.noInbounds" }}
       </div>
 
@@ -223,6 +223,27 @@
           </a-spin>
         </div>
       </div>
+
+      <!-- Node-hosted memberships: the same list, one entry per remote account.
+           They have no local inbound record to expand, but the hub already built
+           the importable link server-side, so the row is complete on its own. -->
+      <div class="ai-item ai-item--node" v-for="n in nodeMemberships" :key="'node-' + n.nodeAccountId"
+        :class="{ off: !n.enable }">
+        <div class="ai-item-h">
+          <span class="ai-chip">{{ i18n "pages.nodes.node" }}</span>
+          <span class="ai-item-nm">[[ n.remark || ('#' + n.inboundId) ]]</span>
+          <span class="ai-item-pr">[[ ProtocolLabels[n.protocol] || n.protocol ]]</span>
+          <span class="ai-item-sp"></span>
+          <span class="ai-chip">[[ n.nodeName ]]</span>
+          <span class="ai-item-use">:[[ n.port ]]</span>
+        </div>
+        <div class="ai-item-b" v-if="n.link">
+          <div class="ai-link">[[ n.link ]]</div>
+          <div class="ai-btns">
+            <a-button size="small" type="primary" @click="copy(n.link)">{{ i18n "copy" }}</a-button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -315,6 +336,15 @@
           });
         });
         return out;
+      },
+      // The node-hosted half of the account, straight from the read model: the
+      // Clients row carries precomputed links, so this modal does not have to
+      // rebuild a remote config from a snapshot the browser never sees.
+      nodeMemberships() {
+        return (this.row && this.row.nodeMemberships) || [];
+      },
+      servingCount() {
+        return this.memberships.length + this.nodeMemberships.length;
       },
       subLink() {
         if (!this.row || !this.row.subId) return '';

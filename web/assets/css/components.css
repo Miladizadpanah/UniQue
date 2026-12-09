@@ -1539,6 +1539,12 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
    into the buttons instead of giving it the row. */
 .bo-inbound-modal .ant-modal-footer { text-align:start; }
 
+/* Belt and braces: the inbound form scrolls inside its own pane, but if a
+   future rule ever breaks the flex shell again the body would clip the extra
+   sections away (the panel-wide .ant-modal-body sets overflow-y:hidden). Cap
+   the body and let it scroll, exactly like the client dialogs below. */
+.bo-inbound-modal .ant-modal-body { max-height:calc(100vh - 180px); overflow-y:auto; }
+
 /* ================================================================== *
  * clients ledger (the Clients page table)
  *
@@ -2850,7 +2856,15 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 
 .bo-if-sec { display:block; }
 .bo-if-sec[hidden] { display:none; }
-.bo-if { display:block; min-width:0; }
+/* .bo-if is a layout hook, not a second design system. It must NOT set
+   display:block: the inbound form root carries both .bo-cf (display:flex) and
+   .bo-if, and with equal specificity the later rule won, turning the flex
+   shell into a block box. The pane then stopped being a flex item, so its
+   overflow-y:auto never became a scrollbar, and .ant-modal-body's
+   overflow-y:hidden clipped the lower sections (Settings / Transport /
+   Security) away with nothing to scroll to. min-width:0 alone keeps the hook
+   harmless and leaves .bo-cf in charge of the layout. */
+.bo-if { min-width:0; }
 
 .bo-client-modal .ant-modal-body { max-height:68vh; overflow-y:auto; }
 .bo-client-modal .ant-modal { border-radius:var(--radius-lg); overflow:hidden; }

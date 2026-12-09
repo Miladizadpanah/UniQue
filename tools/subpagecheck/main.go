@@ -36,7 +36,7 @@ func main() {
 	}
 
 	data := map[string]any{
-		"title": "subscription.title", "cur_ver": "v2.8.0", "asset_ver": "1",
+		"title": "subscription.title", "cur_ver": "v2.8.1", "asset_ver": "1",
 		"host": "sub.example.com", "base_path": "/subs/", "sId": "42",
 		"download": "1.2 GiB", "upload": "340 MiB", "total": "10 GiB",
 		"used": "1.5 GiB", "remained": "8.5 GiB", "expire": 1767744000,
@@ -67,7 +67,7 @@ func main() {
 		`class="sub-brand"`, `class="sub-hero"`, `class="sub-ring"`,
 		// The quota card carries both classes on one element.
 		`class="sub-card sub-quota"`,
-		`class="sub-stats"`, `class="sub-actions"`,
+		`class="sub-stats"`,
 		`class="sub-link-list"`,
 		// The link row and app cards are v-for loops: the template ships ONE
 		// instance each, which Vue duplicates client-side.

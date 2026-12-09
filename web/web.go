@@ -496,6 +496,12 @@ func (s *Server) startTask() {
 	// Both halves are no-ops without configuration, so single-node installs pay
 	// nothing for them either.
 	s.cron.AddJob("@every 30s", job.NewNodeHeartbeatJob())
+	// Incoming connection requests: drop the requests whose hub no longer
+	// exists (unmatched by the node registry and silent past the retention
+	// window), so the Nodes page's incoming table cannot keep listing hubs
+	// that were removed from the fleet. A live hub polls every 60s and stamps
+	// the row, so an active approval is never touched.
+	s.cron.AddJob("@every 30s", job.NewNodePairingCleanupJob())
 	s.cron.AddFunc("@every 30s", func() {
 		var ns service.NodeService
 		// Three missed 30s beats (90s) is the "the node is down" call: the poll

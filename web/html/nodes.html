@@ -121,7 +121,12 @@
                     :style="{ color: 'var(--accent)', fontSize: '12px' }">[[ labels.requestPairing ]]</a>
                 </template>
                 <template v-else>
-                  <a-button size="small" type="primary" ghost @click="openManage(row)">[[ labels.nodeInfo ]]</a-button>
+                  <!-- The master card is not a remote node: it has no registry row
+                       and therefore no id. Opening the manage modal on it asked
+                       the hub for "node 0", which answered three error toasts
+                       (node 0 not found / id must be a positive integer) while
+                       the modal sat empty. It carries its own live counts in the
+                       card, so there is nothing to manage here. -->
                   <span :style="{ color: 'var(--text-3)', fontSize: '12px' }">[[ labels.thisPanel ]]</span>
                 </template>
               </footer>
@@ -879,6 +884,10 @@
       },
       // --- write path --------------------------------------------------------
       openManage(node) {
+        // Only a REAL registry row has an id; the master card's synthetic row
+        // is id 0 and every manage endpoint rejects it. Returning early also
+        // covers a stale click from a card that was just deleted.
+        if (!node || !node.id) return;
         this.manageModal.node = node;
         this.manageModal.traffic = null;
         this.manageModal.inbounds = [];
@@ -899,7 +908,7 @@
       // both the current reading and the trend without leaving the modal.
       async loadMetrics() {
         const n = this.manageModal.node;
-        if (!n) return;
+        if (!n || !n.id) return;
         const msg = await HttpUtil.get(`/panel/api/nodes/${n.id}/metrics?hours=24`);
         if (msg && msg.success) this.manageModal.metrics = msg.obj || [];
       },
@@ -939,6 +948,7 @@
       },
       async refreshTraffic() {
         const n = this.manageModal.node;
+        if (!n || !n.id) return;
         this.manageModal.loadingTraffic = true;
         const msg = await HttpUtil.post(`/panel/api/nodes/${n.id}/pullTraffic`);
         this.manageModal.loadingTraffic = false;
@@ -1006,7 +1016,7 @@
       },
       async loadInbounds() {
         const n = this.manageModal.node;
-        if (!n) return;
+        if (!n || !n.id) return;
         this.manageModal.loadingInb = true;
         const msg = await HttpUtil.get(`/panel/api/nodes/${n.id}/inbounds`);
         this.manageModal.loadingInb = false;

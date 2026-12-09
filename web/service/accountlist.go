@@ -75,6 +75,28 @@ type AccountCredentials struct {
 	Security    string `json:"security,omitempty"`
 }
 
+// NodeMembershipView is one membership of an account on a REMOTE node's
+// inbound. It is reported beside the local memberships so the Clients page can
+// answer "where is this account served" for a client that lives only on nodes —
+// before this, such an account read "not on any inbound" while its traffic
+// flowed through the node. Link is precomputed server-side through the injected
+// subscription builder, because the browser cannot turn a remote inbound
+// snapshot plus a node host into an importable config.
+type NodeMembershipView struct {
+	NodeAccountId int    `json:"nodeAccountId"`
+	NodeId        int    `json:"nodeId"`
+	NodeName      string `json:"nodeName"`
+	// InboundId is the inbound's id ON THE NODE, not a local inbound. It must
+	// never be matched against the panel's own inbound ids.
+	InboundId int    `json:"inboundId"`
+	Protocol  string `json:"protocol"`
+	Remark    string `json:"remark"`
+	Port      int    `json:"port"`
+	Enable    bool   `json:"enable"`
+	ClientId  string `json:"clientId"`
+	Link      string `json:"link"`
+}
+
 // AccountRow is one line of the Clients table.
 type AccountRow struct {
 	Id         int    `json:"id"`
@@ -108,6 +130,10 @@ type AccountRow struct {
 	Up                int64                   `json:"up"`
 	Down              int64                   `json:"down"`
 	Memberships       []AccountMembershipView `json:"memberships"`
+	// NodeMemberships is the remote half of the same question: the node-hosted
+	// accounts this hub owns for this email. Empty for a client that lives only
+	// on local inbounds, which is still the common case.
+	NodeMemberships []NodeMembershipView `json:"nodeMemberships"`
 	// Credentials is set only when Memberships is empty. See AccountCredentials.
 	Credentials *AccountCredentials `json:"credentials,omitempty"`
 	// OwnedByReseller is the reseller's user id, or 0 for a house account. Shown
@@ -178,6 +204,12 @@ func (s *AccountService) ListAccounts(user *model.User, page, size int, search, 
 	if err != nil {
 		return nil, err
 	}
+	// The node-hosted half of "where is this account served". One read for the
+	// whole table, like membershipViews, so the page does not fan out per row.
+	nodeMemberships, err := s.nodeMembershipViews()
+	if err != nil {
+		return nil, err
+	}
 
 	// Usage comes from client_traffics, which is one row per account panel-wide.
 	usage := map[string]*xray.ClientTraffic{}
@@ -233,10 +265,11 @@ func (s *AccountService) ListAccounts(user *model.User, page, size int, search, 
 		account := &accounts[i]
 		key := accountKey(account.Email)
 		mine := memberships[account.Id]
-		if !visible(account, mine) {
+		nodeMine := nodeMemberships[key]
+		if !visible(account, mine, nodeMine) {
 			continue
 		}
-		if needle != "" && !accountMatches(account, mine, needle) {
+		if needle != "" && !accountMatches(account, mine, nodeMine, needle) {
 			continue
 		}
 		if len(groupMembers) > 0 && !groupMembers[account.Id] {
@@ -249,11 +282,15 @@ func (s *AccountService) ListAccounts(user *model.User, page, size int, search, 
 			Reset: account.Reset, LimitIP: account.LimitIP, TgID: account.TgID,
 			SpeedLimitDown: account.SpeedLimitDown, SpeedLimitUp: account.SpeedLimitUp,
 			UserLimitOverride: account.UserLimitOverride,
-			Memberships:       mine, OwnedByReseller: owner[key],
+			Memberships:       mine, NodeMemberships: nodeMine,
+			OwnedByReseller: owner[key],
 		}
 		if len(mine) == 0 {
-			// Nothing serves it, so no settings blob carries its credentials and this
-			// row is the only place the edit form can read them from.
+			// Nothing LOCAL serves it, so no settings blob carries its credentials
+			// and this row is the only place the edit form can read them from. A
+			// node-hosted account is in the same position: its credential lives in
+			// the node's inbound, not in a local one, so the account row's columns
+			// are still what the form must show.
 			row.Credentials = &AccountCredentials{
 				UUID: account.UUID, Password: account.Password,
 				VpnUsername: account.VpnUsername, Auth: account.Auth,
@@ -452,11 +489,53 @@ func (s *AccountService) membershipViews() (map[int][]AccountMembershipView, err
 	return out, nil
 }
 
+// nodeMembershipViews maps every account email to the node-hosted accounts the
+// hub owns for it. The remote inbound's own details (protocol, remark, port)
+// come from InboundSnapshot — the full inbound row captured when the account was
+// provisioned — because the node's inbound has no local row to join against.
+// The importable link is precomputed with the injected builder; a panel that
+// never wired it simply reports an empty link.
+func (s *AccountService) nodeMembershipViews() (map[string][]NodeMembershipView, error) {
+	db := database.GetDB()
+	var rows []model.NodeAccount
+	if err := db.Preload("Node").Order("id asc").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[string][]NodeMembershipView, len(rows))
+	for i := range rows {
+		na := &rows[i]
+		view := NodeMembershipView{
+			NodeAccountId: na.Id,
+			NodeId:        na.NodeId,
+			NodeName:      na.Node.Name,
+			InboundId:     na.RemoteInboundId,
+			ClientId:      na.ClientId,
+			Enable:        na.Node.Enable,
+			Link:          "",
+		}
+		var inb model.Inbound
+		if json.Unmarshal([]byte(na.InboundSnapshot), &inb) == nil {
+			view.Protocol = string(inb.Protocol)
+			view.Remark = inb.Remark
+			view.Port = inb.Port
+			// A disabled node or a disabled remote inbound serves nobody; the
+			// page shows the row dimmed rather than claiming it is live.
+			view.Enable = view.Enable && inb.Enable
+		}
+		if NodeAccountLinker != nil {
+			view.Link = NodeAccountLinker(na)
+		}
+		key := accountKey(na.Email)
+		out[key] = append(out[key], view)
+	}
+	return out, nil
+}
+
 // visibilityFilter returns the predicate deciding whether one account is the
 // caller's to see. Built once per request rather than per row.
-func (s *AccountService) visibilityFilter(user *model.User) (func(*model.Account, []AccountMembershipView) bool, error) {
+func (s *AccountService) visibilityFilter(user *model.User) (func(*model.Account, []AccountMembershipView, []NodeMembershipView) bool, error) {
 	if user.IsSuperAdmin {
-		return func(*model.Account, []AccountMembershipView) bool { return true }, nil
+		return func(*model.Account, []AccountMembershipView, []NodeMembershipView) bool { return true }, nil
 	}
 
 	if user.IsReseller {
@@ -468,7 +547,7 @@ func (s *AccountService) visibilityFilter(user *model.User) (func(*model.Account
 		if err != nil {
 			return nil, err
 		}
-		return func(a *model.Account, _ []AccountMembershipView) bool {
+		return func(a *model.Account, _ []AccountMembershipView, _ []NodeMembershipView) bool {
 			return owned[strings.ToLower(a.Email)]
 		}, nil
 	}
@@ -482,13 +561,18 @@ func (s *AccountService) visibilityFilter(user *model.User) (func(*model.Account
 	for _, id := range ids {
 		granted[id] = true
 	}
-	return func(_ *model.Account, memberships []AccountMembershipView) bool {
+	// A node-hosted membership has no local inbound to grant against. The node
+	// API itself is gated by the Xray-settings bit (see the nodes routes), so an
+	// operator who may not manage nodes must not learn about their accounts
+	// either; whoever holds that bit sees the account through its node rows.
+	seesNodes := user.Can(model.PermXraySettings)
+	return func(_ *model.Account, memberships []AccountMembershipView, nodeMemberships []NodeMembershipView) bool {
 		for _, m := range memberships {
 			if granted[m.InboundId] {
 				return true
 			}
 		}
-		return false
+		return seesNodes && len(nodeMemberships) > 0
 	}, nil
 }
 
@@ -509,13 +593,17 @@ func (s *AccountService) VisibleAccountIDs(user *model.User) (map[int]bool, erro
 	if err != nil {
 		return nil, err
 	}
+	nodeMemberships, err := s.nodeMembershipViews()
+	if err != nil {
+		return nil, err
+	}
 	visible, err := s.visibilityFilter(user)
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[int]bool, len(accounts))
 	for i := range accounts {
-		if visible(&accounts[i], memberships[accounts[i].Id]) {
+		if visible(&accounts[i], memberships[accounts[i].Id], nodeMemberships[accountKey(accounts[i].Email)]) {
 			out[accounts[i].Id] = true
 		}
 	}
@@ -524,7 +612,7 @@ func (s *AccountService) VisibleAccountIDs(user *model.User) (map[int]bool, erro
 
 // accountMatches is the search predicate: email, comment, subId, or the name of
 // any inbound it is served on.
-func accountMatches(account *model.Account, memberships []AccountMembershipView, needle string) bool {
+func accountMatches(account *model.Account, memberships []AccountMembershipView, nodeMemberships []NodeMembershipView, needle string) bool {
 	if strings.Contains(strings.ToLower(account.Email), needle) ||
 		strings.Contains(strings.ToLower(account.Comment), needle) ||
 		strings.Contains(strings.ToLower(account.SubID), needle) {
@@ -532,6 +620,16 @@ func accountMatches(account *model.Account, memberships []AccountMembershipView,
 	}
 	for _, m := range memberships {
 		if strings.Contains(strings.ToLower(m.Remark), needle) ||
+			strings.Contains(strings.ToLower(m.Protocol), needle) {
+			return true
+		}
+	}
+	// The remote half: searching the node's name, the remote inbound's remark or
+	// its protocol must find the account that lives there, exactly as the local
+	// chips do.
+	for _, m := range nodeMemberships {
+		if strings.Contains(strings.ToLower(m.NodeName), needle) ||
+			strings.Contains(strings.ToLower(m.Remark), needle) ||
 			strings.Contains(strings.ToLower(m.Protocol), needle) {
 			return true
 		}

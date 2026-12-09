@@ -344,6 +344,9 @@ func runWebServer() {
 	controller.NodeAccountLinker = func(na *model.NodeAccount) string {
 		return sub.NewSubServiceForFederation(service.InboundService{}, "").NodeAccountLink(na)
 	}
+	// The Clients page's read model needs the same builder: a node-hosted
+	// account must show its importable config beside its local siblings.
+	service.NodeAccountLinker = controller.NodeAccountLinker
 	err = server.Start()
 	if err != nil {
 		log.Fatalf("Error starting web server: %v", err)

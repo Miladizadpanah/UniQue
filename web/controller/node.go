@@ -298,10 +298,16 @@ func (a *NodeController) refresh(c *gin.Context) {
 }
 
 // nodeByID loads one registered node for the write-path handlers.
+//
+// A node id is always a real row id, so zero and negatives are rejected before
+// the lookup: the Nodes page shows a synthetic "This panel" card with id 0,
+// and a stray request for it used to sail through the parse and come back as
+// "node 0 not found" — three different wordings for the same mistake, one per
+// handler. The rejection is uniform now.
 func (a *NodeController) nodeByID(c *gin.Context) (*model.Node, bool) {
 	id, perr := strconv.Atoi(c.Param("id"))
-	if perr != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), perr)
+	if perr != nil || id <= 0 {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("node id must be a positive integer"))
 		return nil, false
 	}
 	nodes, err := a.nodeService.List()

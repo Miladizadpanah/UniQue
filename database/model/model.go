@@ -1026,6 +1026,13 @@ type NodePairingRequest struct {
 	Status    string `json:"status" gorm:"default:'pending'"`
 	CreatedAt int64  `json:"createdAt"`
 	DecidedAt int64  `json:"decidedAt"`
+	// LastSeen is UnixMilli of the last time the hub touched this node (its
+	// periodic pairing-status probe or an approved write). The cleanup job
+	// prunes a request whose hub has stopped touching it and which has no row
+	// in this panel's node registry, so "incoming connection requests" cannot
+	// keep listing a hub that was removed long ago. Legacy rows read 0 until
+	// the first sweep adopts them.
+	LastSeen int64 `json:"lastSeen" gorm:"default:0"`
 }
 
 // TableName pins the table name.

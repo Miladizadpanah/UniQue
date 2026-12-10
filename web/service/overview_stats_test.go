@@ -46,19 +46,22 @@ func TestOverviewStatsCountAccountsNotEntries(t *testing.T) {
 		t.Errorf("total = %d, want 2 accounts (one on three inbounds, one on one)", stats.Total)
 	}
 
-	// Now make exactly one account connected: the panel-wide online list carries
-	// the email, and the figure must stay one however many entries serve it.
-	var rows []xray.ClientTraffic
-	if err := db.Find(&rows).Error; err != nil {
-		t.Fatalf("read traffic: %v", err)
-	}
-	for i := range rows {
-		if rows[i].Email == "multi@example.com" {
-			rows[i].Up, rows[i].Down = 1024, 2048
+	// One traffic row per ACCOUNT: client_traffics is unique panel-wide, which
+	// is the whole reason the entry count and the account count can differ.
+	for _, email := range []string{"multi@example.com", "solo@example.com"} {
+		if err := db.Create(&xray.ClientTraffic{
+			Email: email, Enable: true, Total: 10 << 30,
+		}).Error; err != nil {
+			t.Fatalf("create traffic row for %s: %v", email, err)
 		}
 	}
-	if err := db.Save(&rows).Error; err != nil {
-		t.Fatalf("save traffic: %v", err)
+
+	// Now make exactly one account connected: the panel-wide online list carries
+	// the email, and the figure must stay one however many entries serve it.
+	if err := db.Model(&xray.ClientTraffic{}).
+		Where("email = ?", "multi@example.com").
+		Updates(map[string]any{"up": 1024, "down": 2048}).Error; err != nil {
+		t.Fatalf("mark the account connected: %v", err)
 	}
 
 	stats, err = svc.GetClientStatsFor(user)

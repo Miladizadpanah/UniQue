@@ -59,6 +59,7 @@
 "somethingWentWrong" = "Bir şeyler yanlış gitti"
 
 [subscription]
+"copyLink" = "Abonelik bağlantısını kopyala"
 "subId" = "Abonelik Kimliği"
 "downloaded" = "İndirilen"
 "uploaded" = "Yüklenen"

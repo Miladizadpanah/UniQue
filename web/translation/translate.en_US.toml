@@ -85,6 +85,7 @@
 "version" = "Version"
 
 [subscription]
+"copyLink" = "Copy subscription link"
 "subId" = "Subscription ID"
 "downloaded" = "Downloaded"
 "uploaded" = "Uploaded"

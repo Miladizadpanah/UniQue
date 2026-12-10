@@ -154,6 +154,7 @@
 "nicknameAdd" = "افزودن نام مستعار"
 "nicknameEdit" = "تغییر نام مستعار"
 [subscription]
+"copyLink" = "کپی لینک اشتراک"
 "title" = "اطلاعات سابسکریپشن"
 "subId" = "شناسه اشتراک"
 "status" = "وضعیت"

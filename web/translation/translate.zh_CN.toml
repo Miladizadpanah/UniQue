@@ -59,6 +59,7 @@
 "somethingWentWrong" = "出了点问题"
 
 [subscription]
+"copyLink" = "复制订阅链接"
 "subId" = "订阅 ID"
 "downloaded" = "已下载"
 "uploaded" = "已上传"

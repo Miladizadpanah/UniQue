@@ -59,6 +59,7 @@
 "somethingWentWrong" = "حدث خطأ ما"
 
 [subscription]
+"copyLink" = "نسخ رابط الاشتراك"
 "subId" = "معرّف الاشتراك"
 "downloaded" = "التنزيل"
 "uploaded" = "الرفع"

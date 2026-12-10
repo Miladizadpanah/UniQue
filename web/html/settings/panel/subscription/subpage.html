@@ -20,8 +20,9 @@
  *    4. Stat grid — a permanent 2x2: down / up, then last online / expiry
  *      (two wide boxes, so a date and its time are never clipped; dates render
  *      on the Shamsi calendar by default)
- *    5. Individual link rows (tap to copy) with protocol + server label
- *    6. Config-file pills (OpenVPN / WireGuard / GRE, when applicable)
+ *    5. One action: copy the subscription URL
+ *    6. Individual link rows (tap to copy) with protocol + server label
+ *    7. Config-file pills (OpenVPN / WireGuard / GRE, when applicable)
  *    8. QR grid: Sub / Sub-JSON / Clash (v-show keeps canvases warm)
  *    9. App install grid (V2Box, V2RayNG, Sing-box, Shadowrocket, ...)
  *   10. Footer: panel version, updated-at stamp
@@ -278,6 +279,36 @@
   line-height: 1.25;
 }
 
+/* --- action row -------------------------------------------------------- */
+.sub-page .sub-actions { text-align: center; }
+.sub-page .sub-action {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  text-decoration: none;
+  transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.sub-page .sub-action:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: translateY(-1px);
+}
+.sub-page .sub-action:active { transform: translateY(0); }
+.sub-page .sub-action .anticon { color: var(--accent); }
+
 /* --- link rows --------------------------------------------------------- */
 /* The list is a plain block so CSS columns can flow the rows into two
    columns on a wide screen (break-inside: keep each row intact). */
@@ -497,6 +528,7 @@
   .sub-page .sub-quota { padding: var(--sp-5); }
   .sub-page .sub-stat { padding: var(--sp-3) var(--sp-4); }
   .sub-page .sub-stat-value { font-size: var(--fs-md); }
+  .sub-page .sub-action { padding: 12px 24px; font-size: var(--fs-sm); }
   .sub-page .sub-link-row { padding: 12px var(--sp-4); }
   .sub-page .sub-link-name { font-size: var(--fs-sm); }
   .sub-page .sub-link-url { font-size: 11px; }
@@ -527,6 +559,7 @@
   .sub-page .sub-stats { gap: var(--sp-2); }
   .sub-page .sub-stat { padding: var(--sp-2); }
   .sub-page .sub-stat-value { font-size: var(--fs-sm); }
+  .sub-page .sub-action { padding: 10px 16px; font-size: var(--fs-xs); }
   .sub-page .sub-link-row { padding: 10px var(--sp-2); }
   .sub-page .sub-link-badge { min-width: 44px; padding: 2px 6px; font-size: 9px; }
   .sub-page .sub-qr-canvas-wrap { width: 140px; height: 140px; padding: 6px; }
@@ -555,6 +588,7 @@
   .sub-page .sub-stat { padding: var(--sp-1) var(--sp-2); }
   .sub-page .sub-stat-label { font-size: 10px; gap: 3px; }
   .sub-page .sub-stat-value { font-size: var(--fs-xs); }
+  .sub-page .sub-action { padding: 12px 14px; font-size: var(--fs-xs); }
   .sub-page .sub-link-row { padding: 8px var(--sp-2); }
   .sub-page .sub-link-name { font-size: var(--fs-xs); }
   .sub-page .sub-link-url { font-size: 9px; }
@@ -641,6 +675,7 @@
 
 /* --- Touch target minimums (44x44) -------------------------------------- */
 @media (pointer: coarse) {
+  .sub-page .sub-action,
   .sub-page .sub-link-row,
   .sub-page .sub-config-btn,
   .sub-page .sub-app-card,
@@ -649,6 +684,7 @@
     min-height: 44px;
   }
   .sub-page .sub-link-row { padding-top: 12px; padding-bottom: 12px; }
+  .sub-page .sub-action { padding-top: 12px; padding-bottom: 12px; }
 }
 
 /* --- RTL fine-tunes (host stays LTR) ------------------------------------ */
@@ -771,6 +807,16 @@
           <template v-else>[[ formatDate(app.expireMs) ]]</template>
         </div>
       </div>
+    </div>
+
+    <!-- The one action the page needs: copy the raw subscription URL. The
+         "open" and "share" variants were removed — the URL opens itself in
+         any browser, and every other copy target on this page already has its
+         own affordance (the QR codes, the link rows, the app install cards). -->
+    <div class="sub-actions" v-if="app.subUrl">
+      <a class="sub-action" @click="copy(app.subUrl)">
+        <a-icon type="copy"></a-icon>{{ i18n "subscription.copyLink" }}
+      </a>
     </div>
 
     <!-- Individual node links: tap a row to copy it, or grab the whole list.

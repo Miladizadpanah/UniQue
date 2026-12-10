@@ -59,6 +59,7 @@
 "somethingWentWrong" = "Что-то пошло не так"
 
 [subscription]
+"copyLink" = "Копировать ссылку подписки"
 "subId" = "ID подписки"
 "downloaded" = "Загружено"
 "uploaded" = "Отправлено"

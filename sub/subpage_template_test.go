@@ -109,8 +109,13 @@ func TestSubPageTemplateParsesAndLoadsJalaliLast(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read embedded subscription.js: %v", err)
 	}
-	if bytes.Contains(js, []byte("jYYYY")) || bytes.Contains(js, []byte("jMM")) {
-		t.Error("subscription.js still formats dates with the j-prefixed moment tokens")
+	// The page's own date formatter must not hand a "j"-prefixed format token to
+	// plain moment, which prints it literally — that is exactly the
+	// "j2026/j12/10" the customer reported. The assertion is on the CALL, not on
+	// the letter: the comment that explains the bug names the tokens on purpose,
+	// and a bare string search would flag the explanation instead of the defect.
+	if bytes.Contains(js, []byte("format('j")) || bytes.Contains(js, []byte(`format("j`)) {
+		t.Error("subscription.js still passes a j-prefixed format token to moment")
 	}
 	if !bytes.Contains(js, []byte("jYear")) {
 		t.Error("subscription.js no longer composes the Shamsi date from the calendar's own accessors")

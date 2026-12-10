@@ -1591,8 +1591,11 @@ func (s *NodeService) RemotePairingRequest(n *model.Node, hubName, hubUrl string
 // the destination's list stops reporting a hub that no longer exists the moment
 // it is deleted, rather than when the next silence sweep happens to run.
 //
-// The match is case-insensitive on the stored name, which UpsertPairingRequest
-// folded on write, and only the NAMED hub is dropped: a node federated by several
+// The match is CASE-INSENSITIVE and trimmed, on both sides of the comparison,
+// because a hub's name is free text: SQLite's "=" is binary, so a request
+// written by hand (or by an import) as "Iran Hub" would never answer to the
+// "iran" the hub does call itself, and the row this method exists to remove
+// would simply stay. Only the NAMED hub is dropped: a node federated by several
 // hubs keeps every other request. An unknown name removes nothing and reports
 // zero rows, which the caller must treat as success — the hub that is deleting
 // itself may simply never have been approved here.
@@ -1601,7 +1604,9 @@ func (s *NodeService) ForgetPairingRequest(hubName string) (int64, error) {
 	if name == "" {
 		return 0, common.NewError("the hub's name is required to forget a request")
 	}
-	res := database.GetDB().Where("hub_name = ?", name).Delete(&model.NodePairingRequest{})
+	res := database.GetDB().
+		Where("LOWER(TRIM(hub_name)) = ?", name).
+		Delete(&model.NodePairingRequest{})
 	if res.Error != nil {
 		return 0, res.Error
 	}

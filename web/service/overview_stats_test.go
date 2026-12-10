@@ -32,7 +32,10 @@ func TestOverviewStatsCountAccountsNotEntries(t *testing.T) {
 	seedInboundWithClients(t, model.Hysteria, 47100, []map[string]any{
 		testClient("solo@example.com"),
 	})
-	seedInboundWithClients(t, model.VLESS, 47200, []map[string]any{})
+	// A fifth protocol, because inbounds.tag is unique and the seed helper
+	// derives it from the protocol: a second VLESS row would collide here. It
+	// carries no accounts at all, which the total below must ignore.
+	seedInboundWithClients(t, model.VMESS, 47200, []map[string]any{})
 
 	user := &model.User{Id: 1, Username: "admin", IsSuperAdmin: true}
 	stats, err := svc.GetClientStatsFor(user)

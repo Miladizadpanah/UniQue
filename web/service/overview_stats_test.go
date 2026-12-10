@@ -8,9 +8,18 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/xray"
 )
 
+// onlineClient is the fixture the online count needs: an ENABLED entry. The
+// package's usual testClient seeds enable=false, which the online figure by
+// design ignores, so this test would have read zero no matter what the fix did.
+func onlineClient(email string) map[string]any {
+	c := testClient(email)
+	c["enable"] = true
+	return c
+}
+
 // The overview's customers tile used to count CLIENT ENTRIES, not accounts. One
-// account served on several inbounds is one customer, so a panel with 28 custom
-// ers on 157 entries read "157 users, 28 online" — and a panel where every
+// account served on several inbounds is one customer, so a panel with 28
+// customers on 157 entries read "157 users, 28 online" — and a panel where every
 // connected customer was on many inbounds read MORE online users than it had
 // customers at all. Both figures are account counts now.
 func TestOverviewStatsCountAccountsNotEntries(t *testing.T) {
@@ -25,12 +34,12 @@ func TestOverviewStatsCountAccountsNotEntries(t *testing.T) {
 	protocols := []model.Protocol{model.VLESS, model.Trojan, model.Shadowsocks}
 	for i := 0; i < 3; i++ {
 		inb := seedInboundWithClients(t, protocols[i], 47000+i, []map[string]any{
-			testClient("multi@example.com"),
+			onlineClient("multi@example.com"),
 		})
 		inbounds = append(inbounds, inb)
 	}
 	seedInboundWithClients(t, model.Hysteria, 47100, []map[string]any{
-		testClient("solo@example.com"),
+		onlineClient("solo@example.com"),
 	})
 	// A fifth protocol, because inbounds.tag is unique and the seed helper
 	// derives it from the protocol: a second VLESS row would collide here. It

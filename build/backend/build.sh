@@ -20,6 +20,27 @@
 #
 set -euo pipefail
 
+# --- fetch ---------------------------------------------------------------------
+# wget exits 4 on a NETWORK failure, and the release build runs on a shared
+# runner whose hiccups are not the project's fault: one dropped connection
+# failed the whole release with nothing but "exit code 4" to show for it. Retry
+# a few times with a backoff, and say WHICH url gave up when it finally does.
+fetch() {
+    _url="$1"
+    _out="$2"
+    _try=1
+    while [ "$_try" -le 5 ]; do
+        if wget -q -T 30 -t 2 "$_url" -O "$_out"; then
+            return 0
+        fi
+        echo ":: download attempt $_try failed: $_url" >&2
+        _try=$((_try + 1))
+        sleep $((_try * 5))
+    done
+    echo "FATAL: could not download $_url after 5 attempts" >&2
+    return 1
+}
+
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 OUT_ROOT="$REPO_ROOT/backend/bin"
 
@@ -66,7 +87,7 @@ build_arch() {
         # --- openvpn (static) ---
         cd /tmp
         OVPN_VER=2.6.12
-        wget -q "https://swupdate.openvpn.org/community/releases/openvpn-${OVPN_VER}.tar.gz"
+        fetch "https://swupdate.openvpn.org/community/releases/openvpn-${OVPN_VER}.tar.gz" "openvpn-${OVPN_VER}.tar.gz"
         tar xf "openvpn-${OVPN_VER}.tar.gz"
         cd "openvpn-${OVPN_VER}"
         # No plugins/dco, but lzo AND lz4 are in: a provider profile that says
@@ -88,7 +109,7 @@ build_arch() {
         # pptpd execs pptpctrl at the compile-time SBINDIR path (no PATH lookup),
         # so pin it to a fixed sentinel that provisioning symlinks to the bundle.
         cd /tmp
-        wget -q "https://downloads.sourceforge.net/project/poptop/pptpd/pptpd-1.4.0/pptpd-1.4.0.tar.gz" -O pptpd.tar.gz
+        fetch "https://downloads.sourceforge.net/project/poptop/pptpd/pptpd-1.4.0/pptpd-1.4.0.tar.gz" pptpd.tar.gz
         tar xf pptpd.tar.gz
         cd pptpd-1.4.0
         ./configure --sbindir=/usr/libexec/vpn-ui
@@ -107,7 +128,7 @@ build_arch() {
         # pppd is the parent and that path is never consulted.
         cd /tmp
         PPTP_VER=1.10.0
-        wget -q "https://downloads.sourceforge.net/project/pptpclient/pptp/pptp-${PPTP_VER}/pptp-${PPTP_VER}.tar.gz" -O pptp.tar.gz
+        fetch "https://downloads.sourceforge.net/project/pptpclient/pptp/pptp-${PPTP_VER}/pptp-${PPTP_VER}.tar.gz" pptp.tar.gz
         tar xf pptp.tar.gz
         cd "pptp-${PPTP_VER}"
         make -j"$(nproc)" pptp LDFLAGS="-static"

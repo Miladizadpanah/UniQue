@@ -41,6 +41,27 @@
 # one exists).
 set -eu
 
+# --- fetch ---------------------------------------------------------------------
+# wget exits 4 on a NETWORK failure, and the release build runs on a shared
+# runner whose hiccups are not the project's fault: one dropped connection
+# failed the whole release with nothing but "exit code 4" to show for it. Retry
+# a few times with a backoff, and say WHICH url gave up when it finally does.
+fetch() {
+    _url="$1"
+    _out="$2"
+    _try=1
+    while [ "$_try" -le 5 ]; do
+        if wget -q -T 30 -t 2 "$_url" -O "$_out"; then
+            return 0
+        fi
+        echo ":: download attempt $_try failed: $_url" >&2
+        _try=$((_try + 1))
+        sleep $((_try * 5))
+    done
+    echo "FATAL: could not download $_url after 5 attempts" >&2
+    return 1
+}
+
 PREFIX=/usr/libexec/vpn-ui-sstpc          # must equal backend.SstpcBundleRoot
 ARCH="${ARCH:-x86_64}"
 LOADER="ld-musl-${ARCH}.so.1"
@@ -78,7 +99,7 @@ echo "== building against ppp $PPP_VER (must match pppd-bundle.sh) =="
 # The project moved off SourceForge; GitLab is the only place 1.0.20 exists, and
 # a GitLab archive is a git snapshot with no ./configure, hence autogen.sh.
 cd /tmp
-wget -q "https://gitlab.com/sstp-project/sstp-client/-/archive/${SSTP_VER}/sstp-client-${SSTP_VER}.tar.gz" -O sstp-client.tar.gz
+fetch "https://gitlab.com/sstp-project/sstp-client/-/archive/${SSTP_VER}/sstp-client-${SSTP_VER}.tar.gz" sstp-client.tar.gz
 tar xf sstp-client.tar.gz
 cd "sstp-client-${SSTP_VER}"
 ./autogen.sh >/dev/null 2>&1

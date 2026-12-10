@@ -32,6 +32,27 @@
 # the ALL_ALGS goal was met.
 set -eu
 
+# --- fetch ---------------------------------------------------------------------
+# wget exits 4 on a NETWORK failure, and the release build runs on a shared
+# runner whose hiccups are not the project's fault: one dropped connection
+# failed the whole release with nothing but "exit code 4" to show for it. Retry
+# a few times with a backoff, and say WHICH url gave up when it finally does.
+fetch() {
+    _url="$1"
+    _out="$2"
+    _try=1
+    while [ "$_try" -le 5 ]; do
+        if wget -q -T 30 -t 2 "$_url" -O "$_out"; then
+            return 0
+        fi
+        echo ":: download attempt $_try failed: $_url" >&2
+        _try=$((_try + 1))
+        sleep $((_try * 5))
+    done
+    echo "FATAL: could not download $_url after 5 attempts" >&2
+    return 1
+}
+
 PREFIX=/usr/libexec/vpn-ui/libreswan     # must equal backend.LibreswanBundleRoot
 # pluto has IPSEC_EXECDIR compiled in and execs addconn/_updown from it directly
 # (ignoring env), so it MUST be the bundle's real libexec path — otherwise pluto
@@ -63,7 +84,7 @@ apk add --no-cache \
 
 # --- fetch source -------------------------------------------------------------
 cd /tmp
-wget -q "https://download.libreswan.org/libreswan-${LIBRESWAN_VER}.tar.gz"
+fetch "https://download.libreswan.org/libreswan-${LIBRESWAN_VER}.tar.gz" "libreswan-${LIBRESWAN_VER}.tar.gz"
 tar xf "libreswan-${LIBRESWAN_VER}.tar.gz"
 cd "libreswan-${LIBRESWAN_VER}"
 

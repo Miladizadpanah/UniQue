@@ -89,7 +89,10 @@ func TestNodeAddClientResendUpdatesLimitsAndKeepsCredential(t *testing.T) {
 func TestNodeAddClientStillRefusesAnotherInboundsEmail(t *testing.T) {
 	svc := newInboundDB(t)
 	first := seedInboundWithClients(t, model.VLESS, 46202, []map[string]any{})
-	second := seedInboundWithClients(t, model.VLESS, 46203, []map[string]any{})
+	// A different protocol, because the seed helper names the tag after the
+	// protocol and inbounds.tag is unique: two VLESS rows would collide there
+	// before the email check ever ran.
+	second := seedInboundWithClients(t, model.Trojan, 46203, []map[string]any{})
 
 	if _, err := svc.NodeAddClient(NodeClientCreate{
 		InboundId: first.Id,

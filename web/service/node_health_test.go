@@ -47,8 +47,12 @@ func TestNodeHealthCountersArePerNode(t *testing.T) {
 	forgetNodeHealth(1)
 	forgetNodeHealth(2)
 
+	// Grab the pointer first: nodeHealthFor takes the mutex itself, so calling
+	// it while holding the lock would deadlock (the test then hung until the
+	// package timeout).
+	first := nodeHealthFor(1)
 	nodeHealthMu.Lock()
-	nodeHealthFor(1).ConsecutiveFailures = 5
+	first.ConsecutiveFailures = 5
 	nodeHealthMu.Unlock()
 
 	if got := nodeHealthFor(2).ConsecutiveFailures; got != 0 {
@@ -64,8 +68,9 @@ func TestNodeHealthCountersArePerNode(t *testing.T) {
 // immediately, before it had even been polled).
 func TestForgettingNodeHealthDropsTheCounter(t *testing.T) {
 	forgetNodeHealth(7)
+	h := nodeHealthFor(7)
 	nodeHealthMu.Lock()
-	nodeHealthFor(7).ConsecutiveFailures = 4
+	h.ConsecutiveFailures = 4
 	nodeHealthMu.Unlock()
 
 	forgetNodeHealth(7)

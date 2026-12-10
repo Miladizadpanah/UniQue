@@ -54,8 +54,16 @@ func TestFederationLinkRendersWithoutPanicking(t *testing.T) {
 		t.Fatalf("marshal snapshot: %v", err)
 	}
 
+	// The node row carries the PUBLIC base the link must dial. Without a known
+	// public host the link is omitted on purpose (see the dedicated test below),
+	// so this renders the normal case: host from BaseUrl, port from the inbound.
+	node := &model.Node{Name: "node-a", Enable: true, BaseUrl: "https://node.example.com:2053/subs/"}
+	if err := database.GetDB().Create(node).Error; err != nil {
+		t.Fatalf("create node: %v", err)
+	}
+
 	na := &model.NodeAccount{
-		NodeId:          1,
+		NodeId:          node.Id,
 		RemoteInboundId: 7,
 		Email:           "nodeclient@example.com",
 		ClientId:        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",

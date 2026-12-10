@@ -5724,19 +5724,18 @@ type ClientStatsSummary struct {
 	Expiring int `json:"expiring"`
 }
 
-// GetClientStatsFor counts the caller's accounts by state. It is the server-side
-// twin of the tally the inbounds page builds in the browser, and follows the same
-// rules so the two pages cannot disagree:
+// GetClientStatsFor counts the caller's accounts by state, for the OVERVIEW's
+// "customers" tile.
 //
-//   - clients on a DISABLED inbound still count towards the total, but are neither
-//     online, depleted nor expiring;
-//   - depleted wins over expiring, so the two never double-count the same account;
-//   - the warning windows come from the expireDiff/trafficDiff settings, in the
-//     days and GB the settings form stores them as.
+// Every figure is a count of ACCOUNTS, not of client ENTRIES. One account is
+// served on several inbounds at once, so a per-entry tally answers "how many
+// rows are in the settings blobs" while the tile above it says "users": a panel
+// with 28 customers on 157 entries read as 157 users with 28 online, and a
+// smaller one read as MORE online users than it had customers at all. Same for
+// depleted and expiring, which already deduplicated; total and online did not.
 //
 // Scoping is inherited from GetInboundsFor, so an admin sees only their own
-// accounts. That also scopes "online": the panel-wide online list is narrowed to
-// the emails on the inbounds the caller can see.
+// accounts, and the online set is narrowed the same way.
 func (s *InboundService) GetClientStatsFor(user *model.User) (*ClientStatsSummary, error) {
 	inbounds, err := s.GetInboundsFor(user)
 	if err != nil {
@@ -5755,6 +5754,14 @@ func (s *InboundService) GetClientStatsFor(user *model.User) (*ClientStatsSummar
 	expireWindow := int64(expireDiff) * 86400000     // days -> milliseconds
 	trafficWindow := int64(trafficDiff) * 1073741824 // GB -> bytes
 
+	// ONLINE is a property of the ACCOUNT, so it is counted once per account and
+	// not once per membership. The loop below walks every enabled inbound and
+	// every client entry on it, and one account served on three of them answered
+	// the same question three times: the overview's "online" figure was three
+	// times the truth on a multi-inbound panel — 34 customers reading as 25 (and
+	// a smaller panel reading as MORE online than it had customers). Deduplicated
+	// on the same accountKey the depleted loop already uses, for the same reason.
+	countedOnline := make(map[string]bool)
 	online := make(map[string]bool)
 	for _, email := range s.GetOnlineClients() {
 		online[email] = true
@@ -5765,9 +5772,11 @@ func (s *InboundService) GetClientStatsFor(user *model.User) (*ClientStatsSummar
 	// An ACCOUNT is depleted once, however many inbounds serve it. ClientStats now
 	// lists it under every one of them (it used to appear only under its home
 	// inbound), so without this an account on three inbounds would be counted as
-	// three depleted customers. Deliberately not applied to Total, which has always
-	// counted client ENTRIES and must keep answering the same question.
+	// three depleted customers.
 	countedDepletion := make(map[string]bool)
+	// The same dedupe for the two figures that never had one: a customer is one
+	// customer whether the panel serves them from one inbound or eleven.
+	countedTotal := make(map[string]bool)
 	for _, inbound := range inbounds {
 		clients, err := s.GetClients(inbound)
 		if err != nil {
@@ -5775,14 +5784,27 @@ func (s *InboundService) GetClientStatsFor(user *model.User) (*ClientStatsSummar
 			logger.Warning("get clients for stats failed on inbound", inbound.Id, ":", err)
 			continue
 		}
-		summary.Total += len(clients)
+		for _, client := range clients {
+			key := accountKey(client.Email)
+			if key == "" || countedTotal[key] {
+				continue
+			}
+			countedTotal[key] = true
+			summary.Total++
+		}
 		if !inbound.Enable {
 			continue
 		}
 		for _, client := range clients {
-			if client.Enable && online[client.Email] {
-				summary.Online++
+			if !client.Enable || !online[client.Email] {
+				continue
 			}
+			key := accountKey(client.Email)
+			if countedOnline[key] {
+				continue
+			}
+			countedOnline[key] = true
+			summary.Online++
 		}
 		for _, stat := range inbound.ClientStats {
 			if countedDepletion[accountKey(stat.Email)] {

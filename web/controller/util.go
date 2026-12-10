@@ -2,6 +2,7 @@ package controller
 
 import (
 	"encoding/json"
+	"html/template"
 	"net"
 	"net/http"
 	"strings"
@@ -133,11 +134,23 @@ func html(c *gin.Context, name string, title string, data gin.H) {
 	// as map[key:value ...] which is not valid JavaScript and would abort the
 	// entire script block (blank page). These keep the map form for Go template
 	// conditionals and add a JSON form for JavaScript object literals.
+	//
+	// template.JS is load-bearing, not decoration. html/template treats a value
+	// interpolated into a JavaScript context as a JS STRING: it wraps it in double
+	// quotes and escapes it, so `{{ .permsJSON }}` rendered
+	// Object.assign({}, "{\"accessCoreSettings\":true,...}") — a 363-character
+	// STRING, not an object. Object.assign over a string copies its CHARACTERS into
+	// numeric keys and reports no error, so every JS guard that read
+	// PERMS.accessCoreSettings got undefined and failed SILENTLY: the overview's
+	// VPN-services card stopped fetching /panel/core/status and drew seventeen
+	// "unknown" chips reading "0 / 17", and the same line broke RESELLER. Marking
+	// the value template.JS tells the escaper it is already JavaScript, so it goes
+	// in verbatim as an object literal.
 	if permsJSON, err := json.Marshal(data["perms"]); err == nil {
-		data["permsJSON"] = string(permsJSON)
+		data["permsJSON"] = template.JS(permsJSON)
 	}
 	if resellerJSON, err := json.Marshal(data["reseller"]); err == nil {
-		data["resellerJSON"] = string(resellerJSON)
+		data["resellerJSON"] = template.JS(resellerJSON)
 	}
 	// The caller's own 2FA state, for the security panel's switch. The SECRET is
 	// never shipped: the settings blob used to carry it, which handed every

@@ -235,10 +235,22 @@ func (s *SubService) getSubs(subId string, host string) (subsResult, error) {
 	// skipped: their links would dial a panel the operator took offline.
 	if nodeAccountsErr == nil {
 		for i := range nodeAccounts {
-			if !nodeAccounts[i].Node.Enable {
+			na := &nodeAccounts[i]
+			if !na.Node.Enable {
 				continue
 			}
-			if link := s.NodeAccountLink(&nodeAccounts[i]); link != "" {
+			// The figures, not just the link. This loop used to append links and
+			// nothing else, and the aggregation below is then folded from an empty
+			// set: total 0 reads "unlimited" and expiry 0 reads "No expiry" for a
+			// customer paying for 10GB a month, which is exactly what the subscriber
+			// page showed while the panel beside it showed the real plan.
+			if ct, ok := s.nodeAccountTraffic(na); ok {
+				usage.add(na.Email, ct)
+				if ct.ExpiryTime < 0 && out.delayedStartMs == 0 {
+					out.delayedStartMs = ct.ExpiryTime
+				}
+			}
+			if link := s.NodeAccountLink(na); link != "" {
 				out.links = append(out.links, link)
 			}
 		}
@@ -2685,12 +2697,44 @@ func (s *SubService) NodeAccountLink(na *model.NodeAccount) string {
 	return svc.getLink(&inb, na.Email)
 }
 
+// nodeAccountTraffic resolves the figures a node-hosted membership contributes
+// to the response's aggregation.
+//
+// The federation path appended a node account's LINK and nothing else, so a
+// customer whose account lived only on a node read "∞ Unlimited, no expiry" on
+// the subscriber page — the one screen the quota is a promise on — while the
+// panel beside it showed 10.00GB in 30 days. The figures are resolved through
+// the same identity path every local membership uses (the hub's account, then
+// the hub's traffic row), with the node-account row's stored plan as the last
+// word: that row is written at provisioning time from what the hub sent the
+// node, so it still answers for a hub whose projection the previous build left
+// neutral.
+func (s *SubService) nodeAccountTraffic(na *model.NodeAccount) (xray.ClientTraffic, bool) {
+	if na == nil {
+		return xray.ClientTraffic{}, false
+	}
+	fallback := xray.ClientTraffic{
+		Email:      na.Email,
+		Total:      na.TotalGB,
+		ExpiryTime: na.ExpiryTime,
+	}
+	row, ok := s.scope.traffic(na.Email, &fallback)
+	if !ok {
+		// scope.traffic answers false only for no scope at all, which a
+		// subscription response never has. The stored plan stands.
+		return fallback, true
+	}
+	return row, true
+}
+
 // nodeSubEntry is one node-hosted account prepared for a STRUCTURED
 // subscription (Clash / JSON): the inbound snapshot with its listen rewritten
-// to the node's public host, plus the client that carries the account.
+// to the node's public host, plus the client that carries the account, plus the
+// ownership row the figures are resolved from.
 type nodeSubEntry struct {
 	inbound *model.Inbound
 	client  model.Client
+	account *model.NodeAccount
 }
 
 // nodeSubscriptionEntries returns the node-hosted accounts of a subscription,
@@ -2749,7 +2793,7 @@ func (s *SubService) nodeSubscriptionEntries(subId string) []nodeSubEntry {
 				inb.StreamSettings = string(raw)
 			}
 		}
-		out = append(out, nodeSubEntry{inbound: &inb, client: clients[idx]})
+		out = append(out, nodeSubEntry{inbound: &inb, client: clients[idx], account: na})
 	}
 	return out
 }

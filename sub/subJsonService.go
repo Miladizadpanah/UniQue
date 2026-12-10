@@ -147,8 +147,15 @@ func (s *SubJsonService) GetJson(subId string, host string) (string, string, err
 
 	// The node-hosted entries: the same config shape, with the node's public
 	// host as the dial target (the snapshot's own listen is the node's local
-	// bind address).
+	// bind address). The figures are folded in as well, for the same reason the
+	// Clash sub must: the header's total is what a client app bills against, and
+	// a node-only account used to report zero there.
 	for _, entry := range nodeEntries {
+		if entry.account != nil {
+			if ct, ok := s.SubService.nodeAccountTraffic(entry.account); ok {
+				usage.add(entry.account.Email, ct)
+			}
+		}
 		configArray = append(configArray, s.getConfig(entry.inbound, entry.client, entry.inbound.Listen)...)
 	}
 

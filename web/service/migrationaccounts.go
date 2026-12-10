@@ -151,6 +151,20 @@ func (s *AccountService) MigrationAccounts() {
 		report.AccountsCreated, report.MembershipsCreated, report.ClientsSkipped,
 		len(report.Conflicts), len(report.InboundsSkipped))
 
+	// The 2.8.2 build's node path wrote the hub's account projection NEUTRAL —
+	// no quota, no deadline — while the client_traffics row it also wrote carries
+	// the real figures, because that is the row the node's enforcement bills
+	// against. Left alone, the panel's Clients page and every reader that starts
+	// from model.Account quoted "unlimited, never expires" for a customer paying
+	// for 10GB a month, which is what the subscriber page showed.
+	//
+	// 2.8.3 writes the plan on the next membership save; this closes the same gap
+	// for the accounts nobody has edited since. It is deliberately OUTSIDE the
+	// transaction: this is a repair of rows an earlier build wrote, not part of
+	// the backfill's all-or-nothing pass, and it must not be able to roll back a
+	// backfill that succeeded.
+	s.backfillNeutralProjections()
+
 	// Each conflict, not just the count. A conflict means two settings entries
 	// shared one email and disagreed, so one side's value was dropped: first-seen
 	// wins (inbounds are walked in ascending id). For a credential field that is
@@ -233,6 +247,63 @@ func parseSettingsClients(settings string) ([]map[string]any, bool) {
 		out = append(out, entry)
 	}
 	return out, true
+}
+
+// backfillNeutralProjections gives an account whose projection states NO plan
+// the figures its own client_traffics row already carries.
+//
+// "States no plan" is deliberately narrow: BOTH totalGB and expiryTime are
+// zero. An account whose operator chose unlimited (0 / 0 on the account AND on
+// its traffic row) is left exactly as it is, so a quota that was deliberately
+// removed is never resurrected; only a projection that says nothing while the
+// account's own counter row says something is filled in.
+//
+// It is one UPDATE per fixed account, best-effort, and safe to run on every
+// boot: a row it has already repaired no longer matches, so the second run is a
+// no-op scan. The write goes through Updates (not Save) so no field the caller
+// did not intend to touch can be defaulted back over a live value.
+func (s *AccountService) backfillNeutralProjections() {
+	db := database.GetDB()
+	if db == nil {
+		return
+	}
+	type neutralRow struct {
+		Id         int
+		Email      string
+		Total      int64
+		ExpiryTime int64
+	}
+	var rows []neutralRow
+	err := db.Model(&model.Account{}).
+		Select("accounts.id, accounts.email, client_traffics.total, client_traffics.expiry_time").
+		Joins("JOIN client_traffics ON LOWER(TRIM(client_traffics.email)) = LOWER(TRIM(accounts.email))").
+		Where("accounts.total_gb = 0 AND accounts.expiry_time = 0").
+		Scan(&rows).Error
+	if err != nil {
+		logger.Warning("projection backfill: could not read the neutral accounts:", err)
+		return
+	}
+	fixed := 0
+	for i := range rows {
+		row := &rows[i]
+		// Only a row that actually STATES something. A zero here means the traffic
+		// row is neutral too, which is a real unlimited account.
+		if row.Total == 0 && row.ExpiryTime == 0 {
+			continue
+		}
+		if err := db.Model(&model.Account{}).Where("id = ?", row.Id).
+			Updates(map[string]any{
+				"total_gb":    row.Total,
+				"expiry_time": row.ExpiryTime,
+			}).Error; err != nil {
+			logger.Warning("projection backfill: could not repair account", row.Email, ":", err)
+			continue
+		}
+		fixed++
+	}
+	if fixed > 0 {
+		logger.Infof("projection backfill: %d node-hosted account(s) had a neutral projection and now carry their real quota and deadline", fixed)
+	}
 }
 
 // runAccountsPass is the migration proper, inside the caller's transaction.
@@ -359,6 +430,21 @@ func (s *AccountService) verifyAccountsPass(tx *gorm.DB, report *AccountsMigrati
 	if err := tx.Find(&accounts).Error; err != nil {
 		return err
 	}
+	// Every email any inbound's settings name, built once and shared by the
+	// parked-account rule below.
+	namedByAnInbound := map[string]bool{}
+	for _, inbound := range inbounds {
+		clients, ok := parseSettingsClients(inbound.Settings)
+		if !ok {
+			continue
+		}
+		for _, entry := range clients {
+			email, _ := entry["email"].(string)
+			if key := accountKey(email); key != "" {
+				namedByAnInbound[key] = true
+			}
+		}
+	}
 	accountById := map[int]*model.Account{}
 	for i := range accounts {
 		accountById[accounts[i].Id] = &accounts[i]
@@ -376,9 +462,25 @@ func (s *AccountService) verifyAccountsPass(tx *gorm.DB, report *AccountsMigrati
 		membershipsPerAccount[m.AccountId]++
 	}
 
-	// Check 2: every account has at least one membership (no orphans).
+	// Check 2: every account an inbound NAMES has its membership on that
+	// inbound (no orphans). An account no inbound names is not an orphan: it is
+	// a PARKED account, a supported state (SaveAccountWithoutInbound creates
+	// exactly one), produced by an operator taking a client off every inbound or
+	// by the node-provisioning path. Holding those to the rule aborted the pass
+	// on a live hub on every boot — "account Milad111 (id 91) has no
+	// membership" — which rolled the pass back and left the accounts layer
+	// un-backfilled for everybody else on that panel. The exemption is the same
+	// one pruneOrphanAccounts uses to keep a parked row alive.
+	parked := map[int]bool{}
+	for i := range accounts {
+		key := accountKey(accounts[i].Email)
+		if key == "" || namedByAnInbound[key] {
+			continue
+		}
+		parked[accounts[i].Id] = true
+	}
 	for _, account := range accounts {
-		if membershipsPerAccount[account.Id] == 0 {
+		if membershipsPerAccount[account.Id] == 0 && !parked[account.Id] {
 			return fmt.Errorf("verification failed: account %q (id %d) has no membership", account.Email, account.Id)
 		}
 	}

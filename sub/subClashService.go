@@ -87,8 +87,15 @@ func (s *SubClashService) GetClash(subId string, host string) (string, string, e
 
 	// The node-hosted entries: the same proxy shape, with the node's public
 	// host as the dial target (the snapshot's own listen is the node's local
-	// bind address).
+	// bind address). The figures are folded in as well: appending the proxy and
+	// not the quota is what made the header read "total=0" — "unlimited" — for a
+	// customer whose account exists only on a node.
 	for _, entry := range nodeEntries {
+		if entry.account != nil {
+			if ct, ok := s.SubService.nodeAccountTraffic(entry.account); ok {
+				usage.add(entry.account.Email, ct)
+			}
+		}
 		proxies = append(proxies, s.getProxies(entry.inbound, entry.client, entry.inbound.Listen)...)
 	}
 

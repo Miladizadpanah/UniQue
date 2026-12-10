@@ -1,0 +1,66 @@
+package service
+
+import (
+	"testing"
+
+	"github.com/mhsanaei/3x-ui/v2/database"
+	"github.com/mhsanaei/3x-ui/v2/database/model"
+	"github.com/mhsanaei/3x-ui/v2/xray"
+)
+
+// The overview's customers tile used to count CLIENT ENTRIES, not accounts. One
+// account served on several inbounds is one customer, so a panel with 28 custom
+// ers on 157 entries read "157 users, 28 online" — and a panel where every
+// connected customer was on many inbounds read MORE online users than it had
+// customers at all. Both figures are account counts now.
+func TestOverviewStatsCountAccountsNotEntries(t *testing.T) {
+	svc := newInboundDB(t)
+	db := database.GetDB()
+
+	// One account on three inbounds, plus a second account on one, and one
+	// caller-visible inbound with no accounts.
+	var inbounds []*model.Inbound
+	for i := 0; i < 3; i++ {
+		inb := seedInboundWithClients(t, model.VLESS, 47000+i, []map[string]any{
+			testClient("multi@example.com"),
+		})
+		inbounds = append(inbounds, inb)
+	}
+	seedInboundWithClients(t, model.Trojan, 47100, []map[string]any{
+		testClient("solo@example.com"),
+	})
+	seedInboundWithClients(t, model.VLESS, 47200, []map[string]any{})
+
+	user := &model.User{Id: 1, Username: "admin", IsSuperAdmin: true}
+	stats, err := svc.GetClientStatsFor(user)
+	if err != nil {
+		t.Fatalf("GetClientStatsFor: %v", err)
+	}
+	if stats.Total != 2 {
+		t.Errorf("total = %d, want 2 accounts (one on three inbounds, one on one)", stats.Total)
+	}
+
+	// Now make exactly one account connected: the panel-wide online list carries
+	// the email, and the figure must stay one however many entries serve it.
+	var rows []xray.ClientTraffic
+	if err := db.Find(&rows).Error; err != nil {
+		t.Fatalf("read traffic: %v", err)
+	}
+	for i := range rows {
+		if rows[i].Email == "multi@example.com" {
+			rows[i].Up, rows[i].Down = 1024, 2048
+		}
+	}
+	if err := db.Save(&rows).Error; err != nil {
+		t.Fatalf("save traffic: %v", err)
+	}
+
+	stats, err = svc.GetClientStatsFor(user)
+	if err != nil {
+		t.Fatalf("GetClientStatsFor: %v", err)
+	}
+	if stats.Online != 1 {
+		t.Errorf("online = %d, want 1 account (not one per inbound entry)", stats.Online)
+	}
+	_ = inbounds
+}

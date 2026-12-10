@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -891,20 +892,51 @@ type nodeMembershipSyncBody struct {
 	RefsJSON   string                      `json:"refsJson" form:"refsJson"`
 }
 
-// membershipRefs resolves the wanted set from either carrier. An absent text
-// carrier keeps whatever the JSON binder produced, so a JSON API client works
-// unchanged; an empty `[]` is a real answer ("no node memberships") and is
-// returned as such. Malformed text is an error, never a silent empty list: a
-// dropped list is what made this endpoint look like it worked.
-func (b *nodeMembershipSyncBody) membershipRefs() ([]service.NodeMembershipRef, error) {
-	if strings.TrimSpace(b.RefsJSON) == "" {
+// membershipRefs resolves the wanted set from whichever carrier the client
+// used. `refsJson` is the current browser's carrier and wins when present; the
+// JSON `refs` array keeps a JSON API client working unchanged, and an empty
+// `[]` there is a real answer ("no node memberships"). Malformed text is an
+// error, never a silent empty list: a dropped list is what made this endpoint
+// look like it worked.
+//
+// The legacy form encoding is parsed last. A tab opened before the upgrade still
+// posts `refs[nodeId]=..&refs[remoteInboundId]=..`, which this binder drops —
+// without this fallback that stale tab's save would be read as "remove every
+// node membership" and would delete accounts the customer is using.
+func (b *nodeMembershipSyncBody) membershipRefs(form url.Values) ([]service.NodeMembershipRef, error) {
+	if strings.TrimSpace(b.RefsJSON) != "" {
+		var refs []service.NodeMembershipRef
+		if err := json.Unmarshal([]byte(b.RefsJSON), &refs); err != nil {
+			return nil, common.NewError("the node membership list is not valid JSON: ", err)
+		}
+		return refs, nil
+	}
+	if b.Refs != nil {
 		return b.Refs, nil
 	}
-	var refs []service.NodeMembershipRef
-	if err := json.Unmarshal([]byte(b.RefsJSON), &refs); err != nil {
-		return nil, common.NewError("the node membership list is not valid JSON: ", err)
+	return legacyMembershipRefs(form), nil
+}
+
+// legacyMembershipRefs reads the pre-refsJson form encoding: two parallel
+// repeated keys, zipped by position. A pair that does not parse is skipped
+// rather than guessed at, and a length mismatch means the payload was truncated
+// — the caller then sees the refs it can trust.
+func legacyMembershipRefs(form url.Values) []service.NodeMembershipRef {
+	nodeIds := form["refs[nodeId]"]
+	inboundIds := form["refs[remoteInboundId]"]
+	if len(nodeIds) == 0 || len(nodeIds) != len(inboundIds) {
+		return nil
 	}
-	return refs, nil
+	refs := make([]service.NodeMembershipRef, 0, len(nodeIds))
+	for i := range nodeIds {
+		nodeId, err1 := strconv.Atoi(strings.TrimSpace(nodeIds[i]))
+		inboundId, err2 := strconv.Atoi(strings.TrimSpace(inboundIds[i]))
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		refs = append(refs, service.NodeMembershipRef{NodeId: nodeId, RemoteInboundId: inboundId})
+	}
+	return refs
 }
 
 // syncNodeMemberships makes the client's node-hosted accounts match the form's
@@ -916,7 +948,7 @@ func (a *NodeController) syncNodeMemberships(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	refs, err := body.membershipRefs()
+	refs, err := body.membershipRefs(c.Request.PostForm)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return

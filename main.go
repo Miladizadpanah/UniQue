@@ -339,10 +339,13 @@ func runWebServer() {
 	// package, which the controller package cannot import (sub imports web,
 	// web wires the controller — a cycle). main is the one place both are
 	// reachable, so it hands the linker to the controller before the panel
-	// starts answering. NodeAccountLink is a per-call build: it only reads the
-	// account's snapshot plus its node's public host, no live panel state.
+	// starts answering. The service is built ONCE: it carries the panel's
+	// remark model and the show-info flag, both of which the panel's own
+	// subscription service also reads at start-up, and building one per link
+	// would read the settings table for every node membership on the page.
+	federationSub := sub.NewSubServiceForFederation(service.InboundService{}, "")
 	controller.NodeAccountLinker = func(na *model.NodeAccount) string {
-		return sub.NewSubServiceForFederation(service.InboundService{}, "").NodeAccountLink(na)
+		return federationSub.NodeAccountLink(na)
 	}
 	// The Clients page's read model needs the same builder: a node-hosted
 	// account must show its importable config beside its local siblings.

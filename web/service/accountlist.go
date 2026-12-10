@@ -2,11 +2,15 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 
+	"gorm.io/gorm"
+
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
+	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/xray"
 )
 
@@ -500,6 +504,36 @@ func (s *AccountService) nodeMembershipViews() (map[string][]NodeMembershipView,
 	var rows []model.NodeAccount
 	if err := db.Preload("Node").Order("id asc").Find(&rows).Error; err != nil {
 		return nil, err
+	}
+	// A node account that was provisioned before the hub kept an account row for
+	// it is INVISIBLE to every account-centric reader: the Clients page walks
+	// model.Account, so a client living only on a node never appeared at all.
+	// The row is created here, on the way to the answer, because that is the
+	// moment the hub learns the account exists. Best effort per row: one
+	// conflicting email must not take the whole list down.
+	missing := map[string]bool{}
+	for i := range rows {
+		key := accountKey(rows[i].Email)
+		if key == "" {
+			continue
+		}
+		var account model.Account
+		err := db.Where("LOWER(TRIM(email)) = ?", key).First(&account).Error
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			continue
+		}
+		if missing[key] {
+			continue
+		}
+		missing[key] = true
+		if _, serr := (&AccountService{}).SaveAccountWithoutInbound(map[string]any{
+			"email": rows[i].Email, "subId": rows[i].SubId, "enable": true,
+		}); serr != nil {
+			logger.Warning("node account", rows[i].Email, ": could not create the hub account row:", serr)
+		}
 	}
 	out := make(map[string][]NodeMembershipView, len(rows))
 	for i := range rows {

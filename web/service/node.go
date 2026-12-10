@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/shirou/gopsutil/v4/host"
 	"github.com/shirou/gopsutil/v4/mem"
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/mhsanaei/3x-ui/v2/config"
@@ -272,6 +272,17 @@ func (s *NodeService) PollAll() error {
 	}
 	for i := range nodes {
 		if !nodes[i].Enable {
+			// A disabled node is not polled for status, but the PAIRING it
+			// approved must not look abandoned. The node's own cleanup sweep
+			// drops an incoming request whose hub has stopped touching it, and
+			// a hub that pauses a node would lose the very approval it needs
+			// when the node is enabled again. The probe is one cheap call, and
+			// it is the probe that stamps the node's "last seen" for the hub.
+			if nodes[i].Token != "" {
+				if _, perr := s.RemotePairingStatus(&nodes[i], NodeHubIdentity()); perr != nil {
+					logger.Debug("pairing probe for disabled node", nodes[i].Name, ":", perr)
+				}
+			}
 			continue
 		}
 		if _, perr := s.Poll(&nodes[i]); perr != nil {
@@ -1372,11 +1383,21 @@ func (s *NodeService) PruneOrphanPairings(grace time.Duration) (int, error) {
 	if len(prune) == 0 {
 		return 0, nil
 	}
-	if err := db.Where("id IN ?", prune).Delete(&model.NodePairingRequest{}).Error; err != nil {
-		return 0, err
+	// Re-check the stamp at delete time. The list above was read a moment ago,
+	// and a hub that has polled since then has already written a FRESH last_seen
+	// — deleting on the stale read would throw away a pairing that is alive and
+	// approved right now. The condition is repeated in the DELETE so only rows
+	// that are still silent go.
+	res := db.Where("id IN ? AND last_seen < ?", prune, cutoff).
+		Delete(&model.NodePairingRequest{})
+	if res.Error != nil {
+		return 0, res.Error
 	}
-	logger.Info("pairing cleanup: removed ", len(prune), " stale incoming connection request(s)")
-	return len(prune), nil
+	removed := int(res.RowsAffected)
+	if removed > 0 {
+		logger.Info("pairing cleanup: removed ", removed, " stale incoming connection request(s)")
+	}
+	return removed, nil
 }
 
 // pairingHasNode reports whether a pairing request still corresponds to a node
@@ -1611,12 +1632,24 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 		// A node-only client created through an API or an older form can arrive
 		// without a subscription id. Without one the account is provisioned on
 		// the node but unreachable: the subscription lookup is by subId, so the
-		// customer's link answers "no inbounds". Mint one and persist it on the
-		// account row, exactly as the local paths mint a missing subId.
-		subId = uuid.NewString()
-		if uerr := database.GetDB().Model(&model.Account{}).
-			Where("email = ?", email).Update("sub_id", subId).Error; uerr != nil {
-			return uerr
+		// customer's link answers "no inbounds".
+		//
+		// The ACCOUNT row is the authority on which subscription this customer
+		// owns: when it already carries one, THAT is the id the customer's URL
+		// carries, and overwriting it would break the link they already have.
+		// Only a genuinely blank id is filled in.
+		var account model.Account
+		if aerr := database.GetDB().Where("LOWER(TRIM(email)) = ?", accountKey(email)).
+			First(&account).Error; aerr == nil {
+			subId = strings.TrimSpace(account.SubID)
+		}
+		if subId == "" {
+			subId = uuid.NewString()
+			if uerr := database.GetDB().Model(&model.Account{}).
+				Where("LOWER(TRIM(email)) = ? AND (sub_id IS NULL OR TRIM(sub_id) = '')", accountKey(email)).
+				Update("sub_id", subId).Error; uerr != nil {
+				return uerr
+			}
 		}
 	}
 	current, err := s.ListNodeAccountsByEmail(email)

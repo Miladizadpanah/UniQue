@@ -325,7 +325,40 @@ func (s *SubService) getFallbackMaster(dest string, streamSettings string) (stri
 	return inbound.Listen, inbound.Port, string(modifiedStream), nil
 }
 
+// linkNeedsClientEntry reports whether this protocol's link generator reads
+// the credential from the inbound's clients list and therefore needs the
+// account to be IN it.
+//
+// The list is deliberately short. vmess, vless, trojan, shadowsocks and the
+// two hysterias index the slice with the result of their own lookup; the rest
+// either guard the lookup themselves (anytls, tuic, naive, mtproto, the
+// connection card) or read their credential from somewhere else entirely
+// (wireguard's renderer, the ssh gateway).
+func linkNeedsClientEntry(protocol model.Protocol) bool {
+	switch string(protocol) {
+	case "vmess", "vless", "trojan", "shadowsocks", "hysteria", "hysteria2":
+		return true
+	}
+	return false
+}
+
 func (s *SubService) getLink(inbound *model.Inbound, email string) string {
+	// Guard once, for every protocol below: each generator looks its client up
+	// by email and then indexes the clients slice with the result. An inbound
+	// that does not carry that client — a node account whose snapshot was
+	// captured BEFORE the account was created, an email that was renamed — made
+	// the index -1, and clients[-1] is a PANIC, not an empty link. The whole
+	// request (the Clients page, the subscription) died with it.
+	//
+	// The protocols whose generators read the clients list themselves are
+	// listed here; the rest either read their credential from somewhere else
+	// (wireguard, ssh) or already guard their own lookup.
+	if linkNeedsClientEntry(inbound.Protocol) {
+		clients, _ := s.inboundService.GetClients(inbound)
+		if findClientIndex(clients, email) < 0 {
+			return ""
+		}
+	}
 	switch inbound.Protocol {
 	case "vmess":
 		return s.genVmessLink(inbound, email)
@@ -769,7 +802,10 @@ func (s *SubService) genVlessLink(inbound *model.Inbound, email string) string {
 	clientIndex := findClientIndex(clients, email)
 	uuid := clients[clientIndex].ID
 	port := inbound.Port
-	streamNetwork := stream["network"].(string)
+	// A snapshot that does not carry the network (a node inbound captured from
+	// an older panel, a hand-written settings blob) used to panic here on the
+	// type assertion, taking the whole request with it.
+	streamNetwork, _ := stream["network"].(string)
 	params := make(map[string]string)
 	params["type"] = streamNetwork
 
@@ -830,7 +866,10 @@ func (s *SubService) genTrojanLink(inbound *model.Inbound, email string) string 
 	clientIndex := findClientIndex(clients, email)
 	password := clients[clientIndex].Password
 	port := inbound.Port
-	streamNetwork := stream["network"].(string)
+	// A snapshot that does not carry the network (a node inbound captured from
+	// an older panel, a hand-written settings blob) used to panic here on the
+	// type assertion, taking the whole request with it.
+	streamNetwork, _ := stream["network"].(string)
 	params := make(map[string]string)
 	params["type"] = streamNetwork
 
@@ -884,7 +923,10 @@ func (s *SubService) genShadowsocksLink(inbound *model.Inbound, email string) st
 	inboundPassword := settings["password"].(string)
 	method := settings["method"].(string)
 	clientIndex := findClientIndex(clients, email)
-	streamNetwork := stream["network"].(string)
+	// A snapshot that does not carry the network (a node inbound captured from
+	// an older panel, a hand-written settings blob) used to panic here on the
+	// type assertion, taking the whole request with it.
+	streamNetwork, _ := stream["network"].(string)
 	params := make(map[string]string)
 	params["type"] = streamNetwork
 
@@ -2507,12 +2549,28 @@ func getHostFromXFH(s string) (string, error) {
 // against inbounds owned by remote nodes: it dials publicHost and uses the
 // provided inbound service only to parse credential entries out of the
 // settings blobs.
+//
+// The remark model is NOT optional here. genRemark reads its FIRST BYTE as the
+// separator between the parts of a node's name, so an empty model panics the
+// request instead of composing a name. The panel's own subscription service gets
+// the model from the settings at start-up; the federation service has to do the
+// same, or every node link is a crash. The default matches the panel's own
+// fallback ("-ieo": inbound remark, email, extra).
 func NewSubServiceForFederation(inboundSvc service.InboundService, publicHost string) *SubService {
-	return &SubService{
+	s := &SubService{
 		inboundService: inboundSvc,
 		settingService: service.SettingService{},
 		address:        publicHost,
 	}
+	remarkModel, err := s.settingService.GetRemarkModel()
+	if err != nil || strings.TrimSpace(remarkModel) == "" {
+		remarkModel = "-ieo"
+	}
+	s.remarkModel = remarkModel
+	if showInfo, err := s.settingService.GetSubShowInfo(); err == nil {
+		s.showInfo = showInfo
+	}
+	return s
 }
 
 // nodeHostFromBaseUrl answers the address a customer's app dials for a node's
@@ -2585,12 +2643,19 @@ func (s *SubService) NodeAccountLink(na *model.NodeAccount) string {
 	// A per-call service: the dial-address override must never touch a shared
 	// instance (the subscriber router builds one SubService at start-up and
 	// serves every poll from it).
+	//
+	// The scope is per-CALL as well, because it holds maps: a shared instance
+	// would race two concurrent link requests into a "concurrent map write"
+	// panic. A fresh scope per link also gives the link its own name registry
+	// and its own identity-wide traffic read, which is what puts the account's
+	// remaining quota on a node-hosted node name.
 	svc := &SubService{
 		inboundService: s.inboundService,
 		settingService: s.settingService,
 		showInfo:       s.showInfo,
 		remarkModel:    s.remarkModel,
 		address:        host,
+		scope:          newSubScope(),
 	}
 	inb.Listen = host
 	return svc.getLink(&inb, na.Email)
@@ -2613,19 +2678,26 @@ func (s *SubService) nodeAccountsBySubId(subId string) ([]model.NodeAccount, err
 	// account's email too. That also keeps a node account attached after an edit
 	// rotated the client's subId, which is a legitimate state the old sub_id match
 	// silently dropped.
-	var emails []string
+	var exact, folded []string
 	var accts []model.Account
 	if err := db.Model(&model.Account{}).Select("email").Where("sub_id = ?", subId).Find(&accts).Error; err == nil {
 		for i := range accts {
-			if e := strings.TrimSpace(accts[i].Email); e != "" {
-				emails = append(emails, e)
+			e := strings.TrimSpace(accts[i].Email)
+			if e == "" {
+				continue
 			}
+			exact = append(exact, e)
+			// The folded form is what SQLite's LOWER() can match. It folds ASCII
+			// only, so the exact list is matched as well: a mixed-case email whose
+			// non-ASCII part survives the fold is still found by its own spelling.
+			folded = append(folded, strings.ToLower(e))
 		}
 	}
 	q := db.Model(&model.NodeAccount{}).Preload("Node")
-	if len(emails) > 0 {
-		q = q.Where("sub_id = ? OR LOWER(TRIM(email)) IN ?", subId, emails)
-	} else {
+	switch {
+	case len(exact) > 0:
+		q = q.Where("sub_id = ? OR TRIM(email) IN ? OR LOWER(TRIM(email)) IN ?", subId, exact, folded)
+	default:
 		q = q.Where("sub_id = ?", subId)
 	}
 	var out []model.NodeAccount

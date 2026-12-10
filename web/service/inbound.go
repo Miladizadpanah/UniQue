@@ -6235,7 +6235,18 @@ func (s *InboundService) CloneInboundToNode(req NodeInboundCloneRequest) (*NodeI
 		// anchor and the subscription link's source. A failed record is a
 		// concrete error (the operator must not lose ownership of an account
 		// they just provisioned).
-		snap, serr := json.Marshal(nodeInbound)
+		//
+		// The snapshot must be the inbound AS IT IS NOW, with the new client in
+		// it: the link generator finds the credential by matching the email
+		// against the snapshot's clients, so a snapshot of the inbound from
+		// BEFORE the creation holds no such client and every link for this
+		// account comes out empty. The remote panel returns the updated inbound
+		// for exactly this reason.
+		snapshotInb := nodeInbound
+		if created != nil && created.Inbound.Id > 0 {
+			snapshotInb = &created.Inbound
+		}
+		snap, serr := json.Marshal(snapshotInb)
 		if serr != nil {
 			res.Failed = append(res.Failed, c.Email+" (snapshot: "+serr.Error()+")")
 			continue

@@ -308,11 +308,19 @@
                                freeze post to /:id/... routes), so with none they are
                                menu items that quietly do nothing. Edit and Delete
                                stay, and they are the two that still mean something -
-                               ticking an inbound is how this state is left. -->
-                          <a-menu-item key="exportTxt" v-if="isServed(row)">
+                               ticking an inbound is how this state is left.
+
+                               The membership these act on is a LOCAL one: the
+                               exports render the account's protocol cards (a
+                               node-hosted membership has no local inbound to
+                               render) and the renewal and the freeze are posted
+                               to a local inbound's routes. Reset is the exception
+                               - it is addressed by email and resets the node's
+                               copies too, so it works for a node-only account. -->
+                          <a-menu-item key="exportTxt" v-if="hasLocalMemberships(row)">
                             <a-icon type="file-text"></a-icon>{{ i18n "pages.inbounds.exportTxt" }}
                           </a-menu-item>
-                          <a-menu-item key="exportPdf" v-if="isServed(row)">
+                          <a-menu-item key="exportPdf" v-if="hasLocalMemberships(row)">
                             <a-icon type="file-pdf"></a-icon>{{ i18n "pages.inbounds.exportPdf" }}
                           </a-menu-item>
                           <a-menu-item key="reset" v-if="isServed(row)">
@@ -324,13 +332,13 @@
                                autoRenewClients. An account with no reset period
                                answers with the "set one" hint rather than a
                                silent no-op. -->
-                          <a-menu-item key="renew" v-if="isServed(row)">
+                          <a-menu-item key="renew" v-if="hasLocalMemberships(row)">
                             <a-icon type="calendar"></a-icon>{{ i18n "pages.inbounds.renewClient" }}
                           </a-menu-item>
                           <!-- Freeze locks the remaining days instead of letting them
                                tick away while the account is off, so a customer who
                                pauses for a month keeps the month. -->
-                          <a-menu-item key="freeze" v-if="isServed(row)">
+                          <a-menu-item key="freeze" v-if="hasLocalMemberships(row)">
                             <a-icon type="pause-circle"></a-icon>
                             [[ isAccountFrozen(row) ? '{{ i18n "pages.client.unfreeze" }}'
                                                     : '{{ i18n "pages.client.freeze" }}' ]]
@@ -815,6 +823,13 @@
       isServed(row) {
         return !!(row && ((row.memberships && row.memberships.length) ||
                           (row.nodeMemberships && row.nodeMemberships.length)));
+      },
+      // Is a LOCAL inbound serving this account. The row actions that are
+      // addressed to a membership (the exports, the renewal, the freeze) need
+      // one: a node-hosted membership has no local inbound to render and no
+      // local route to post to, so those actions would quietly do nothing.
+      hasLocalMemberships(row) {
+        return !!(row && row.memberships && row.memberships.length);
       },
       // A positive deadline inside a week. Deliberately NOT true for a delayed
       // start or a frozen account: neither clock is running, so neither is
@@ -1582,15 +1597,21 @@
       // reasons of its own and a half-deleted account must not look like success.
       async deleteAccount(row) {
         const stuck = [];
-        // Nothing serves it, so there is no inbound to address the delete to and
-        // nothing in any settings blob to remove. What is left is the account row and
-        // its counter row, which is what this route takes.
-        if (!this.isServed(row)) {
+        const local = row.memberships || [];
+        // No LOCAL inbound serves it, so there is no inbound to address the
+        // delete to and nothing in any settings blob to remove. What is left is
+        // the account row and its counter row, which is what this route takes.
+        //
+        // The test is about LOCAL memberships, not about the account being
+        // served at all: an account that lives only on a node is still served,
+        // but its hub-side row has to go as well, or deleting it would leave a
+        // ghost behind on the Clients page forever.
+        if (!local.length) {
           const msg = await HttpUtil.post(
             `/panel/api/inbounds/delAccount/${encodeURIComponent(row.email)}`);
           if (!msg || !msg.success) stuck.push(row.email);
         } else {
-          for (const m of (row.memberships || [])) {
+          for (const m of local) {
             const msg = await HttpUtil.post(
               `/panel/api/inbounds/${m.inboundId}/delClientByEmail/${encodeURIComponent(row.email)}`);
             if (!msg || !msg.success) stuck.push(m.remark || (m.protocol + ':' + m.port));

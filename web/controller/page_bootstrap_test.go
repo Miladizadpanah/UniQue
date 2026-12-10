@@ -39,18 +39,28 @@ func TestPageBootstrapInjectsAnObjectNotAString(t *testing.T) {
 		t.Fatalf("marshal: %v", err)
 	}
 
-	// What the FIXED code stores.
+	// What the FIXED code stores. html/template still HTML-escapes the quotes
+	// inside a script block (`&#34;`) — the browser reads those back as `"` — so
+	// the assertion is on the SHAPE: the value is interpolated as JavaScript
+	// (bare braces, no surrounding quotes), not as a quoted string.
 	data := gin.H{"permsJSON": template.JS(blob)}
 	rendered := renderForTest(t, `const PERMS = Object.assign({}, {{ .permsJSON }});`, data)
 
-	if strings.Contains(rendered, `"{\"`) {
+	// The defect: the JSON arrived inside a JS string literal, so the object's
+	// keys became characters of a string and every read answered undefined.
+	if strings.Contains(rendered, `"{\"`) || strings.Contains(rendered, `"{&#34;`) {
 		t.Errorf("the injected JSON is a quoted, escaped JS string: %s", rendered)
 	}
-	if !strings.Contains(rendered, `{"accessCoreSettings":true`) {
-		t.Errorf("the injected JSON is not an object literal: %s", rendered)
-	}
+	// The fix: it lands as the object the page's guards read.
 	if !strings.Contains(rendered, `Object.assign({}, {`) {
 		t.Errorf("PERMS is not built from an object literal: %s", rendered)
+	}
+	if strings.Contains(rendered, `Object.assign({}, ""`) || strings.Contains(rendered, `Object.assign({}, "{`) {
+		t.Errorf("PERMS is built from a string: %s", rendered)
+	}
+	// And the slug the guards ask for is present in the text.
+	if !strings.Contains(rendered, "accessCoreSettings") {
+		t.Errorf("the injected JSON carries no permission slugs: %s", rendered)
 	}
 }
 

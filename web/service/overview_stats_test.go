@@ -18,15 +18,18 @@ func TestOverviewStatsCountAccountsNotEntries(t *testing.T) {
 	db := database.GetDB()
 
 	// One account on three inbounds, plus a second account on one, and one
-	// caller-visible inbound with no accounts.
+	// caller-visible inbound with no accounts. Different protocols, because
+	// inbounds.tag is UNIQUE and the seed helper derives it from the protocol —
+	// three VLESS rows would collide before the count could be wrong.
 	var inbounds []*model.Inbound
+	protocols := []model.Protocol{model.VLESS, model.Trojan, model.Shadowsocks}
 	for i := 0; i < 3; i++ {
-		inb := seedInboundWithClients(t, model.VLESS, 47000+i, []map[string]any{
+		inb := seedInboundWithClients(t, protocols[i], 47000+i, []map[string]any{
 			testClient("multi@example.com"),
 		})
 		inbounds = append(inbounds, inb)
 	}
-	seedInboundWithClients(t, model.Trojan, 47100, []map[string]any{
+	seedInboundWithClients(t, model.Hysteria, 47100, []map[string]any{
 		testClient("solo@example.com"),
 	})
 	seedInboundWithClients(t, model.VLESS, 47200, []map[string]any{})

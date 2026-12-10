@@ -1,7 +1,6 @@
 package service
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
@@ -18,10 +17,10 @@ import (
 // What these pin: the pass succeeds with a parked account present, and the
 // parked row itself survives the pass untouched.
 func TestMigrationAccountsPassKeepsAParkedAccount(t *testing.T) {
-	svc := &AccountService{}
-	if err := database.InitDB(filepath.Join(t.TempDir(), "test.db")); err != nil {
-		t.Fatalf("InitDB: %v", err)
-	}
+	// The same bootstrap migrationaccounts_test.go uses: VPNUI_DB_FOLDER points
+	// config.GetDBPath at the test database, so the pre-flight backup has a real
+	// file to copy instead of silently skipping the whole pass.
+	svc := newAccountsDB(t)
 	db := database.GetDB()
 
 	// One inbound with one client, which the pass migrates into an account plus
@@ -38,7 +37,6 @@ func TestMigrationAccountsPassKeepsAParkedAccount(t *testing.T) {
 	}
 
 	svc.MigrationAccounts()
-
 	if !svc.AccountsMigrated() {
 		t.Fatal("the pass did not complete with a parked account present; the panel stays on the legacy model")
 	}

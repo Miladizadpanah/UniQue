@@ -85,7 +85,13 @@ func TestNodeAccountContributesToTheStructuredSubscriptions(t *testing.T) {
 	}
 	na := &model.NodeAccount{
 		NodeId: node.Id, RemoteInboundId: 40191, Email: "node-only@example.com",
-		TotalGB: quota, ExpiryTime: expiry, InboundSnapshot: string(snapshot),
+		// The subscription id the customer's URL carries: without it the
+		// subscription cannot find this row at all.
+		SubId:           "sub-node-only",
+		ClientId:        "3d7a2519-d2f3-4d4e-b1f4-dc398adfa430",
+		TotalGB:         quota,
+		ExpiryTime:      expiry,
+		InboundSnapshot: string(snapshot),
 	}
 	if err := database.GetDB().Create(na).Error; err != nil {
 		t.Fatalf("create node account: %v", err)

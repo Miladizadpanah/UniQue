@@ -84,9 +84,13 @@ func TestNodeAddClientResendUpdatesLimitsAndKeepsCredential(t *testing.T) {
 	}
 }
 
-// A genuinely different account on the same panel is still refused, so the
-// update path above cannot be abused to silently take over an address.
-func TestNodeAddClientStillRefusesAnotherInboundsEmail(t *testing.T) {
+// A DIFFERENT inbound of the same node is not a different account any more: one
+// customer's membership on several inbounds is the feature, so the second
+// inbound must be provisioned rather than refused. This test used to assert the
+// refusal, and that assertion is what stopped a customer's link from ever
+// working on the node's second inbound (the hub kept the link, the node had no
+// account, and the client app timed out).
+func TestNodeAddClientSpansAnotherInboundsEmail(t *testing.T) {
 	svc := newInboundDB(t)
 	first := seedInboundWithClients(t, model.VLESS, 46202, []map[string]any{})
 	// A different protocol, because the seed helper names the tag after the
@@ -94,18 +98,32 @@ func TestNodeAddClientStillRefusesAnotherInboundsEmail(t *testing.T) {
 	// before the email check ever ran.
 	second := seedInboundWithClients(t, model.Trojan, 46203, []map[string]any{})
 
-	if _, err := svc.NodeAddClient(NodeClientCreate{
+	firstClient, err := svc.NodeAddClient(NodeClientCreate{
 		InboundId: first.Id,
 		Email:     "taken@example.com",
 		Enable:    nodeClientEnabled(false),
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("first provision: %v", err)
 	}
-	if _, err := svc.NodeAddClient(NodeClientCreate{
+	secondClient, err := svc.NodeAddClient(NodeClientCreate{
 		InboundId: second.Id,
 		Email:     "taken@example.com",
 		Enable:    nodeClientEnabled(false),
-	}); err == nil {
-		t.Fatal("provisioning an email another inbound already owns was accepted")
+	})
+	if err != nil {
+		t.Fatalf("the same email on the node's second inbound was refused: %v", err)
+	}
+	if secondClient.ID == firstClient.ID {
+		t.Error("both memberships share one credential, so editing one would rotate both")
+	}
+
+	// What must STILL be refused: a duplicate WITHIN the one inbound, which the
+	// update path already covers by routing the send there instead.
+	for _, inbound := range []*model.Inbound{first, second} {
+		clients := readClients(t, inbound.Id)
+		if len(clients) != 1 {
+			t.Fatalf("inbound %d holds %d clients, want the one account", inbound.Id, len(clients))
+		}
 	}
 }

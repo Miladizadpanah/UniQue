@@ -74,17 +74,35 @@
     return true;
   }
 
-  // The panel's own calendar, in one place, with the TIME always shown (the
-  // "YYYY/MM/DD | HH:mm:ss" shape the 2.7.0 page used) so a subscriber can see
-  // when the account was last online, not just which day.
+  // The panel's own calendar, in one place. A DATE, not a date-time: the two
+  // fields the stat grid shows are read against "today", and the seconds that
+  // followed every one of them only ever read as clutter.
+  //
+  // The Shamsi year is printed bare (1405/09/19). moment-jalaali's format
+  // switches use a leading "j" — "jYYYY/jMM/jDD" — and the page rendered that
+  // marker literally, so the customer read "j1405/j09/j19". The fields are
+  // therefore composed from the library's own accessors instead of its format
+  // string, which is also what keeps the Gregorian reading on the same page
+  // share one shape with it.
   function formatDate(ms) {
     if (!ms || ms <= 0) return '-';
-    const jalali = useJalali();
-    const fmt = jalali ? 'jYYYY/jMM/jDD | HH:mm:ss' : 'YYYY/MM/DD | HH:mm:ss';
-    if (typeof moment !== 'undefined') {
-      return moment(ms).format(fmt);
+    if (typeof moment === 'undefined') {
+      return (typeof IntlUtil !== 'undefined') ? IntlUtil.formatDate(ms) : new Date(ms).toLocaleString();
     }
-    return (typeof IntlUtil !== 'undefined') ? IntlUtil.formatDate(ms) : new Date(ms).toLocaleString();
+    const m = moment(ms);
+    const pad = (n) => String(n).padStart(2, '0');
+    // The Jalali calendar is an EXTENSION of moment, so it may legitimately be
+    // absent: a page whose script order let a later moment.min.js replace the
+    // global. Asking whether the accessors exist, rather than assuming they do,
+    // keeps one bad script order from throwing and blanking the whole page —
+    // it degrades to the Gregorian reading instead.
+    if (useJalali() && typeof m.jYear === 'function') {
+      const year = m.jYear();
+      if (!isNaN(year)) {
+        return year + '/' + pad(m.jMonth() + 1) + '/' + pad(m.jDate());
+      }
+    }
+    return m.year() + '/' + pad(m.month() + 1) + '/' + pad(m.date());
   }
 
   // One press hands the whole node list to a client, instead of a click per config.

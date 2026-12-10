@@ -3082,6 +3082,16 @@ class Inbound extends XrayCommonClass {
             'e': email,
             'o': '',
         };
+        // The "Other" slot is the per-protocol detail (an external proxy's remark
+        // here). It is also where an operator who left the inbound out of the
+        // model expects the inbound's NAME to land: naming an inbound "Germany"
+        // and finding every config still reading "#Email" says the name went
+        // nowhere. Only when nothing else fills the slot, and only when the
+        // inbound is not already part of the model — naming it twice would
+        // produce "Germany-Email-Germany".
+        if (orderChars.indexOf('i') === -1 && remark && remark.length > 0) {
+            orders['o'] = remark;
+        }
         if (ObjectUtil.isArrEmpty(this.stream.externalProxy)) {
             let r = orderChars.split('').map(char => orders[char]).filter(x => x.length > 0).join(separationChar);
             result.push({

@@ -1,6 +1,11 @@
 {{ template "page/head_start" .}}
 <script src="{{ .base_path }}assets/moment/moment.min.js"></script>
-<script src="{{ .base_path }}assets/moment/moment-jalali.min.js?{{ .asset_ver }}"></script>
+<!-- moment-jalali is loaded AGAIN at the foot of this document, after the theme
+     switch component's own copy of moment.min.js. That second copy REPLACES the
+     global moment with the plain (Gregorian-only) one, which is what made every
+     "j"-prefixed format token on this page print literally: the customer read
+     "j2026/j12/10" instead of the Shamsi date the setting asked for. The
+     calendar extension has to be the LAST script to wrap moment. -->
 <script src="{{ .base_path }}assets/vue/vue.min.js?{{ .asset_ver }}"></script>
 <script src="{{ .base_path }}assets/ant-design-vue/antd.min.js"></script>
 <script src="{{ .base_path }}assets/js/util/index.js?{{ .asset_ver }}"></script>
@@ -929,6 +934,11 @@
 {{ end }}</textarea>
 
 {{template "component/aThemeSwitch" .}}
+<!-- The Jalali calendar, applied AFTER the last moment.min.js on the page (see
+     the note in the head): it replaces the global moment with one that knows the
+     "j…" format tokens and the jYear/jMonth/jDate accessors this page's dates
+     are composed from. -->
+<script src="{{ .base_path }}assets/moment/moment-jalali.min.js?{{ .asset_ver }}"></script>
 <script src="{{ .base_path }}assets/js/subscription.js?{{ .asset_ver }}"></script>
 
 {{ template "page/body_end" .}}

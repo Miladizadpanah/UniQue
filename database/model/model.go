@@ -1083,10 +1083,18 @@ type NodeAccount struct {
 	Email           string `json:"email" gorm:"index"`
 	// ClientId is the credential the protocol keys on (uuid, password, ...),
 	// kept so a delete by email does not have to re-resolve it.
-	ClientId   string `json:"clientId"`
-	SubId      string `json:"subId" gorm:"index"`
+	ClientId string `json:"clientId"`
+	SubId    string `json:"subId" gorm:"index"`
+	// TotalGB and ExpiryTime are the plan the hub provisioned THIS account with.
+	// They are stored here, and not only sent to the node, because the hub's
+	// account row is the projection every subscription read resolves quota and
+	// expiry from: a projection written from a node row that carried neither
+	// value said "∞, never expires" for a customer paying for 10GB a month.
+	// Zero means unlimited, exactly as it does on the account row.
+	TotalGB         int64  `json:"totalGB"`
+	ExpiryTime      int64  `json:"expiryTime"`
 	InboundSnapshot string `json:"-" gorm:"type:text"`
-	CreatedAt  int64  `json:"createdAt"`
+	CreatedAt       int64  `json:"createdAt"`
 }
 
 // TableName pins the table name.

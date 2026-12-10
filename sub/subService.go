@@ -1649,6 +1649,19 @@ func (s *SubService) genRemark(inbound *model.Inbound, email string, extra strin
 	if len(inbound.Remark) > 0 {
 		orders['i'] = inbound.Remark
 	}
+	// "Other" is the per-protocol detail an exit carries: an external proxy's
+	// remark, a transport marker, the fake-TLS label. It is also the slot that
+	// carries the inbound's NAME for an operator who left the inbound out of the
+	// model, because that operator named the inbound for exactly this reason —
+	// renaming an inbound to "Germany" and finding the customer's configs still
+	// reading "#Email" says the name went nowhere.
+	//
+	// Only when nothing else fills the slot, and only when the inbound is not
+	// ALREADY part of the model: a model that names it once must not name it
+	// twice ("Germany-Email-Germany" on a client whose inbound never changed).
+	if len(extra) == 0 && !strings.ContainsRune(orderChars, 'i') && len(inbound.Remark) > 0 {
+		extra = inbound.Remark
+	}
 	if len(extra) > 0 {
 		orders['o'] = extra
 	}

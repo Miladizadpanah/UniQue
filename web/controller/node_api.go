@@ -58,6 +58,11 @@ func (a *NodeAPIController) initRouter(g *gin.RouterGroup) {
 	// into even by someone holding its token.
 	gp.POST("/pairing/request", a.pairingRequest)
 	gp.GET("/pairing/status", a.pairingStatus)
+	// The hub's goodbye: it names itself and its request is dropped here. Deliberately
+	// NOT in the approval-gated group below — a hub that was DECLINED still has to be
+	// able to release the node, or a declined request would live on this list until the
+	// silence sweep eventually removed it.
+	gp.POST("/pairing/forget", a.pairingForget)
 	// mTLS: the hub's CA cert + a signed client cert for the node. The token gate
 	// still applies — mTLS is an ADDITIONAL channel, not a replacement.
 	gp.GET("/mtls/ca", a.mtlsCA)
@@ -453,6 +458,30 @@ func (a *NodeAPIController) pairingRequest(c *gin.Context) {
 		return
 	}
 	jsonObj(c, gin.H{"status": req.Status}, nil)
+}
+
+// pairingForget is the node's side of a hub going away: the named hub asks for
+// its own connection request to be dropped. The hub calls this from its node
+// delete, so the "Incoming connection requests" list stops reporting a hub that
+// no longer exists the moment it is removed — before, the row stayed until the
+// ten-minute silence sweep noticed, and until then it still read "Connected".
+//
+// Only the CALLER's request is removed: a node federated by two hubs keeps the
+// other one, whatever name the request carries. An unknown name is success,
+// because there is nothing to forget and the delete must not be reported as a
+// failure for it.
+func (a *NodeAPIController) pairingForget(c *gin.Context) {
+	var body struct {
+		HubName string `json:"hubName" form:"hubName"`
+	}
+	_ = c.ShouldBind(&body)
+	name := strings.ToLower(strings.TrimSpace(body.HubName))
+	removed, err := a.nodeService.ForgetPairingRequest(name)
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	jsonObj(c, gin.H{"status": "removed", "hubName": name, "count": removed}, nil)
 }
 
 // pairingStatus is the node's answer to a hub's probe: its current decision

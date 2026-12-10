@@ -92,11 +92,13 @@ var ErrNodeUrl = errors.New("node base url must be http or https")
 const nodeStatusPath = "/panel/node/status"
 
 // The pairing endpoints: how a hub asks a node's operator to approve the
-// connection, and how it probes the decision back. Both sit in the node's
-// token-gated group, so a hub cannot pair with a node it has no token for.
+// connection, how it probes the decision back, and how it releases the node when
+// it is deleted. All sit in the node's token-gated group, so a hub cannot pair
+// with a node it has no token for.
 const (
 	nodePairingRequestPath = "/panel/node/pairing/request"
 	nodePairingStatusPath  = "/panel/node/pairing/status"
+	nodePairingForgetPath  = "/panel/node/pairing/forget"
 )
 
 // The pairing states, in the order the flow travels: nothing asked yet, asked
@@ -175,11 +177,28 @@ func (s *NodeService) Save(n *model.Node) (*model.Node, error) {
 }
 
 // Delete removes one node and every ownership row for the accounts this hub
-// provisioned on it. Nothing remote is touched; the rows and the snapshot simply
-// stop being watched. Dropping the NodeAccount rows here is what keeps a deleted
-// node from leaving accounts in the hub's subscriptions (and in the client form's
-// node groups) pointing at a panel that is no longer registered.
+// provisioned on it. The node is told to forget this hub's pairing request, so
+// the destination's "Incoming connection requests" list stops reporting a hub
+// that no longer exists the moment it is deleted here. Dropping the NodeAccount
+// rows here is what keeps a deleted node from leaving accounts in the hub's
+// subscriptions (and in the client form's node groups) pointing at a panel that
+// is no longer registered.
 func (s *NodeService) Delete(id int) error {
+	// The row is read BEFORE it is deleted, because the forget call needs the
+	// node's base url and token. A node that is unreachable (or whose token was
+	// never issued) is not a failure of the delete: the node operator sees the
+	// row stay until the node's own stale-request sweep removes it, which is the
+	// only answer possible for a box that cannot be reached.
+	var node model.Node
+	if ferr := database.GetDB().First(&node, id).Error; ferr != nil {
+		if !errors.Is(ferr, gorm.ErrRecordNotFound) {
+			logger.Warning("node forget: could not load node", id, ":", ferr)
+		}
+	} else {
+		if rerr := s.RemoteForgetHub(&node, NodeHubIdentity()); rerr != nil {
+			logger.Warning("node forget: the node", node.Name, "could not be told to drop this hub's request:", rerr)
+		}
+	}
 	err := database.GetDB().Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("node_id = ?", id).Delete(&model.NodeAccount{}).Error; err != nil {
 			return err
@@ -1179,11 +1198,20 @@ func (s *NodeService) SaveNodeAccount(na *model.NodeAccount) (*model.NodeAccount
 		if err := db.Create(na).Error; err != nil {
 			return nil, err
 		}
-		s.hubAccountForNode(na.Email, na.SubId)
+		s.hubAccountForNode(na.Email, na.SubId, na.TotalGB, na.ExpiryTime, true)
 		s.loadNode(na)
 		return na, nil
 	}
 	existing.ClientId = na.ClientId
+	// The plan travels with the row, so a re-provision that carried a new quota
+	// (the operator raising a customer's plan, say) leaves the one that matches
+	// the node on record.
+	if na.TotalGB != 0 {
+		existing.TotalGB = na.TotalGB
+	}
+	if na.ExpiryTime != 0 {
+		existing.ExpiryTime = na.ExpiryTime
+	}
 	// Keep the id that is already on the row when the caller did not bring one:
 	// re-provisioning an account must not orphan the subscription URL the
 	// customer already has.
@@ -1196,7 +1224,7 @@ func (s *NodeService) SaveNodeAccount(na *model.NodeAccount) (*model.NodeAccount
 	if err := db.Save(&existing).Error; err != nil {
 		return nil, err
 	}
-	s.hubAccountForNode(existing.Email, existing.SubId)
+	s.hubAccountForNode(existing.Email, existing.SubId, existing.TotalGB, existing.ExpiryTime, true)
 	s.loadNode(&existing)
 	return &existing, nil
 }
@@ -1205,14 +1233,24 @@ func (s *NodeService) SaveNodeAccount(na *model.NodeAccount) (*model.NodeAccount
 // that lives on a node. A NodeAccount row alone is invisible to the Clients page,
 // to the account search and to every reader that starts from model.Account, so a
 // client provisioned through the Nodes API (or before the account layer existed)
-// read as "on no inbound" even though its traffic flowed through the node. The
-// row is created with the node account's subId and left otherwise neutral; the
-// local save path is still the one that owns quota, expiry and credentials.
+// read as "on no inbound" even though its traffic flowed through the node.
+//
+// The projection row carries the customer's LIMITS, not a neutral zero. It used
+// to leave totalGB and expiryTime at 0, and the subscription layer reads that as
+// "∞, never expires": the customer's app showed 0.0B / ∞ and no expiry date while
+// the panel beside it said 10.00GB and 30 days. subScope.traffic in the sub
+// package treats the account row as authoritative for exactly those two fields, so
+// a zero projection is a lie the subscriber pays for.
+//
+// A row that is already populated is left alone: this is the projection of an
+// account the hub's own Clients page owns, and the local save path writes its
+// quota, expiry and credentials. Only a still-neutral row adopts the values the
+// caller just put on the node, so re-provisioning cannot overwrite an edit the
+// operator made in the meantime.
 //
 // Best effort on purpose: a conflicting email must not fail the provision that
-// already succeeded on the remote panel. The node row is the source of truth for
-// the membership; this is the index entry that makes it visible.
-func (s *NodeService) hubAccountForNode(email, subId string) {
+// already succeeded on the remote panel.
+func (s *NodeService) hubAccountForNode(email, subId string, totalGb, expiryTime int64, enable bool) {
 	email = strings.TrimSpace(email)
 	key := accountKey(email)
 	if key == "" {
@@ -1222,8 +1260,12 @@ func (s *NodeService) hubAccountForNode(email, subId string) {
 	var account model.Account
 	err := db.Where("LOWER(TRIM(email)) = ?", key).First(&account).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
+		// float64, not int64: the entry reader (newAccountFromEntry) decodes JSON
+		// numbers and reads a Go int64 as an absent key, which would write the very
+		// zero this method exists to stop writing.
 		if _, serr := (&AccountService{}).SaveAccountWithoutInbound(map[string]any{
-			"email": email, "subId": subId, "enable": true,
+			"email": email, "subId": subId, "enable": enable,
+			"totalGB": float64(totalGb), "expiryTime": float64(expiryTime),
 		}); serr != nil {
 			logger.Warning("node account", email, ": could not create the hub account row:", serr)
 		}
@@ -1232,6 +1274,18 @@ func (s *NodeService) hubAccountForNode(email, subId string) {
 	if err != nil {
 		logger.Warning("node account", email, ": could not read the hub account row:", err)
 		return
+	}
+	// The neutral row described above: nothing on the projection says anything
+	// about this customer's plan, while the node now HAS the plan. Write it.
+	if account.TotalGB == 0 && account.ExpiryTime == 0 && (totalGb > 0 || expiryTime != 0) {
+		if uerr := db.Model(&model.Account{}).Where("id = ?", account.Id).
+			Updates(map[string]any{
+				"total_gb":    totalGb,
+				"expiry_time": expiryTime,
+				"enable":      enable,
+			}); uerr != nil {
+			logger.Warning("node account", email, ": could not record the plan on the hub account row:", uerr)
+		}
 	}
 	if subId == "" || account.SubID == subId {
 		return
@@ -1531,6 +1585,52 @@ func (s *NodeService) RemotePairingRequest(n *model.Node, hubName, hubUrl string
 	return out.Status, nil
 }
 
+// ForgetPairingRequest removes ONE incoming connection request by hub name, on
+// this panel: the node-side half of a hub going away. The hub calls it through
+// its delete (RemoteForgetHub, web/controller/node_api.go's pairingForget), so
+// the destination's list stops reporting a hub that no longer exists the moment
+// it is deleted, rather than when the next silence sweep happens to run.
+//
+// The match is case-insensitive on the stored name, which UpsertPairingRequest
+// folded on write, and only the NAMED hub is dropped: a node federated by several
+// hubs keeps every other request. An unknown name removes nothing and reports
+// zero rows, which the caller must treat as success — the hub that is deleting
+// itself may simply never have been approved here.
+func (s *NodeService) ForgetPairingRequest(hubName string) (int64, error) {
+	name := strings.ToLower(strings.TrimSpace(hubName))
+	if name == "" {
+		return 0, common.NewError("the hub's name is required to forget a request")
+	}
+	res := database.GetDB().Where("hub_name = ?", name).Delete(&model.NodePairingRequest{})
+	if res.Error != nil {
+		return 0, res.Error
+	}
+	return res.RowsAffected, nil
+}
+
+// RemoteForgetHub tells a node to DROP its stored connection request for this
+// hub. It is the other half of a node delete: without it the destination keeps
+// reporting an approval for a hub that no longer has a node row — its
+// "Incoming connection requests" list still shows the hub as Connected, and the
+// only thing that would ever clear it is the ten-minute silence sweep, which a
+// deleted hub cannot trigger because it stops polling the moment it forgets the
+// row.
+//
+// The hub is named, not the request id: this panel is one of possibly several
+// hubs a node federates with, and a node shared by two must only lose the one
+// that is leaving.
+//
+// The node's answer is "removed" whether or not a request existed: a hub that
+// was never approved has nothing to forget, and the delete must not be reported
+// as a failure because of it.
+func (s *NodeService) RemoteForgetHub(n *model.Node, hubName string) error {
+	var out struct {
+		Status string `json:"status"`
+	}
+	body := map[string]string{"hubName": hubName}
+	return nodeAPIRoundTrip(n, http.MethodPost, nodePairingForgetPath, body, &out)
+}
+
 // RemotePairingStatus probes the node's decision for THIS panel, by the panel's
 // stable name.
 func (s *NodeService) RemotePairingStatus(n *model.Node, hubName string) (string, error) {
@@ -1783,15 +1883,21 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 			}
 			// The node answers with the inbound as it now stands; keep the
 			// snapshot (and the credential, in case the node re-minted one) in
-			// step with it so the generated link is never stale.
+			// step with it so the generated link is never stale. The plan rides
+			// along: the hub's account projection is what the subscription reads
+			// for quota and expiry, so leaving the old one here is what makes a
+			// raised plan still render as the previous number for the customer.
 			snapshot, _ := json.Marshal(res.Inbound)
 			if uerr := database.GetDB().Model(&model.NodeAccount{}).Where("id = ?", existing.Id).
 				Updates(map[string]any{
 					"client_id":        res.Client.ID,
 					"inbound_snapshot": string(snapshot),
+					"total_gb":         totalGb,
+					"expiry_time":      expiryTime,
 				}).Error; uerr != nil {
 				return uerr
 			}
+			s.hubAccountForNode(existing.Email, subId, totalGb, expiryTime, enable)
 			continue
 		}
 		node, gerr := s.Get(r.NodeId)
@@ -1819,6 +1925,10 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 			Email:           res.Client.Email,
 			ClientId:        res.Client.ID,
 			SubId:           subId,
+			// The plan the hub just put on the node, carried on the ownership row
+			// so the account projection is written from it below.
+			TotalGB:         totalGb,
+			ExpiryTime:      expiryTime,
 			InboundSnapshot: string(snapshot),
 		}
 		if _, serr := s.SaveNodeAccount(na); serr != nil {

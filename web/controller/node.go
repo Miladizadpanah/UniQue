@@ -531,6 +531,11 @@ func (a *NodeController) nodeAddClient(c *gin.Context) {
 		Email:           res.Client.Email,
 		ClientId:        res.Client.ID,
 		SubId:           body.SubId,
+		// The plan this provision put on the node, so the hub's account
+		// projection reports the customer's real quota and expiry instead of
+		// "∞, never expires" (see NodeService.hubAccountForNode).
+		TotalGB:         body.TotalGb,
+		ExpiryTime:      body.NodeClientCreate.NodeExpiry(),
 		InboundSnapshot: string(snapshot),
 	}
 	saved, err := a.nodeService.SaveNodeAccount(na)

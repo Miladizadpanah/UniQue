@@ -1000,6 +1000,29 @@ func (s *InboundService) checkEmailsExistForClients(clients []model.Client) (str
 	return s.checkEmailsExistExcludingInbound(clients, 0)
 }
 
+// duplicateEmailWithinBatch returns the first email that appears TWICE inside the
+// posted list itself, or "" when every one is distinct.
+//
+// The federation path cannot use checkEmailsExistForClients: there, an email
+// already on ANOTHER inbound is the account joining a second membership, which is
+// the whole feature. What it still must refuse is the same email twice on the same
+// inbound, and that is exactly what this answers — see
+// addInboundClient's allowExistingOnOtherInbounds branch.
+func duplicateEmailWithinBatch(clients []model.Client) string {
+	seen := map[string]bool{}
+	for i := range clients {
+		key := accountKey(clients[i].Email)
+		if key == "" {
+			continue
+		}
+		if seen[key] {
+			return clients[i].Email
+		}
+		seen[key] = true
+	}
+	return ""
+}
+
 // firstAnytlsPasswordCollision returns the EMAIL of the first account here that shares
 // its password with an earlier one, or "" when they are all distinct. It names the
 // account rather than the password so the collision can be reported without putting a
@@ -1945,7 +1968,23 @@ func (s *InboundService) updateClientTraffics(tx *gorm.DB, oldInbound *model.Inb
 	return nil
 }
 
+// AddInboundClient appends the clients carried in data's settings to the stored
+// inbound. See addInboundClient for the duplicate rule; the strict form is what
+// every local caller has always used.
 func (s *InboundService) AddInboundClient(data *model.Inbound) (bool, error) {
+	return s.addInboundClient(data, false)
+}
+
+// AddInboundClientAllowingOtherInbounds is the FEDERATION form of the same write:
+// an email that already serves another inbound of this panel may still be added
+// here, because one account may live on several inbounds at once. Only a duplicate
+// WITHIN the batch is refused, and an email already on THIS inbound never reaches
+// here (NodeAddClient turns it into an update first).
+func (s *InboundService) AddInboundClientAllowingOtherInbounds(data *model.Inbound) (bool, error) {
+	return s.addInboundClient(data, true)
+}
+
+func (s *InboundService) addInboundClient(data *model.Inbound, allowExistingOnOtherInbounds bool) (bool, error) {
 	// Before anything parses the settings: interfaceClients below is spliced into the
 	// inbound's stored JSON verbatim, so an email left untrimmed here is persisted.
 	data.Settings = normalizeClientEmails(data.Settings)
@@ -1990,12 +2029,26 @@ func (s *InboundService) AddInboundClient(data *model.Inbound) (bool, error) {
 		}
 	}
 	// Additive: these clients are not in any row yet, so the whole DB is "other".
-	existEmail, err := s.checkEmailsExistForClients(clients)
-	if err != nil {
-		return false, err
-	}
-	if existEmail != "" {
-		return false, duplicateEmailError(existEmail, s.emailHolders(existEmail)...)
+	//
+	// allowExistingOnOtherInbounds relaxes that on purpose. One account now lives on
+	// several inbounds at once, and the federation reaches this path with an email
+	// that is ALREADY served on another inbound of this panel: the hub provisions
+	// the same customer on the node's VLESS, VMess and Trojan inbounds, and the
+	// "email already exists on this panel" refusal made every one of those except
+	// the first impossible — the customer's link existed on the hub but no account
+	// existed on the node, so the app timed out on a port that was listening.
+	// The per-inbound duplicate that matters (the same email twice on the same
+	// inbound) is still refused: the batch is checked against itself, and
+	// NodeAddClient routes an email that is already on THIS inbound to
+	// updateNodeClientLimits before it ever gets here.
+	if !allowExistingOnOtherInbounds {
+		if existEmail, err := s.checkEmailsExistForClients(clients); err != nil {
+			return false, err
+		} else if existEmail != "" {
+			return false, duplicateEmailError(existEmail, s.emailHolders(existEmail)...)
+		}
+	} else if dupEmail := duplicateEmailWithinBatch(clients); dupEmail != "" {
+		return false, duplicateEmailError(dupEmail, s.emailHolders(dupEmail)...)
 	}
 
 	oldInbound, err := s.GetInbound(data.Id)
@@ -5990,6 +6043,25 @@ type NodeClientCreate struct {
 	Enable *bool `json:"enable" form:"enable"`
 }
 
+// NodeExpiry resolves the deadline this request actually provisions, which is the
+// same rule InboundService.NodeAddClient applies when it writes the account:
+// ExpiryTime wins whenever it is non-zero (including the negative delayed-start
+// form), otherwise the day count is converted to a deadline once.
+//
+// It exists because the hub has to REPRODUCE the deadline it just put on the node
+// when it stores its ownership record: taking only the raw ExpiryTime field left
+// a provision made through the Nodes page's day-granularity box recording 0, and
+// the account projection then reported "never expires".
+func (r NodeClientCreate) NodeExpiry() int64 {
+	switch {
+	case r.ExpiryTime != 0:
+		return r.ExpiryTime
+	case r.ExpireDays > 0:
+		return time.Now().AddDate(0, 0, r.ExpireDays).UnixMilli()
+	}
+	return 0
+}
+
 // NodeInboundCreate is the hub's request to make ONE dedicated federation
 // inbound available on the node: the protocol is all the node needs — the
 // node picks the free port, the tag and the settings itself, so the two sides
@@ -6257,6 +6329,8 @@ func (s *InboundService) CloneInboundToNode(req NodeInboundCloneRequest) (*NodeI
 			Email:           c.Email,
 			ClientId:        created.Client.ID,
 			SubId:           c.SubID,
+			TotalGB:         c.TotalGB,
+			ExpiryTime:      c.ExpiryTime,
 			InboundSnapshot: string(snap),
 		}
 		if _, serr = nodeSvc.SaveNodeAccount(na); serr != nil {
@@ -6436,11 +6510,15 @@ func (s *InboundService) NodeAddClient(req NodeClientCreate) (model.Client, erro
 			return s.updateNodeClientLimits(inbound, current[i], req)
 		}
 	}
-	// Reject a duplicate up front with an actionable message; AddInboundClient
-	// enforces it anyway, but the panel-wide emailHolders list is more useful.
-	if dup, err := s.checkEmailsExistForClients([]model.Client{{Email: email}}); err == nil && dup != "" {
-		return model.Client{}, common.NewError("email already exists on this panel: ", dup)
-	}
+	// A duplicate is NOT refused here. The loop above already routed an email this
+	// inbound holds to the update path, and the panel-wide check that used to sit
+	// here ("email already exists on this panel") is what stopped a federation
+	// client from being served on more than ONE inbound of this node: the hub
+	// provisions the same customer on the node's VLESS and VMess inbounds, the
+	// second write was refused, and the customer's link pointed at an inbound that
+	// had no account at all — an app that times out on a listening port.
+	// addInboundClient's federated form still refuses the same email twice on the
+	// SAME inbound.
 
 	cred := s.generateRandomCredential(inbound.Protocol)
 	enabled := true
@@ -6520,16 +6598,19 @@ func (s *InboundService) NodeAddClient(req NodeClientCreate) (model.Client, erro
 		return model.Client{}, err
 	}
 
-	needRestart, err := s.AddInboundClient(&model.Inbound{
+	// The federated add: an account may already serve another inbound of this
+	// panel, which is what the hub relies on when one customer is provisioned on
+	// several of this node's inbounds.
+	needRestart, err := s.AddInboundClientAllowingOtherInbounds(&model.Inbound{
 		Id:       inbound.Id,
 		Settings: string(newSettings),
 	})
 	if err != nil {
 		return model.Client{}, err
 	}
-	// AddInboundClient hot-applies through the core API and reports false when
-	// that worked; a true means the running core still lacks the account, so the
-	// panel is flagged for a restart exactly like the local UI does it.
+	// The add hot-applies through the core API and reports false when that worked;
+	// a true means the running core still lacks the account, so the panel is flagged
+	// for a restart exactly like the local UI does it.
 	if needRestart {
 		(&XrayService{}).SetToNeedRestart()
 	}

@@ -169,15 +169,30 @@ func (sc *subScope) traffic(email string, fallback *xray.ClientTraffic) (xray.Cl
 			// the account cannot be used right now.
 			row.Enable = row.Enable && account.Enable
 		}
-		row.Total = account.TotalGB
-		// The account is authoritative for the deadline, but a ZERO there is not a
-		// statement that the account never expires: account.ExpiryTime is left at 0 on
-		// rows the projection has not written yet, and the panel's own account list
-		// (web/service/accountlist.go) reads the traffic row's value in exactly that
-		// window. Taking the zero literally here made the subscriber page say "No
-		// expiry" for an account the panel beside it showed expiring on a date.
-		if account.ExpiryTime != 0 {
-			row.ExpiryTime = account.ExpiryTime
+		// The account is authoritative for the quota and the deadline, with ONE
+		// exception that is the same fault in both fields.
+		//
+		// A projection written as "neutral" — hubAccountForNode's older form left
+		// totalGB and expiryTime at zero — says nothing about the customer's plan,
+		// while the traffic row does: the node enforces the quota and the deadline,
+		// and its enforcement writes them into client_traffics. Taking two zeros
+		// literally there said "∞, never expires" on the subscriber page while the
+		// panel beside it said 10.00GB in 30 days and the account was, in fact,
+		// being cut off on that date.
+		//
+		// The condition is deliberately narrow: the account must be silent on BOTH
+		// fields. An operator who chose unlimited (0 / 0) reads 0 / 0, so this
+		// cannot resurrect a quota that was deliberately removed; it only stops an
+		// unwritten projection from being read as the truth.
+		projectionSilent := account.TotalGB == 0 && account.ExpiryTime == 0
+		if !(projectionSilent && counted) {
+			// The account states a plan, so it wins for both fields — or the
+			// account is silent and no row was ever counted, which leaves the
+			// zeroes the account's own zeroes describe.
+			row.Total = account.TotalGB
+			if account.ExpiryTime != 0 {
+				row.ExpiryTime = account.ExpiryTime
+			}
 		}
 
 		sc.remember(key, row)

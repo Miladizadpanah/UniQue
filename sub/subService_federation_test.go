@@ -2,6 +2,7 @@ package sub
 
 import (
 	"encoding/json"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -71,8 +72,13 @@ func TestFederationLinkRendersWithoutPanicking(t *testing.T) {
 		t.Fatalf("node link does not carry the node inbound's port: %s", link)
 	}
 	// The inbound's own NAME is what the customer reads in their app, so the
-	// node name must carry it rather than the port-derived tag.
-	if !strings.Contains(link, "Node Inbound Name") {
+	// node name must carry it rather than the port-derived tag. The name rides
+	// in the link's fragment, which is percent-encoded.
+	parsed, err := url.Parse(link)
+	if err != nil {
+		t.Fatalf("parse the generated link: %v", err)
+	}
+	if !strings.Contains(parsed.Fragment, "Node Inbound Name") {
 		t.Fatalf("node link does not carry the inbound name: %s", link)
 	}
 }

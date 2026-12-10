@@ -56,8 +56,11 @@ func TestOverviewStatsCountAccountsNotEntries(t *testing.T) {
 		}
 	}
 
-	// Now make exactly one account connected: the panel-wide online list carries
-	// the email, and the figure must stay one however many entries serve it.
+	// Now make exactly one account connected. The online set is the running
+	// core's in-memory session list, so it is set on the process rather than
+	// inferred from the traffic row: the figure must stay ONE however many
+	// inbound entries serve that account, which is the whole point of the test.
+	p.SetOnlineClients([]string{"multi@example.com"})
 	if err := db.Model(&xray.ClientTraffic{}).
 		Where("email = ?", "multi@example.com").
 		Updates(map[string]any{"up": 1024, "down": 2048}).Error; err != nil {

@@ -66,7 +66,21 @@ _geo_one() {
             rm -f "$tmp"; warn "$(basename "$out"): check failed (rc=$rc) — keeping cached copy"
         fi
     else
-        curl -fL --retry 3 -o "$out" "$url"; ok "$(basename "$out"): fetched"
+        # The download goes to a temporary file and is renamed into place only
+        # after it completed. Writing it straight to the final path left a
+        # PARTIAL file behind when the transfer was cut short, and the next
+        # build's cache check is "is it non-empty" — so the truncated file was
+        # treated as valid and embedded in the shipped binary. A geo file the
+        # core cannot parse is a fatal config error that takes every inbound
+        # down, not a degraded rule.
+        tmp="$(mktemp)"
+        if curl -fL --retry 3 -o "$tmp" "$url" && [[ -s "$tmp" ]]; then
+            mv "$tmp" "$out"; ok "$(basename "$out"): fetched"
+        else
+            rm -f "$tmp"
+            echo "ERROR: could not download $url" >&2
+            exit 1
+        fi
     fi
 }
 

@@ -40,6 +40,40 @@ type nodeHealthState struct {
 	LastFailureTime int64 `json:"lastFailureTime"`
 }
 
+// nodeHealthMu guards nodeHealth, the per-node failure counters.
+//
+// These counters MUST live across polls: they were a local variable inside
+// Poll, so the counter was incremented from zero on every call and never
+// reached the threshold of 3. The consequence was that a node which stopped
+// answering stayed "online" forever — no offline webhook, no last_error — and
+// the only thing that ever corrected it was the push-side stale-heartbeat
+// detector, which skips nodes that have never pushed at all.
+var nodeHealthMu sync.Mutex
+
+// nodeHealth is the per-node poll health, keyed by node id.
+var nodeHealth = map[int]*nodeHealthState{}
+
+// nodeHealthFor returns the counter for a node, creating it on first use.
+func nodeHealthFor(nodeID int) *nodeHealthState {
+	nodeHealthMu.Lock()
+	defer nodeHealthMu.Unlock()
+	h, ok := nodeHealth[nodeID]
+	if !ok {
+		h = &nodeHealthState{}
+		nodeHealth[nodeID] = h
+	}
+	return h
+}
+
+// forgetNodeHealth drops a node's counters. Called when the node row is
+// deleted, so a re-created node with the same id does not inherit the old
+// node's failure history.
+func forgetNodeHealth(nodeID int) {
+	nodeHealthMu.Lock()
+	defer nodeHealthMu.Unlock()
+	delete(nodeHealth, nodeID)
+}
+
 // NodeService is the hub side of multi-node management. It keeps the registry of
 // remote panels this dashboard watches and polls each one's public status
 // endpoint. The hub only READS remote nodes; it never writes to them, so a
@@ -146,12 +180,19 @@ func (s *NodeService) Save(n *model.Node) (*model.Node, error) {
 // node from leaving accounts in the hub's subscriptions (and in the client form's
 // node groups) pointing at a panel that is no longer registered.
 func (s *NodeService) Delete(id int) error {
-	return database.GetDB().Transaction(func(tx *gorm.DB) error {
+	err := database.GetDB().Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("node_id = ?", id).Delete(&model.NodeAccount{}).Error; err != nil {
 			return err
 		}
 		return tx.Delete(&model.Node{}, "id = ?", id).Error
 	})
+	if err == nil {
+		// Drop the poll health counters too: a node re-created with the same id
+		// must not inherit the old one's failure history (which could take it
+		// offline immediately).
+		forgetNodeHealth(id)
+	}
+	return err
 }
 
 // Poll fetches one node's status, refreshes its snapshot row and returns the
@@ -170,18 +211,32 @@ func (s *NodeService) Poll(n *model.Node) (*model.NodeStatus, error) {
 	updates := map[string]any{"latency_ms": latency}
 	becameApproved := false
 
-	// Read the current health state (tracks consecutive failures for anti-flapping)
-	// Note: health state is tracked in-memory per-poll cycle; not persisted.
-	var healthRow nodeHealthState
+	// Read the current health state (tracks consecutive failures for anti-flapping).
+	// The counter lives in a package-level map keyed by node id, NOT in a local
+	// variable: a local one starts at zero on every poll, so the threshold of 3
+	// was never reached and a dead node stayed "online" forever.
+	healthRow := nodeHealthFor(n.Id)
+	wasOnline := n.Online
 	if err != nil {
+		nodeHealthMu.Lock()
 		healthRow.ConsecutiveFailures++
 		healthRow.LastFailureTime = time.Now().UnixMilli()
+		failures := healthRow.ConsecutiveFailures
+		nodeHealthMu.Unlock()
 
 		// Only mark offline after 3 consecutive failures to prevent flapping
-		if healthRow.ConsecutiveFailures >= 3 {
+		if failures >= 3 {
 			updates["online"] = false
-			// Fire a webhook alert on transition to offline
-			s.fireNodeStatusWebhook(n, "node.offline")
+			// Record why: an operator looking at an unreachable node needs to see
+			// the error, not just a grey dot.
+			if len(err.Error()) > 0 {
+				updates["last_error"] = err.Error()
+			}
+			// Fire a webhook alert on the TRANSITION to offline, not on every
+			// poll after it.
+			if wasOnline {
+				s.fireNodeStatusWebhook(n, "node.offline")
+			}
 		}
 		if len(err.Error()) > 0 {
 			logger.Warning("node poll", n.Name, "failed:", err)
@@ -196,9 +251,14 @@ func (s *NodeService) Poll(n *model.Node) (*model.NodeStatus, error) {
 			RecordNodeMetrics(n.Id, "poll", status)
 		}
 		// Reset failure counter on success
+		nodeHealthMu.Lock()
 		healthRow.ConsecutiveFailures = 0
+		healthRow.LastFailureTime = 0
+		nodeHealthMu.Unlock()
 		updates["online"] = true
 		updates["last_seen"] = time.Now().UnixNano()
+		// A successful poll clears the error that was recorded for it.
+		updates["last_error"] = ""
 		if status != nil {
 			updates["version"] = status.Version
 			updates["inbound_count"] = status.InboundCount
@@ -211,8 +271,11 @@ func (s *NodeService) Poll(n *model.Node) (*model.NodeStatus, error) {
 				updates["base_url"] = status.BaseUrl
 			}
 		}
-		// Fire a webhook alert on transition to online
-		s.fireNodeStatusWebhook(n, "node.online")
+		// Fire a webhook alert on the TRANSITION to online. It used to fire on
+		// every successful poll — one POST per node per minute, forever.
+		if !wasOnline {
+			s.fireNodeStatusWebhook(n, "node.online")
+		}
 		// Pairing: the node operator's decision for THIS hub, probed by the
 		// hub's stable name. An error means the node predates pairing (no such
 		// endpoint yet) or is unreachable for it: the flag stays as it was —
@@ -254,13 +317,22 @@ func (s *NodeService) Poll(n *model.Node) (*model.NodeStatus, error) {
 // Best-effort: a failed webhook must not block the poll.
 func (s *NodeService) fireNodeStatusWebhook(n *model.Node, eventType string) {
 	var whService WebhookService
-	whService.FireEvent(eventType, n.Name, map[string]any{
+	whService.FireEvent(eventType, n.Name, nodeStatusWebhookPayload(n, eventType))
+}
+
+// nodeStatusWebhookPayload builds the body of a node status event.
+//
+// The payload reports the NEW state. It used to send n.Online, the value the
+// row had BEFORE this poll, so the "node.offline" event carried
+// "online": true — the webhook said the opposite of what it was announcing.
+func nodeStatusWebhookPayload(n *model.Node, eventType string) map[string]any {
+	return map[string]any{
 		"nodeId":  n.Id,
 		"baseUrl": n.BaseUrl,
 		"version": n.Version,
 		"latency": n.LatencyMs,
-		"online":  n.Online,
-	})
+		"online":  eventType == "node.online",
+	}
 }
 
 // PollAll refreshes every enabled node. Each poll is independent and bounded,
@@ -1674,9 +1746,9 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 		}
 		done[key] = true
 		if existing, ok := byRef[key]; ok {
-			// The account already lives there; only the hub-side ownership row can
-			// have changed. Keeping SubId current is what moves the node-hosted
-			// account to the client's new subscription link after an edit.
+			// The account already lives there. Keeping SubId current is what
+			// moves the node-hosted account to the client's new subscription
+			// link after an edit.
 			if existing.SubId != subId {
 				if uerr := database.GetDB().Model(&model.NodeAccount{}).
 					Where("node_id = ? AND remote_inbound_id = ? AND email = ?",
@@ -1684,6 +1756,41 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 					Update("sub_id", subId).Error; uerr != nil {
 					return uerr
 				}
+			}
+			// The LIMITS have to follow the edit too. Skipping this kept the
+			// quota/expiry the account had when it was first created: an
+			// operator who raised a customer's plan saw the new number on the
+			// hub while the node kept cutting the account off at the old cap.
+			// The node treats a re-sent email on the same inbound as an update
+			// (see InboundService.NodeAddClient), so this rewrites limits
+			// without touching the credential or the customer's link.
+			node, gerr := s.Get(existing.NodeId)
+			if gerr != nil {
+				return common.NewError("node", existing.NodeId, "not found")
+			}
+			if !node.PairingApproved {
+				return common.NewError("node", node.Name, "has not approved this panel's connection request")
+			}
+			res, cerr := s.RemoteCreateClient(node, NodeClientCreate{
+				InboundId:  existing.RemoteInboundId,
+				Email:      existing.Email,
+				TotalGb:    totalGb,
+				ExpiryTime: expiryTime,
+				Enable:     &enable,
+			})
+			if cerr != nil {
+				return fmt.Errorf("node %s: %v", node.Name, cerr)
+			}
+			// The node answers with the inbound as it now stands; keep the
+			// snapshot (and the credential, in case the node re-minted one) in
+			// step with it so the generated link is never stale.
+			snapshot, _ := json.Marshal(res.Inbound)
+			if uerr := database.GetDB().Model(&model.NodeAccount{}).Where("id = ?", existing.Id).
+				Updates(map[string]any{
+					"client_id":        res.Client.ID,
+					"inbound_snapshot": string(snapshot),
+				}).Error; uerr != nil {
+				return uerr
 			}
 			continue
 		}
@@ -1720,6 +1827,12 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 	}
 
 	removed := make(map[string]bool, len(current))
+	// The nodes whose remote delete failed. Their ownership rows are KEPT on
+	// purpose: the account is still live on the node with a still-valid
+	// credential, and if the hub forgets it, the account drops out of the
+	// subscription and can no longer be deleted, reset or purged from the hub.
+	// That is an unbilled service and a permanently orphaned credential.
+	var failedNodes []string
 	for i := range current {
 		na := &current[i]
 		key := NodeRefKey(na.NodeId, na.RemoteInboundId)
@@ -1730,11 +1843,17 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 		if node, gerr := s.Get(na.NodeId); gerr == nil {
 			if derr := s.RemoteDeleteClient(node, na.RemoteInboundId, na.Email); derr != nil {
 				logger.Warning("node client delete on node", node.Name, ":", derr)
+				failedNodes = append(failedNodes, node.Name)
+				continue
 			}
 		}
 		if derr := s.DelNodeAccount(na.Id); derr != nil {
 			return derr
 		}
+	}
+	if len(failedNodes) > 0 {
+		return fmt.Errorf("could not remove the account from node(s) %s; the account is still active there",
+			strings.Join(failedNodes, ", "))
 	}
 	return nil
 }

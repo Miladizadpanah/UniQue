@@ -160,7 +160,13 @@ echo "== OK: charon + swanctl relocate ($chout); eap-radius/eap-identity/kernel-
 # Tar the tree at its real path so ExtractStrongswanBundle (untar to /) recreates
 # /usr/libexec/vpn-ui-strongswan exactly.
 mkdir -p /out
-tar czf /out/strongswan-bundle.tgz -C / "${PREFIX#/}"
+# The archive is written to a temporary name and renamed into place: rename(2)
+# within a directory is atomic, so the final path either does not exist or holds
+# a COMPLETE archive. Writing it directly left a partial .tgz behind when the
+# build was interrupted, and the next build's cache check is presence-only —
+# so the broken archive was embedded in the shipped binary.
+tar czf "/out/.strongswan-bundle.tgz.tmp" -C / "${PREFIX#/}"
+mv -f "/out/.strongswan-bundle.tgz.tmp" "/out/strongswan-bundle.tgz"
 echo "== strongswan-bundle.tgz built (${SWAN_VER:-strongswan}, wrapper launcher, no patchelf) =="
 tar tzf /out/strongswan-bundle.tgz | wc -l | awk '{print "== entries: "$1}'
 ls -lh /out/strongswan-bundle.tgz | awk '{print "== size: "$5}'

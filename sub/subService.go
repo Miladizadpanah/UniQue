@@ -2630,15 +2630,26 @@ func (s *SubService) NodeAccountLink(na *model.NodeAccount) string {
 	}
 	host := nodeHostFromBaseUrl(node.BaseUrl)
 	if host == "" {
-		// No discovered BaseUrl yet: the snapshot's listen is the node's local
-		// bind, which is the best available dial target. A "0.0.0.0"/"::" bind
-		// means the node listens on all interfaces, so the customer's app has
-		// to use the node's public address — which we do not have, so there is
-		// nothing honest to dial; skip rather than ship a link to 0.0.0.0.
+		// No discovered BaseUrl yet. The snapshot's listen is the node's LOCAL
+		// bind address, NOT a dial target the customer can reach: it is either
+		// a private address (10.0.0.5), a loopback (127.0.0.1), or a
+		// wildcard bind (0.0.0.0) that means "all interfaces" and names no
+		// address at all.
+		//
+		// Falling back to it shipped links the customer's app could not
+		// connect to, and disclosed the node's internal address. So the link
+		// is omitted until the node's public host is known: the poll
+		// auto-discovers it (web/service/node.go), and the account appears in
+		// the subscription on the next refresh.
+		//
+		// A node whose operator only typed a name and a token has no BaseUrl
+		// until the first successful poll, so this is a transient state, not a
+		// permanent loss.
 		if inb.Listen == "" || inb.Listen == "0.0.0.0" || inb.Listen == "::" || inb.Listen == "::0" {
 			return ""
 		}
-		host = inb.Listen
+		logger.Warning("node account", na.Email, ": the node has no known public address yet, so no link was generated")
+		return ""
 	}
 	// A per-call service: the dial-address override must never touch a shared
 	// instance (the subscriber router builds one SubService at start-up and
@@ -2659,6 +2670,75 @@ func (s *SubService) NodeAccountLink(na *model.NodeAccount) string {
 	}
 	inb.Listen = host
 	return svc.getLink(&inb, na.Email)
+}
+
+// nodeSubEntry is one node-hosted account prepared for a STRUCTURED
+// subscription (Clash / JSON): the inbound snapshot with its listen rewritten
+// to the node's public host, plus the client that carries the account.
+type nodeSubEntry struct {
+	inbound *model.Inbound
+	client  model.Client
+}
+
+// nodeSubscriptionEntries returns the node-hosted accounts of a subscription,
+// prepared for the Clash and JSON subscriptions.
+//
+// Those two subscriptions are built from getInboundsBySubId, which only sees
+// LOCAL inbounds. A node-only account therefore got an EMPTY Clash/JSON
+// subscription — a 400 "Error!" for a customer whose account is live — and a
+// mixed local+node account silently lost every node proxy. Only the raw link
+// subscription carried node entries.
+//
+// The node's public host comes from the Node row's BaseUrl. The snapshot's own
+// listen is the node's LOCAL bind address, which the customer cannot dial, so
+// it is never used here.
+func (s *SubService) nodeSubscriptionEntries(subId string) []nodeSubEntry {
+	nodeAccounts, err := s.nodeAccountsBySubId(subId)
+	if err != nil || len(nodeAccounts) == 0 {
+		return nil
+	}
+	out := make([]nodeSubEntry, 0, len(nodeAccounts))
+	for i := range nodeAccounts {
+		na := &nodeAccounts[i]
+		// A disabled node's links would dial a panel the operator took offline.
+		if !na.Node.Enable {
+			continue
+		}
+		var inb model.Inbound
+		if err := json.Unmarshal([]byte(na.InboundSnapshot), &inb); err != nil {
+			continue
+		}
+		host := nodeHostFromBaseUrl(na.Node.BaseUrl)
+		if host == "" {
+			// The node's public address is not known yet (the poll
+			// auto-discovers it). There is nothing honest to dial, so the entry
+			// is left out until the next refresh.
+			continue
+		}
+		clients, cerr := s.inboundService.GetClients(&inb)
+		if cerr != nil {
+			continue
+		}
+		idx := findClientIndex(clients, na.Email)
+		if idx < 0 {
+			continue
+		}
+		inb.Listen = host
+		// The snapshot's stream settings may carry the node's OWN external
+		// endpoints, which are addresses on the node's side of the link. The
+		// structured subscriptions emit one entry per external endpoint, so
+		// keeping them would publish the node's internal addresses; the node's
+		// public host is the one dial target the customer has.
+		var stream map[string]any
+		if err := json.Unmarshal([]byte(inb.StreamSettings), &stream); err == nil {
+			delete(stream, "externalProxy")
+			if raw, err := json.Marshal(stream); err == nil {
+				inb.StreamSettings = string(raw)
+			}
+		}
+		out = append(out, nodeSubEntry{inbound: &inb, client: clients[idx]})
+	}
+	return out
 }
 
 // nodeAccountsBySubId returns this subscription's node-hosted accounts with

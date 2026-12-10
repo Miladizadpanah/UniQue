@@ -143,7 +143,13 @@ EOF
 chmod 0755 "$DEST/bin/accel-cmd"
 
 mkdir -p /out
-tar czf /out/accel-ppp-bundle.tgz -C "$ROOT" usr
+# The archive is written to a temporary name and renamed into place: rename(2)
+# within a directory is atomic, so the final path either does not exist or holds
+# a COMPLETE archive. Writing it directly left a partial .tgz behind when the
+# build was interrupted, and the next build's cache check is presence-only —
+# so the broken archive was embedded in the shipped binary.
+tar czf "/out/.accel-ppp-bundle.tgz.tmp" -C "$ROOT" usr
+mv -f "/out/.accel-ppp-bundle.tgz.tmp" "/out/accel-ppp-bundle.tgz"
 
 echo "== accel-ppp-bundle.tgz built (${ACCEL_VER:-accel-ppp}, wrapper launcher, no patchelf) =="
 echo "== sstp module bundled: $MODDIR/libsstp.so =="

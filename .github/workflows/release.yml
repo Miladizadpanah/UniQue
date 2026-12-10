@@ -31,6 +31,18 @@ on:
 permissions:
   contents: write
 
+# One release build per tag at a time.
+#
+# A force-pushed tag used to leave two runs racing: both published to the same
+# release with `gh release upload --clobber`, so whichever finished LAST won —
+# not necessarily the newest commit. The panel would then be handed a binary
+# that did not match the tag it was cut from. Serializing per tag means a run
+# for a moved tag waits for the previous one to finish, and the LAST run (the
+# one for the final position of the tag) is the one that publishes.
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   # Tests first: the panel only builds and runs on Linux (web/service uses
   # unix.*, syscall.Ucred and netlink), so this runner is the only place the
@@ -108,6 +120,21 @@ jobs:
                       /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h /
 
+      # The repository the in-panel updater downloads its next release from.
+      #
+      # build.sh otherwise derives it from the "origin" remote, and "origin" is
+      # whatever the CLONE was pointed at — in this project that is not always
+      # the repository that publishes the release. A binary stamped with the
+      # wrong repo updates itself from the wrong place, so the workflow states
+      # the answer explicitly.
+      - name: Pin the updater's release repository
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          echo "VPNUI_REPO=$REPOSITORY" >> "$GITHUB_ENV"
+          echo "::notice::the in-panel updater will fetch releases from $REPOSITORY"
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
@@ -136,17 +163,87 @@ jobs:
           printf '%s\n' "${tag#v}" > config/version
           echo "stamped config/version = $(cat config/version) (from $tag)"
 
+      # The asset must be built from the commit the tag points at.
+      #
+      # A manual dispatch checks out the selected workflow ref but publishes
+      # under an arbitrary `inputs.tag`, and it never checked that the two
+      # agree. A dispatch of an old ref under a new tag produced an asset that
+      # claimed the tag's version but contained a DIFFERENT commit's code —
+      # and the panel's own version check cannot see that, because the stamp
+      # makes the binary claim the right version.
+      #
+      # So: the tag must already exist, and the checked-out HEAD must BE that
+      # tag. A tag that does not exist is refused rather than created on the
+      # fly — a release has to point at a commit someone chose.
+      - name: Verify the build matches the tag
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" == "workflow_dispatch" ]]; then tag="$INPUT_TAG"; else tag="$GITHUB_REF_NAME"; fi
+          tag="${tag//[[:space:]]/}"
+          if [[ -z "$tag" ]]; then
+            echo "::notice::build-only run: nothing to verify"
+            exit 0
+          fi
+
+          # A shallow checkout does not carry every tag, and a dispatch run
+          # checks out a branch, not the tag at all. Fetch the one tag this
+          # run is about before comparing anything.
+          if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            git fetch --no-tags --depth=1 origin "refs/tags/$tag:refs/tags/$tag" \
+              || git fetch origin "refs/tags/$tag:refs/tags/$tag"
+          fi
+
+          if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::tag '$tag' does not exist in this repository. Create and push the tag first."
+            exit 1
+          fi
+
+          tag_commit="$(git rev-list -n 1 "$tag")"
+          head_commit="$(git rev-parse HEAD)"
+          echo "::notice::tag '$tag' -> ${tag_commit:0:12}, HEAD -> ${head_commit:0:12}"
+          if [[ "$tag_commit" != "$head_commit" ]]; then
+            echo "::error::HEAD (${head_commit:0:12}) is not the commit tag '$tag' points at (${tag_commit:0:12})."
+            echo "::error::Building here would publish a binary that does not match its own tag."
+            exit 1
+          fi
+          echo "::notice::the build matches tag '$tag'"
+
       - name: Build the panel (core + geo files + daemon bundle + binary)
         run: bash build.sh
 
       # A build that "succeeded" but produced no binary, or an HTML error page, must
       # not reach the release. deploy.sh applies the same ELF check before installing.
+      #
+      # The embedded version is checked too: the stamp above writes the tag's
+      # version into config/version, and the binary must carry exactly that.
+      # Without this check a build that ignored the stamp would publish a
+      # binary the panel's own updater would then keep offering as an update.
       - name: Verify the binary
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           test -x build/out/vpn-ui-amd64
           file build/out/vpn-ui-amd64 | grep -q ELF
           ls -lh build/out/
+
+          if [[ "$EVENT" == "workflow_dispatch" ]]; then tag="$INPUT_TAG"; else tag="$GITHUB_REF_NAME"; fi
+          tag="${tag//[[:space:]]/}"
+          if [[ -z "$tag" ]]; then
+            echo "::notice::build-only run: no version to check"
+            exit 0
+          fi
+          embedded="$(cat config/version)"
+          expected="${tag#v}"
+          if [[ "$embedded" != "$expected" ]]; then
+            echo "::error::the built binary carries version '$embedded' but the tag says '$expected'"
+            exit 1
+          fi
+          echo "::notice::the binary carries version $embedded"
 
       # Runs on a v* tag, or on a manual run whose "tag" box was filled in. Both get
       # here through env vars rather than inline `${{ }}`, so a tag typed into the

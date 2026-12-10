@@ -88,8 +88,11 @@ SKIP_SUBMODULES="${SKIP_SUBMODULES:-0}"
 SKIP_CORE="${SKIP_CORE:-0}"
 SUBMODULES_LATEST="${SUBMODULES_LATEST:-0}"
 SUBMODULES_UPDATE="${SUBMODULES_UPDATE:-0}"
-SKIP_BUNDLE=0
-FORCE_BUNDLE=0
+# The bundle switches read the environment too, like every other switch here
+# (the help text promises "every switch has a matching environment variable",
+# and these two did not). The command-line form still wins.
+SKIP_BUNDLE="${SKIP_BUNDLE:-0}"
+FORCE_BUNDLE="${FORCE_BUNDLE:-0}"
 DRY_RUN=0
 ARCH_FLAG=""
 
@@ -220,21 +223,65 @@ else
     ok "Xray core + geo files: reusing the cached copies"
 fi
 
+# Free space for the daemon bundle.
+#
+# The bundle is built inside Docker: it pulls Alpine images, compiles openvpn,
+# ocserv, libreswan, strongswan, accel-ppp and sstpc from source, and keeps
+# every layer. On a runner with little room the build dies half-way with a
+# "no space left on device" from somewhere inside a container, which says
+# nothing about the real cause. Checked HERE, before the expensive part, so
+# the failure names itself.
+#
+# The threshold is deliberately generous: it covers the images, the build
+# trees, the archives and the final binary together.
+_bundle_free_gb="$(df -BG --output=avail "$REPO_ROOT" 2>/dev/null | tail -1 | tr -dc '0-9')"
+if [[ -n "$_bundle_free_gb" ]] && (( _bundle_free_gb < 12 )); then
+    die "not enough free disk space for the daemon bundle: ${_bundle_free_gb}GB available, 12GB needed. Free some space (docker system prune -a) and build again."
+fi
+if [[ -n "$_bundle_free_gb" ]]; then
+    ok "free disk space: ${_bundle_free_gb}GB"
+fi
+
 # 2. Static VPN daemon bundle (built in Docker/Alpine — pinned + slow, so cached).
 #    The cache is keyed on the artifacts themselves: every bundle added since the
 #    original build is named here, so a checkout that predates one still picks it
 #    up instead of quietly shipping a binary that is missing a whole protocol.
 #    Each entry is either a .tgz relocatable tree or a flat binary, by its own name.
+#
+#    The list is COMPLETE on purpose. It was missing pppd-bundle.tgz, xl2tpd,
+#    xl2tpd-control, pptpd, pptpctrl, ocserv, ocserv-worker and occtl, so a
+#    cache from an older checkout passed the check while the binary it produced
+#    shipped WITHOUT those protocols — the panel would offer an L2TP/IPsec or
+#    OpenConnect server it could not actually start. backend.Daemons is the
+#    authoritative list of the flat ones; the .tgz trees have no other manifest,
+#    so they are named here.
 BUNDLE_ARTIFACTS=(
+    # Relocatable trees (a daemon that dlopens plugins or shared libraries).
+    pppd-bundle.tgz         # PPP daemon + the plugins it dlopens
     libreswan-bundle.tgz     # IPsec, ALL_ALGS / MODP1024
     accel-ppp-bundle.tgz     # SSTP server
     strongswan-bundle.tgz    # IKEv2
-    telemt                   # MTProto Proxy
-    pptp                     # PPTP client
-    openconnect              # OpenConnect client
-    vpnc-script              # its routing/DNS hook
     sstpc-bundle.tgz         # SSTP client (a tree: sstpc needs a dlopen'd OpenSSL provider)
-    sstp-pppd-plugin.so      # and the pppd plugin it cannot handshake without
+
+    # Flat static binaries — servers.
+    xl2tpd                  # L2TP server
+    xl2tpd-control
+    openvpn                 # OpenVPN server/client
+    pptpd                   # PPTP server
+    pptpctrl
+    ocserv                  # OpenConnect server
+    ocserv-worker
+    occtl
+
+    # Flat static binaries — clients.
+    telemt                  # MTProto Proxy
+    pptp                    # PPTP client
+    openconnect              # OpenConnect client
+
+    # Not ELFs: the routing/DNS hook openconnect delegates to, and the PPP
+    # plugin sstpc cannot handshake without.
+    vpnc-script
+    sstp-pppd-plugin.so
 )
 bundle_stale=0
 if (( FORCE_BUNDLE )); then
@@ -304,6 +351,12 @@ mkdir -p "$OUT_DIR"
 # from THIS fork rather than the upstream it was forked from. Derive it from
 # the remote that actually publishes these releases; fall back to the upstream
 # name when the remote is not configured (e.g. a local-only build).
+#
+# VPNUI_REPO overrides the derivation. The release workflow sets it to
+# github.repository, because the derivation reads the "origin" remote — and
+# "origin" is whatever the CLONE was pointed at, which in this project is NOT
+# always the repository that publishes the release. A binary stamped with the
+# wrong repo downloads its updates from the wrong place.
 UPSTREAM_REPO="Miladizadpanah/UniQue"
 STAMP_REPO="${VPNUI_REPO:-}"
 if [[ -z "$STAMP_REPO" ]]; then

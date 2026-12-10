@@ -1303,7 +1303,13 @@
         // creates it on the node.
         expiryTime: this.postedExpiry(),
         enable: this.client.enable !== false,
-        refs: refs,
+        // JSON TEXT, not the array itself. Every panel POST is form-encoded,
+        // and that encoding cannot carry an array of structs: `refs` reached
+        // the server as `refs[nodeId]=..&refs[remoteInboundId]=..`, which the
+        // form binder drops. The sync then ran with an EMPTY list — it created
+        // nothing on the node and reported success, so the client ended up on
+        // no inbound at all. The server parses this text back into the list.
+        refsJson: JSON.stringify(refs),
       });
     },
 

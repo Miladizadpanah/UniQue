@@ -837,7 +837,10 @@
             totalGb: (this.totalGb || 0) * 1073741824,
             expiryTime: expiryTime,
             enable: true,
-            refs: refs,
+            // JSON TEXT: a form-encoded POST cannot carry an array of structs,
+            // so posting `refs` directly made the server see an empty list and
+            // silently provision nothing (see client_membership_modal.html).
+            refsJson: JSON.stringify(refs),
           });
           if (r && r.success) {
             this.nodeSynced[a.email] = true;

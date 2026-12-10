@@ -6419,6 +6419,23 @@ func (s *InboundService) NodeAddClient(req NodeClientCreate) (model.Client, erro
 	if email == "" {
 		return model.Client{}, common.NewError("email is required")
 	}
+	// An email that is ALREADY on THIS inbound is an UPDATE, not a duplicate.
+	//
+	// The hub re-sends the account on every client edit so the node's quota,
+	// expiry and enabled flag follow the hub's, and a provision that failed
+	// half-way is retried with the same email. Refusing those as "email already
+	// exists" made an edit look like a failed membership and left the node
+	// serving the limits the account had at creation time. The stored
+	// credential is kept: the customer may already hold a link built from it.
+	current, cerr := s.GetClients(inbound)
+	if cerr != nil {
+		return model.Client{}, cerr
+	}
+	for i := range current {
+		if sameEmail(current[i].Email, email) {
+			return s.updateNodeClientLimits(inbound, current[i], req)
+		}
+	}
 	// Reject a duplicate up front with an actionable message; AddInboundClient
 	// enforces it anyway, but the panel-wide emailHolders list is more useful.
 	if dup, err := s.checkEmailsExistForClients([]model.Client{{Email: email}}); err == nil && dup != "" {
@@ -6517,6 +6534,89 @@ func (s *InboundService) NodeAddClient(req NodeClientCreate) (model.Client, erro
 		(&XrayService{}).SetToNeedRestart()
 	}
 	return client, nil
+}
+
+// updateNodeClientLimits brings an account that is already on this inbound in
+// line with the hub's current quota, expiry and enabled flag. Only those three
+// fields change: the credential is the one the node minted, and the customer
+// may already have a link built from it, so re-minting here would disconnect
+// them on every edit.
+//
+// It rewrites ONE stored settings entry and goes through UpdateInboundClient,
+// the same path the local UI uses, so client_traffics and the running core are
+// updated too (a quota change that never reaches client_traffics would be
+// overridden by the next sweep).
+func (s *InboundService) updateNodeClientLimits(inbound *model.Inbound, existing model.Client, req NodeClientCreate) (model.Client, error) {
+	existing.TotalGB = req.TotalGb
+	switch {
+	case req.ExpiryTime != 0:
+		existing.ExpiryTime = req.ExpiryTime
+	case req.ExpireDays > 0:
+		existing.ExpiryTime = time.Now().AddDate(0, 0, req.ExpireDays).UnixMilli()
+	default:
+		// No deadline on the hub means no deadline here. Leaving the old value
+		// in place would expire an account the operator just made permanent.
+		existing.ExpiryTime = 0
+	}
+	if req.Enable != nil {
+		existing.Enable = *req.Enable
+	}
+
+	var settings map[string]any
+	if err := json.Unmarshal([]byte(inbound.Settings), &settings); err != nil {
+		return model.Client{}, common.NewError("inbound settings are not valid json: ", err.Error())
+	}
+	stored, _ := settings["clients"].([]any)
+	entry := map[string]any(nil)
+	for i := range stored {
+		m, ok := stored[i].(map[string]any)
+		if !ok {
+			continue
+		}
+		if sameEmail(stringOf(m["email"]), existing.Email) {
+			entry = m
+			break
+		}
+	}
+	if entry == nil {
+		return model.Client{}, common.NewError("the account is not in the inbound's stored settings: ", existing.Email)
+	}
+	entry["totalGB"] = existing.TotalGB
+	entry["expiryTime"] = existing.ExpiryTime
+	entry["enable"] = existing.Enable
+
+	// UpdateInboundClient expects the POSTED settings to hold the ONE client it
+	// is replacing. Passing the whole list would make it read stored[0] as the
+	// edited account and rewrite the wrong one, so keep every top-level key
+	// (method, decryption, ...) but narrow clients to this entry.
+	single := make(map[string]any, len(settings))
+	for k, v := range settings {
+		single[k] = v
+	}
+	single["clients"] = []any{entry}
+	payload, err := json.Marshal(single)
+	if err != nil {
+		return model.Client{}, err
+	}
+
+	needRestart, err := s.UpdateInboundClient(&model.Inbound{
+		Id:       inbound.Id,
+		Settings: string(payload),
+	}, clientIdentity(inbound.Protocol, existing))
+	if err != nil {
+		return model.Client{}, err
+	}
+	if needRestart {
+		(&XrayService{}).SetToNeedRestart()
+	}
+	return existing, nil
+}
+
+// stringOf reads a JSON-decoded string without a type assertion panic. An
+// absent or non-string email is "", which never matches a real account.
+func stringOf(v any) string {
+	s, _ := v.(string)
+	return s
 }
 
 // shadowsocksIV mints the 12-byte IV a GCM cipher needs per user, base64'd the

@@ -20,26 +20,6 @@
 #
 set -euo pipefail
 
-# --- fetch ---------------------------------------------------------------------
-# wget exits 4 on a NETWORK failure, and the release build runs on a shared
-# runner whose hiccups are not the project's fault: one dropped connection
-# failed the whole release with nothing but "exit code 4" to show for it. Retry
-# a few times with a backoff, and say WHICH url gave up when it finally does.
-fetch() {
-    _url="$1"
-    _out="$2"
-    _try=1
-    while [ "$_try" -le 5 ]; do
-        if wget -q -T 30 -t 2 "$_url" -O "$_out"; then
-            return 0
-        fi
-        echo ":: download attempt $_try failed: $_url" >&2
-        _try=$((_try + 1))
-        sleep $((_try * 5))
-    done
-    echo "FATAL: could not download $_url after 5 attempts" >&2
-    return 1
-}
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 OUT_ROOT="$REPO_ROOT/backend/bin"
@@ -71,13 +51,17 @@ build_arch() {
     step "Building daemons for $goarch ($platform)"
     # DOCKER_NET lets the caller pick host networking when the default bridge is
     # firewalled (common with firewalld on the build host).
-    docker run --rm ${DOCKER_NET:-} --platform "$platform" -v "$outdir:/out" alpine:3.20 sh -euxc '
+    docker run --rm ${DOCKER_NET:-} --platform "$platform" \
+        -v "$outdir:/out" \
+        -v "$REPO_ROOT/build/backend/fetch.sh:/fetch.sh:ro" \
+        alpine:3.20 sh -euxc '
+        . /fetch.sh
         apk add --no-cache build-base linux-headers pkgconf git wget file \
             openssl-dev openssl-libs-static libcap-ng-dev libcap-ng-static \
             lzo-dev lz4-dev lz4-static
 
         # --- xl2tpd (static) ---
-        git clone --depth 1 https://github.com/xelerance/xl2tpd /src/xl2tpd
+        fetch_git https://github.com/xelerance/xl2tpd /src/xl2tpd --depth 1
         cd /src/xl2tpd
         # Only the main daemon + control tool are needed (pfc requires libpcap).
         make -j"$(nproc)" xl2tpd xl2tpd-control LDFLAGS="-static"
@@ -147,10 +131,16 @@ build_arch() {
             esac
         done
 
-        # Confirm all outputs are static
+        # Confirm all outputs are static. This is a GATE, not a warning: the
+        # bundle promises to run on any Linux distro, and a dynamically linked
+        # binary needs the host'"'"'s musl loader — so on a glibc host it fails
+        # to start at all, and the panel then offers an L2TP or OpenVPN server
+        # it cannot run. A warning shipped exactly that binary.
         for b in /out/xl2tpd /out/xl2tpd-control /out/openvpn /out/pptpd /out/pptpctrl /out/pptp; do
             if ! file "$b" | grep -q "statically linked"; then
-                echo "WARNING: $b is not statically linked" >&2
+                echo "FATAL: $b is not statically linked — the bundle would not run on a glibc host" >&2
+                file "$b" >&2
+                exit 1
             fi
         done
     '
@@ -185,6 +175,7 @@ build_arch() {
         -e ARCH="$muslarch" \
         -v "$outdir:/out" \
         -v "$REPO_ROOT/build/backend/libreswan-bundle.sh:/libreswan-bundle.sh:ro" \
+        -v "$REPO_ROOT/build/backend/fetch.sh:/fetch.sh:ro" \
         alpine:3.22 sh -e /libreswan-bundle.sh
 
     # ocserv (OpenConnect server) — built from source (not packaged by Alpine) as a
@@ -200,6 +191,7 @@ build_arch() {
         -e ARCH="$muslarch" \
         -v "$outdir:/out" \
         -v "$REPO_ROOT/build/backend/ocserv-bundle.sh:/ocserv-bundle.sh:ro" \
+        -v "$REPO_ROOT/build/backend/fetch.sh:/fetch.sh:ro" \
         alpine:3.22 sh -e /ocserv-bundle.sh
 
     # accel-ppp (SSTP server) — HARVESTED from Alpine's musl accel-ppp package into
@@ -230,6 +222,7 @@ build_arch() {
         -e ARCH="$muslarch" \
         -v "$outdir:/out" \
         -v "$REPO_ROOT/build/backend/sstpc-bundle.sh:/sstpc-bundle.sh:ro" \
+        -v "$REPO_ROOT/build/backend/fetch.sh:/fetch.sh:ro" \
         alpine:3.22 sh -e /sstpc-bundle.sh
 
     # strongswan (IKEv2 server) — HARVESTED from Alpine's musl strongswan package into

@@ -98,7 +98,16 @@ func (s *SubJsonService) forResponse() *SubJsonService {
 func (s *SubJsonService) GetJson(subId string, host string) (string, string, error) {
 	s = s.forResponse()
 	inbounds, err := s.SubService.getInboundsBySubId(subId)
-	if err != nil || len(inbounds) == 0 {
+	if err != nil {
+		return "", "", err
+	}
+	// Node-hosted accounts live on remote panels and carry no LOCAL inbound, so
+	// the scan below never sees them. Without these entries a node-only
+	// account's JSON subscription came back EMPTY (the controller answers
+	// 400 "Error!"), and a mixed local+node account silently lost every node
+	// config.
+	nodeEntries := s.SubService.nodeSubscriptionEntries(subId)
+	if len(inbounds) == 0 && len(nodeEntries) == 0 {
 		return "", "", err
 	}
 
@@ -134,6 +143,13 @@ func (s *SubJsonService) GetJson(subId string, host string) (string, string, err
 				configArray = append(configArray, newConfigs...)
 			}
 		}
+	}
+
+	// The node-hosted entries: the same config shape, with the node's public
+	// host as the dial target (the snapshot's own listen is the node's local
+	// bind address).
+	for _, entry := range nodeEntries {
+		configArray = append(configArray, s.getConfig(entry.inbound, entry.client, entry.inbound.Listen)...)
 	}
 
 	if len(configArray) == 0 {

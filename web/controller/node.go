@@ -548,10 +548,15 @@ func (a *NodeController) nodeAddClient(c *gin.Context) {
 	jsonObj(c, gin.H{"client": res.Client, "nodeAccount": saved, "link": link}, nil)
 }
 
-// nodeDelClient removes one account from a node inbound. Best effort on
-// purpose: the remote delete runs first, and the hub forgets its row even when
-// the node is unreachable — the operator asked for the account gone, and a
-// dead node must not block the bookkeeping.
+// nodeDelClient removes one account from a node inbound.
+//
+// The remote delete runs FIRST, and the hub only forgets its ownership row
+// once that succeeded. The handler used to forget the row even when the node
+// was unreachable and answered "deleted" anyway: the account stayed live on
+// the node with a still-valid credential, while the hub had dropped it from
+// the subscription and could no longer delete, reset or purge it. That is
+// unbilled service and a permanently orphaned credential, so the failure is
+// now reported and the row is KEPT for a later retry.
 func (a *NodeController) nodeDelClient(c *gin.Context) {
 	node, ok := a.nodeByID(c)
 	if !ok {
@@ -567,6 +572,9 @@ func (a *NodeController) nodeDelClient(c *gin.Context) {
 	}
 	if err := a.nodeService.RemoteDeleteClient(node, body.InboundId, body.Email); err != nil {
 		logger.Warning("remote client delete on node", node.Name, ":", err)
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"),
+			fmt.Errorf("could not remove the account from node %s; it is still active there", node.Name))
+		return
 	}
 	if err := a.nodeService.DelNodeAccountByRef(node.Id, body.InboundId, body.Email); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
@@ -864,19 +872,52 @@ func (a *NodeController) listNodeMemberships(c *gin.Context) {
 	jsonObj(c, refs, nil)
 }
 
+// nodeMembershipSyncBody is the wire shape of one client's node sync.
+//
+// Refs is the JSON shape (an array of objects). RefsJSON carries the SAME list
+// as JSON TEXT, and it is the one the browser uses: the panel posts every form
+// with `application/x-www-form-urlencoded` (see axios-init.js), and that
+// encoding cannot express an array of STRUCTS — the refs arrive as repeated
+// `refs[nodeId]` / `refs[remoteInboundId]` keys, which Gin's form binder drops.
+// Refs was therefore always empty, so the handler "succeeded" without creating
+// anything on the node (and could silently remove existing memberships).
+type nodeMembershipSyncBody struct {
+	Email      string                      `json:"email" form:"email"`
+	SubId      string                      `json:"subId" form:"subId"`
+	TotalGb    int64                       `json:"totalGb" form:"totalGb"`
+	ExpiryTime int64                       `json:"expiryTime" form:"expiryTime"`
+	Enable     *bool                       `json:"enable" form:"enable"`
+	Refs       []service.NodeMembershipRef `json:"refs" form:"refs"`
+	RefsJSON   string                      `json:"refsJson" form:"refsJson"`
+}
+
+// membershipRefs resolves the wanted set from either carrier. An absent text
+// carrier keeps whatever the JSON binder produced, so a JSON API client works
+// unchanged; an empty `[]` is a real answer ("no node memberships") and is
+// returned as such. Malformed text is an error, never a silent empty list: a
+// dropped list is what made this endpoint look like it worked.
+func (b *nodeMembershipSyncBody) membershipRefs() ([]service.NodeMembershipRef, error) {
+	if strings.TrimSpace(b.RefsJSON) == "" {
+		return b.Refs, nil
+	}
+	var refs []service.NodeMembershipRef
+	if err := json.Unmarshal([]byte(b.RefsJSON), &refs); err != nil {
+		return nil, common.NewError("the node membership list is not valid JSON: ", err)
+	}
+	return refs, nil
+}
+
 // syncNodeMemberships makes the client's node-hosted accounts match the form's
 // ticks: adds create them on their node, removals drop them there and here.
 // Runs after the local save, so a client can live on node inbounds only.
 func (a *NodeController) syncNodeMemberships(c *gin.Context) {
-	var body struct {
-		Email      string                      `json:"email" form:"email"`
-		SubId      string                      `json:"subId" form:"subId"`
-		TotalGb    int64                       `json:"totalGb" form:"totalGb"`
-		ExpiryTime int64                       `json:"expiryTime" form:"expiryTime"`
-		Enable     *bool                       `json:"enable" form:"enable"`
-		Refs       []service.NodeMembershipRef `json:"refs" form:"refs"`
-	}
+	var body nodeMembershipSyncBody
 	if err := c.ShouldBind(&body); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	refs, err := body.membershipRefs()
+	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
@@ -884,7 +925,7 @@ func (a *NodeController) syncNodeMemberships(c *gin.Context) {
 	if body.Enable != nil {
 		enable = *body.Enable
 	}
-	if err := a.nodeService.SyncNodeMemberships(body.Email, body.SubId, body.TotalGb, body.ExpiryTime, enable, body.Refs); err != nil {
+	if err := a.nodeService.SyncNodeMemberships(body.Email, body.SubId, body.TotalGb, body.ExpiryTime, enable, refs); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}

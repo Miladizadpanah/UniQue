@@ -42,7 +42,16 @@ func (s *SubClashService) forResponse() *SubClashService {
 func (s *SubClashService) GetClash(subId string, host string) (string, string, error) {
 	s = s.forResponse()
 	inbounds, err := s.SubService.getInboundsBySubId(subId)
-	if err != nil || len(inbounds) == 0 {
+	if err != nil {
+		return "", "", err
+	}
+	// Node-hosted accounts live on remote panels and carry no LOCAL inbound, so
+	// the scan below never sees them. Without these entries a node-only
+	// account's Clash subscription came back EMPTY (the controller answers
+	// 400 "Error!"), and a mixed local+node account silently lost every node
+	// proxy. They are resolved by subscription id, like the raw link sub does.
+	nodeEntries := s.SubService.nodeSubscriptionEntries(subId)
+	if len(inbounds) == 0 && len(nodeEntries) == 0 {
 		return "", "", err
 	}
 
@@ -74,6 +83,13 @@ func (s *SubClashService) GetClash(subId string, host string) (string, string, e
 				proxies = append(proxies, s.getProxies(inbound, client, host)...)
 			}
 		}
+	}
+
+	// The node-hosted entries: the same proxy shape, with the node's public
+	// host as the dial target (the snapshot's own listen is the node's local
+	// bind address).
+	for _, entry := range nodeEntries {
+		proxies = append(proxies, s.getProxies(entry.inbound, entry.client, entry.inbound.Listen)...)
 	}
 
 	if len(proxies) == 0 {

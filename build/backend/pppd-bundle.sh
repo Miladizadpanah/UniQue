@@ -75,7 +75,13 @@ EOF
 chmod 0755 "$DEST/sbin/pppd"
 
 mkdir -p /out
-tar czf /out/pppd-bundle.tgz -C "$ROOT" usr
+# The archive is written to a temporary name and renamed into place: rename(2)
+# within a directory is atomic, so the final path either does not exist or holds
+# a COMPLETE archive. Writing it directly left a partial .tgz behind when the
+# build was interrupted, and the next build's cache check is presence-only —
+# so the broken archive was embedded in the shipped binary.
+tar czf "/out/.pppd-bundle.tgz.tmp" -C "$ROOT" usr
+mv -f "/out/.pppd-bundle.tgz.tmp" "/out/pppd-bundle.tgz"
 
 echo "== pppd-bundle.tgz built (ppp $PPP_VER, wrapper launcher, no patchelf) =="
 tar tzf /out/pppd-bundle.tgz | sed "s#^#  #"

@@ -161,3 +161,149 @@ func TestNodeAccountsBySubIdFindsTheAccountByEmail(t *testing.T) {
 		t.Fatalf("found the wrong node account: %s", out[0].Email)
 	}
 }
+
+// A node account whose node has no known PUBLIC address must not produce a
+// link pointing at the node's private bind address.
+//
+// The snapshot's Listen is what the remote inbound binds LOCALLY: a private
+// address, a loopback, or a wildcard. Falling back to it shipped links the
+// customer's app could not connect to, and disclosed the node's internal
+// address. The link is omitted until the poll discovers the node's public
+// host.
+func TestNodeLinkWithoutAKnownPublicHostIsOmitted(t *testing.T) {
+	newSubTestDB(t)
+
+	settings, err := json.Marshal(map[string]any{
+		"clients": []map[string]any{
+			{
+				"id":       "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+				"email":    "private@example.com",
+				"password": "pw-private",
+				"enable":   true,
+				"subId":    "sub-private",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal settings: %v", err)
+	}
+	snapshot := model.Inbound{
+		UserId:         1,
+		Tag:            "inbound-39478",
+		Port:           39478,
+		Remark:         "Node Inbound Name",
+		Protocol:       model.VLESS,
+		Enable:         true,
+		Listen:         "10.0.0.7", // the node's PRIVATE bind address
+		Settings:       string(settings),
+		StreamSettings: `{"network":"tcp","security":"none"}`,
+	}
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatalf("marshal snapshot: %v", err)
+	}
+
+	// The node row exists but has no BaseUrl yet: the poll has not discovered
+	// its public address.
+	db := database.GetDB()
+	node := &model.Node{Name: "node-a", Enable: true, BaseUrl: ""}
+	if err := db.Create(node).Error; err != nil {
+		t.Fatalf("create node: %v", err)
+	}
+	na := &model.NodeAccount{
+		NodeId:          node.Id,
+		RemoteInboundId: 7,
+		Email:           "private@example.com",
+		SubId:           "sub-private",
+		InboundSnapshot: string(raw),
+	}
+
+	svc := NewSubServiceForFederation(service.InboundService{}, "")
+	link := svc.NodeAccountLink(na)
+	if link != "" {
+		t.Fatalf("a node with no known public address produced a link to its private address: %s", link)
+	}
+}
+
+// A node-hosted account must appear in the CLASH and JSON subscriptions, not
+// only in the raw link subscription.
+//
+// Those two are built from the LOCAL inbounds, so a node-only account's Clash
+// URL answered 400 "Error!" and a mixed local+node account silently lost
+// every node proxy.
+func TestNodeAccountAppearsInTheStructuredSubscriptions(t *testing.T) {
+	newSubTestDB(t)
+
+	settings, err := json.Marshal(map[string]any{
+		"clients": []map[string]any{
+			{
+				"id":       "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+				"email":    "clash@example.com",
+				"password": "pw-clash",
+				"enable":   true,
+				"subId":    "sub-clash",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal settings: %v", err)
+	}
+	snapshot := model.Inbound{
+		UserId:         1,
+		Tag:            "inbound-39478",
+		Port:           39478,
+		Remark:         "Node Inbound Name",
+		Protocol:       model.VLESS,
+		Enable:         true,
+		Listen:         "10.0.0.7",
+		Settings:       string(settings),
+		StreamSettings: `{"network":"tcp","security":"none"}`,
+	}
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatalf("marshal snapshot: %v", err)
+	}
+
+	db := database.GetDB()
+	node := &model.Node{Name: "node-a", Enable: true, BaseUrl: "https://node.example.com:2053/subs/"}
+	if err := db.Create(node).Error; err != nil {
+		t.Fatalf("create node: %v", err)
+	}
+	na := &model.NodeAccount{
+		NodeId:          node.Id,
+		RemoteInboundId: 7,
+		Email:           "clash@example.com",
+		SubId:           "sub-clash",
+		InboundSnapshot: string(raw),
+	}
+	if err := db.Create(na).Error; err != nil {
+		t.Fatalf("create node account: %v", err)
+	}
+
+	// The Clash subscription.
+	clashSvc := NewSubClashService(NewSubService(false, "-ieo"))
+	clash, _, err := clashSvc.GetClash("sub-clash", "hub.example.com")
+	if err != nil {
+		t.Fatalf("GetClash: %v", err)
+	}
+	if !strings.Contains(clash, "node.example.com") {
+		t.Fatalf("the Clash subscription does not carry the node's proxies:\n%s", clash)
+	}
+	// It must point at the node's PUBLIC host, not at its private bind address.
+	if strings.Contains(clash, "10.0.0.7") {
+		t.Fatalf("the Clash subscription publishes the node's private address:\n%s", clash)
+	}
+
+	// The JSON subscription.
+	jsonSvc := NewSubJsonService("", "", "", "", NewSubService(false, "-ieo"))
+	js, _, err := jsonSvc.GetJson("sub-clash", "hub.example.com")
+	if err != nil {
+		t.Fatalf("GetJson: %v", err)
+	}
+	if !strings.Contains(js, "node.example.com") {
+		t.Fatalf("the JSON subscription does not carry the node's configs:\n%s", js)
+	}
+	if strings.Contains(js, "10.0.0.7") {
+		t.Fatalf("the JSON subscription publishes the node's private address:\n%s", js)
+	}
+}

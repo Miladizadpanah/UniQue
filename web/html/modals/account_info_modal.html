@@ -92,8 +92,12 @@
 
       <!-- Covers every membership at once: accountTargets() fans the export out
            over all of them, so the file carries every protocol the customer was
-           sold. Not instant, hence the spinner: the cards fetch per membership. -->
-      <div class="ai-btns">
+           sold. Not instant, hence the spinner: the cards fetch per membership.
+
+           Hidden for an account with no LOCAL membership (a node-only account):
+           the export renders cards from the local inbounds, so there would be
+           nothing to fetch and the click would only produce a warning. -->
+      <div class="ai-btns" v-if="hasLocalMemberships">
         <a-button size="small" type="primary" icon="file-text"
           :loading="exporting === 'txt'" @click="exportAll('txt')">
           {{ i18n "pages.inbounds.exportTxt" }}
@@ -345,6 +349,15 @@
       },
       servingCount() {
         return this.memberships.length + this.nodeMemberships.length;
+      },
+      // The export builds its cards from the LOCAL memberships only: a
+      // node-hosted account has no local inbound to render a config from, and
+      // the button used to be offered anyway. Clicking it produced the
+      // "nothing selected" warning instead of the customer's config. The
+      // node's own link chip (in the node memberships list below) is how a
+      // node-hosted account is exported.
+      hasLocalMemberships() {
+        return this.memberships.length > 0;
       },
       subLink() {
         if (!this.row || !this.row.subId) return '';

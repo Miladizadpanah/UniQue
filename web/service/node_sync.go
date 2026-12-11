@@ -20,6 +20,54 @@ type NodeClientUpdate struct {
 	TotalGB    int64  `json:"totalGB"`    // bytes, like model.Client.TotalGB
 	ExpiryTime int64  `json:"expiryTime"` // Unix ms; 0 = never
 	Enable     bool   `json:"enable"`
+	// Plan carries the fields beyond the three above so an edit re-projected on
+	// the node leaves it byte-identical to the hub's row: the node's own
+	// clients page and subscription used to keep the plan the account had when
+	// it was first provisioned there, and a quota raise on the hub read as a
+	// stale number on the destination.
+	Plan NodeClientPlan `json:"plan"`
+	// RenameOldEmail is non-empty when the hub's edit was a rename: the node's
+	// clients are still addressed by the old email, and the rewrite must move
+	// the entry rather than silently find nothing. Empty on a plain edit.
+	RenameOldEmail string `json:"renameOldEmail"`
+}
+
+// NodeClientPlan is the plan + credential a hub pushes for one account, carried
+// by both the create path (NodeClientCreate) and the edit path
+// (NodeClientUpdate), so the two sides build the same account.
+//
+// The credential fields are OPTIONAL: a node whose operator provisioned an
+// account through the node's own page minted a credential the hub never held,
+// and overwriting it would disconnect the customer's existing link on every
+// edit. A value set here is used on CREATE (the first write of this account on
+// this inbound) and re-applied on the edit path only when it actually changed.
+type NodeClientPlan struct {
+	// SubId is the account's subscription key. The node's own subscription is
+	// looked up by it; without it a node-provisioned client is invisible to the
+	// destination panel's sub endpoint even though it works when dialed.
+	SubId string `json:"subId"`
+	// Comment, LimitIp, Reset and TgId are the display and enforcement fields
+	// the hub's Clients page shows for the account.
+	Comment string `json:"comment"`
+	LimitIp int    `json:"limitIp"`
+	Reset   int    `json:"reset"`
+	TgId    int64  `json:"tgId"`
+	// The three nullable limit overrides. A nil pointer means "inherit the
+	// inbound", which is what an absent key decodes to; 0 is a real value
+	// (unlimited), so the distinction is the feature.
+	SpeedLimitDown    *int `json:"speedLimitDown"`
+	SpeedLimitUp      *int `json:"speedLimitUp"`
+	UserLimitOverride *int `json:"userLimitOverride"`
+	// DataQuotaBytes is the mtproto per-client byte cap (bytes; 0 = inherit).
+	DataQuotaBytes int64 `json:"dataQuotaBytes"`
+	// Credential fields, written per protocol the way applyAccountCredential does.
+	// Each is empty when the node should mint its own (the pre-change behaviour),
+	// so old hubs talk to new nodes and new hubs to old nodes without a break.
+	UUID        string `json:"uuid"`
+	VpnUsername string `json:"vpnUsername"`
+	Password    string `json:"password"`
+	Auth        string `json:"auth"`
+	Security    string `json:"security"`
 }
 
 // stubRemoteUpdateClient stands in for the round trip in tests, so a hub-side
@@ -137,6 +185,46 @@ func (s *NodeService) resolveNode(id int) *model.Node {
 	return &node
 }
 
+// accountPlan builds the NodeClientPlan the hub pushes with a create or an edit,
+// from the account's own row: the fields that keep the destination's copy of the
+// account byte-identical to the hub's row.
+//
+// Every field is optional on the wire: a blank value means "the node keeps or
+// mints its own", which is what an old hub (pre-2.8.6) sends, and what a
+// node-provisioned account's credential must look like when the hub has no
+// opinion about it. The credential is the account's OWN, not the node's, which
+// is exactly the "the two sides must match" requirement: a uuid minted on the
+// hub is the same link the customer imports from the node, and a VPN login the
+// hub chose reaches the node's RADIUS untouched.
+func accountPlan(account model.Account) NodeClientPlan {
+	plan := NodeClientPlan{
+		SubId:             account.SubID,
+		Comment:           account.Comment,
+		LimitIp:           account.LimitIP,
+		Reset:             account.Reset,
+		TgId:              account.TgID,
+		SpeedLimitDown:    account.SpeedLimitDown,
+		SpeedLimitUp:      account.SpeedLimitUp,
+		UserLimitOverride: account.UserLimitOverride,
+	}
+	// The mtproto per-client byte cap is not an account row column; it lives in
+	// the settings entry, and the hub cannot read another node's entry here. It
+	// stays zero (inherit the inbound), which is what a node-minted entry had.
+	// Credential fields. A plan that pushed blanks would WIPE a credential the
+	// node minted, so they travel only when the hub's row actually holds one:
+	// that is the case for every account the hub created, and NOT for a
+	// node-created account whose credential lives only on the node.
+	if account.UUID != "" || account.VpnUsername != "" || account.Password != "" ||
+		account.Auth != "" || account.Security != "" {
+		plan.UUID = account.UUID
+		plan.VpnUsername = account.VpnUsername
+		plan.Password = account.Password
+		plan.Auth = account.Auth
+		plan.Security = account.Security
+	}
+	return plan
+}
+
 // resolveAccountPlan reads the hub's current plan for an email, through the
 // swappable hook or the real DB read.
 func (s *NodeService) resolveAccountPlan(email string) (model.Account, error) {
@@ -161,6 +249,15 @@ func (s *NodeService) resolveAccountPlan(email string) (model.Account, error) {
 //
 // Returns the node names that could not be reached.
 func (s *NodeService) PropagateAccountEditToNodes(email string) []string {
+	return s.PropagateAccountEditToNodesFrom(email, "")
+}
+
+// PropagateAccountEditToNodesFrom is PropagateAccountEditToNodes with the
+// account's PREVIOUS email, used to move a renamed account on the node: the
+// node's client entry is still addressed by the old email, and an edit that
+// only names the new one finds nothing and silently re-applies nothing. An
+// empty renameOldEmail is a plain edit, and it is the ordinary call.
+func (s *NodeService) PropagateAccountEditToNodesFrom(email, renameOldEmail string) []string {
 	email = strings.TrimSpace(email)
 	if email == "" {
 		return nil
@@ -171,6 +268,16 @@ func (s *NodeService) PropagateAccountEditToNodes(email string) []string {
 		return []string{planErr.Error()}
 	}
 	accounts := s.resolveNodeAccounts(email)
+	if renameOldEmail != "" && renameOldEmail != email {
+		// A rename's ownership rows still say the OLD email: the hub moved the
+		// account's key but has not rewritten the remote panel's entry yet, and
+		// the rows are what name every node that hosts it. Ask for both and
+		// keep the union, or a rename would propagate to a node whose row had
+		// already been rewritten by an earlier edit but not this one's.
+		for _, old := range s.resolveNodeAccounts(renameOldEmail) {
+			accounts = append(accounts, old)
+		}
+	}
 	var failed []string
 	done := map[int]bool{}
 	for i := range accounts {
@@ -183,11 +290,19 @@ func (s *NodeService) PropagateAccountEditToNodes(email string) []string {
 		if node == nil {
 			continue
 		}
+		// The name the node's entry carries: the OLD one, until this very call
+		// moves it. A plain edit (no rename) addresses the current email.
+		remoteName := email
+		if renameOldEmail != "" && renameOldEmail != email {
+			remoteName = renameOldEmail
+		}
 		if err := s.RemoteUpdateClient(node, NodeClientUpdate{
-			Email:      email,
-			TotalGB:    account.TotalGB,
-			ExpiryTime: account.ExpiryTime,
-			Enable:     account.Enable,
+			Email:          remoteName,
+			TotalGB:        account.TotalGB,
+			ExpiryTime:     account.ExpiryTime,
+			Enable:         account.Enable,
+			Plan:           accountPlan(account),
+			RenameOldEmail: renameOldEmail,
 		}); err != nil {
 			logger.Warning("propagating the account edit of", email, "to node", node.Name, ":", err)
 			failed = append(failed, node.Name)

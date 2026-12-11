@@ -1871,6 +1871,20 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 			}
 		}
 	}
+	// The plan the node's copy of the account must carry so it reads back as
+	// the same account: the credential the hub owns (so the customer's link
+	// imports into the node as well as the hub), the subscription key (so the
+	// node's own subscription answers) and the limit overrides (so the
+	// destination's meters match the hub's). When the hub holds no row for a
+	// node-only client yet, the plan is the form's own values: the pre-change
+	// shape, which still works, only with the node minting its credential.
+	plan := accountPlan(model.Account{SubID: subId})
+	if acc, perr := s.resolveAccountPlan(email); perr == nil {
+		plan = accountPlan(acc)
+		if subId == "" {
+			subId = strings.TrimSpace(acc.SubID)
+		}
+	}
 	current, err := s.ListNodeAccountsByEmail(email)
 	if err != nil {
 		return err
@@ -1924,6 +1938,11 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 				TotalGb:    totalGb,
 				ExpiryTime: expiryTime,
 				Enable:     &enable,
+				// The plan the hub owns: a re-provision is an update on the
+				// node, so the credential the hub carried at the FIRST
+				// provision is not re-minted here, and the limits the hub
+				// just saved reach the node's own account row.
+				Plan: plan,
 			})
 			if cerr != nil {
 				// The node no longer has the inbound this row names.
@@ -1978,6 +1997,11 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 			TotalGb:    totalGb,
 			ExpiryTime: expiryTime,
 			Enable:     &enable,
+			// The credential the hub owns, when it has one: the node keeps the
+			// same login the customer already uses on the hub, and the
+			// destination's subscription and limits read the same values the
+			// hub's row holds. A form-only write carries the form's subId.
+			Plan: plan,
 		}
 		res, cerr := s.RemoteCreateClient(node, req)
 		if cerr != nil {
@@ -2142,12 +2166,17 @@ func (s *NodeService) repairVanishedNodeInbound(na *model.NodeAccount, node *mod
 			if inbounds[i].Port != port || string(inbounds[i].Protocol) != protocol || !inbounds[i].Enable {
 				continue
 			}
+			plan := accountPlan(model.Account{SubID: na.SubId})
+			if acc, perr := s.resolveAccountPlan(na.Email); perr == nil {
+				plan = accountPlan(acc)
+			}
 			res, cerr := s.RemoteCreateClient(node, NodeClientCreate{
 				InboundId:  inbounds[i].Id,
 				Email:      na.Email,
 				TotalGb:    totalGb,
 				ExpiryTime: expiryTime,
 				Enable:     &enable,
+				Plan:       plan,
 			})
 			if cerr != nil {
 				return fmt.Errorf("node %s: %v", node.Name, cerr)

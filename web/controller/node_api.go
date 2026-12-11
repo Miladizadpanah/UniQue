@@ -417,23 +417,58 @@ func (a *NodeAPIController) updateClient(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("email is required"))
 		return
 	}
+	// Every inbound that carries the account, disabled ones included: a plan
+	// that must reach "wherever the customer lives" must not skip the inbounds
+	// they are currently off of, or re-enabling one of them resurrects the OLD
+	// plan. The enabled-only loop kept a stale quota on a disabled inbound.
 	var inbounds []model.Inbound
-	if err := database.GetDB().Model(&model.Inbound{}).Where("enable = ?", true).Find(&inbounds).Error; err != nil {
+	if err := database.GetDB().Model(&model.Inbound{}).Find(&inbounds).Error; err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	touched := 0
+	// A rename moves the entry from the old name to the new one; a plain edit
+	// addresses the name it is called with. Either way the plan (subId, limits,
+	// credential) follows, which is what makes the two sides hold the same
+	// account. The hub reports BOTH names so a rename that already landed on
+	// one inbound (the old name no longer matches there) is not lost.
+	names := []string{email}
+	if old := strings.TrimSpace(req.RenameOldEmail); old != "" && !strings.EqualFold(old, email) {
+		names = append(names, old)
+	}
+	touched, failed := 0, []string{}
 	for i := range inbounds {
 		ib := &inbounds[i]
-		if !inboundHasAnyEmail(a.inboundService, ib, []string{email}) {
+		matched := false
+		for _, n := range names {
+			if inboundHasAnyEmail(a.inboundService, ib, []string{n}) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
 			continue
 		}
-		if err := a.inboundService.NodeUpdateClient(ib.Id, email, req.TotalGB, req.ExpiryTime, req.Enable); err == nil {
-			touched++
+		for _, n := range names {
+			if err := a.inboundService.NodeUpdateClient(ib.Id, n, req.TotalGB, req.ExpiryTime, req.Enable, req.Plan); err == nil {
+				touched++
+			} else if !strings.Contains(err.Error(), "no client") {
+				// "no client" on both names means this inbound did not carry
+				// the account: not a failure. A refusal that is not that is.
+				failed = append(failed, fmt.Sprintf("inbound %d: %v", ib.Id, err))
+			}
 		}
 	}
+	// Nothing moved: the account is gone from every inbound (the hub should be
+	// deleting it, not editing it). Saying so plainly beats the old "success"
+	// that made the hub believe an edit that reached nothing had landed.
+	if touched == 0 && len(failed) > 0 {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("no client", email, "on this node:", strings.Join(failed, "; ")))
+		return
+	}
+	if len(failed) > 0 {
+		logger.Warning("node client update for", email, "touched", touched, "inbound(s),", len(failed), "failed:", strings.Join(failed, "; "))
+	}
 	jsonMsg(c, "", nil)
-	_ = touched
 }
 
 // setClientTraffic overwrites one account's usage counters on this panel with

@@ -6298,6 +6298,10 @@ type NodeClientCreate struct {
 	// Enable is optional so the Nodes page's older provision call (which does not
 	// send it) still creates an enabled account. nil means enabled.
 	Enable *bool `json:"enable" form:"enable"`
+	// Plan is the hub's full plan for this account: the fields beyond quota and
+	// expiry that keep the node's copy byte-identical to the hub's row (subId,
+	// comment, limits, and the credential the account already owns).
+	Plan NodeClientPlan `json:"plan"`
 }
 
 // NodeExpiry resolves the deadline this request actually provisions, which is the
@@ -6539,15 +6543,20 @@ func (s *InboundService) CloneInboundToNode(req NodeInboundCloneRequest) (*NodeI
 			}
 			c.SubID = newSubID
 		}
-		// The node's client create mints the credential THERE and answers with
-		// it; the hub records the NodeAccount row so the subscription layer can
-		// build the customer's link and the delete cascade can purge it.
+		// The node's client create mints the credential THERE when the hub's
+		// account row carries none, and answers with it; the hub records the
+		// NodeAccount row so the subscription layer can build the customer's
+		// link and the delete cascade can purge it. The plan the hub DOES own
+		// (the account's subId, limits and credential) travels with the create
+		// so the node's copy is the same account, not a stranger with a
+		// matching label.
 		req := NodeClientCreate{
 			InboundId:  nodeInbound.Id,
 			Email:      c.Email,
 			TotalGb:    c.TotalGB,
 			ExpiryTime: c.ExpiryTime,
 			Flow:       c.Flow,
+			Plan:       clonePlanForClient(c),
 		}
 		created, cerr := nodeSvc.RemoteCreateClient(node, req)
 		if cerr != nil {
@@ -6696,6 +6705,27 @@ func findFreeTCPPort() (int, error) {
 	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
+// clonePlanForClient builds the NodeClientPlan a clone pushes for one source
+// account, off the account's OWN row: the credential it holds is the one the
+// customer already imports from the hub, and the limits and subId are the hub's
+// current truth. A row the hub does not yet hold (a client the source inbound
+// wrote before the accounts layer, or a node-only one) carries no credential,
+// and the node then mints its own — the pre-change behaviour for that case.
+func clonePlanForClient(c model.Client) NodeClientPlan {
+	var acc model.Account
+	if db := database.GetDB(); db != nil {
+		db.Where("LOWER(TRIM(email)) = ?", accountKey(c.Email)).First(&acc)
+	}
+	plan := accountPlan(acc)
+	// The subId the hub just minted for an account that had none: the
+	// ownership row will carry it, and the node's copy must answer for the
+	// same subscription URL.
+	if plan.SubId == "" && c.SubID != "" {
+		plan.SubId = c.SubID
+	}
+	return plan
+}
+
 // NodeClientInfo is one account of an inbound as the node API reports it: the
 // credential fields the hub needs to address it, plus its metered usage, so a
 // hub can list and delete the accounts it created here.
@@ -6740,6 +6770,115 @@ func nodeMintable(protocol model.Protocol) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// entryCredFallback answers the credential an EDIT must keep when the hub's
+// plan carries none: the value the entry already holds, read off the protocol's
+// own credential key. This is what makes a plan without credential fields a
+// no-op for the credential rather than a wipe — the node-minted password of a
+// node-provisioned account, or the uuid a hub created before it started sending
+// its own.
+func entryCredFallback(inbound *model.Inbound, client model.Client, entry map[string]any) string {
+	switch inbound.Protocol {
+	case model.L2TP, model.PPTP, model.OPENVPN, model.OPENCONNECT,
+		model.SSTP, model.IKEV2, model.SSH:
+		if v, _ := entry["password"].(string); v != "" {
+			return v
+		}
+		return client.Password
+	case model.VMESS, model.VLESS:
+		if v, _ := entry["id"].(string); v != "" {
+			return v
+		}
+		return client.ID
+	case model.TUIC:
+		if v, _ := entry["id"].(string); v != "" {
+			return v
+		}
+		return client.ID
+	case model.Hysteria, model.Hysteria2:
+		if v, _ := entry["auth"].(string); v != "" {
+			return v
+		}
+		return client.Auth
+	default:
+		if v, _ := entry["password"].(string); v != "" {
+			return v
+		}
+		return client.Password
+	}
+}
+
+// applyPlanCredential writes the hub's credential onto a node client entry for
+// one protocol, exactly the way applyAccountCredential writes it onto the hub's
+// own entries: the same key, the same fallback. The hub's value is used when it
+// is present and legal for the protocol; otherwise the node's own is kept,
+// which is the pre-change behaviour and what a node-provisioned account
+// already has.
+//
+// It writes BOTH the model.Client (what the hub's snapshot and NodeClientResult
+// carry back to the link generator) and the settings entry (what the core and
+// the daemons actually read), because the two must never disagree: a link that
+// names one credential and a settings row that carries another is a client that
+// imports fine and then cannot authenticate.
+//
+// mint is the credential to fall back to when the hub carried none: a fresh
+// random one on a create, the entry's own value on an edit.
+func (s *InboundService) applyPlanCredential(inbound *model.Inbound, client *model.Client, entry map[string]any, plan NodeClientPlan, mint string) {
+	set := func(key string, value string, field *string) {
+		if value == "" {
+			value = mint
+			*field = value
+		} else {
+			*field = value
+		}
+		entry[key] = value
+	}
+	switch inbound.Protocol {
+	case model.L2TP, model.PPTP, model.OPENVPN, model.OPENCONNECT,
+		model.SSTP, model.IKEV2, model.SSH:
+		// The credential VPNs: the account's identity is a LOGIN NAME. The hub
+		// sends the one it owns; when it carries none, the entry's own value
+		// stands (a create is the email, an edit is the stored login).
+		set("id", strings.TrimSpace(plan.VpnUsername), &client.ID)
+		set("password", strings.TrimSpace(plan.Password), &client.Password)
+	case model.VMESS, model.VLESS:
+		set("id", strings.TrimSpace(plan.UUID), &client.ID)
+		if sec := strings.TrimSpace(plan.Security); sec != "" {
+			client.Security = sec
+			entry["security"] = sec
+		}
+	case model.TUIC:
+		set("id", strings.TrimSpace(plan.UUID), &client.ID)
+		set("password", strings.TrimSpace(plan.Password), &client.Password)
+	case model.Hysteria, model.Hysteria2:
+		set("auth", strings.TrimSpace(plan.Auth), &client.Auth)
+	case model.Shadowsocks:
+		// The per-user key must be valid for the inbound cipher. A key the hub
+		// sent is only usable when it already fits THIS cipher, and a
+		// 2022-blake3 key of the wrong length would be refused by the
+		// validation that follows. The projector's own rule: an entry that
+		// already carries a legal password keeps it, otherwise a fresh one is
+		// minted.
+		if key := strings.TrimSpace(plan.Password); key != "" && validShadowsocksKey(key, shadowsocksKeySize(inbound)) {
+			client.Password = key
+		} else {
+			client.Password = shadowsocksUserKey(inbound)
+		}
+		entry["password"] = client.Password
+		if iv := s.shadowsocksIV(inbound); iv != "" {
+			entry["iv"] = iv
+		}
+	case model.NAIVE:
+		set("password", strings.TrimSpace(plan.Password), &client.Password)
+	case model.MTPROTO:
+		// mtproto carries its credential in a field of its own (secret), and
+		// the key is the email: minting it here would disconnect the proxy
+		// that reads the settings entry, so the entry's value stands.
+	default:
+		// trojan / anytls: the password IS the credential.
+		set("password", strings.TrimSpace(plan.Password), &client.Password)
 	}
 }
 
@@ -6810,58 +6949,65 @@ func (s *InboundService) NodeAddClient(req NodeClientCreate) (model.Client, erro
 	// The settings entry uses the protocol's credential keys, exactly as
 	// applyAccountCredential writes them. One entry, appended to the inbound's
 	// stored clients, is all AddInboundClient expects to splice in.
+	//
+	// The credential is MINTED HERE only when the hub's plan carried none: an
+	// account the operator created on this node's own page already holds one,
+	// and re-minting on a resend would disconnect the customer's link. A hub
+	// that sent its own credential (the account it owns) uses it verbatim,
+	// which is what makes the two sides hold the SAME login and password
+	// rather than two different ones the customer has to keep in sync.
 	entry := map[string]any{"email": email, "enable": enabled}
-	switch inbound.Protocol {
-	case model.L2TP, model.PPTP, model.OPENVPN, model.OPENCONNECT,
-		model.SSTP, model.IKEV2, model.SSH:
-		// The credential VPNs: the account's identity is a LOGIN NAME, which is
-		// the customer's email (unique panel-wide, so two customers can never
-		// authenticate as each other), and the password is minted here. Both are
-		// what the node's RADIUS server reads, so the account works the moment
-		// the daemon's config is regenerated below.
-		client.ID = email
-		entry["id"] = email
-		client.Password = cred
-		entry["password"] = cred
-	case model.VMESS, model.VLESS:
-		client.ID = cred
-		entry["id"] = cred
-		if strings.TrimSpace(req.Flow) != "" {
-			client.Flow = strings.TrimSpace(req.Flow)
-			entry["flow"] = client.Flow
-		} else if inbound.Protocol == model.VLESS {
-			// Reality/TLS VLESS inbounds need a Vision flow for the encryption
-			// path to carry the client's traffic; the federation's VLESS inbound
-			// is a Reality inbound, so default the flow when the hub did not
-			// name one.
-			client.Flow = "xtls-rprx-vision"
-			entry["flow"] = client.Flow
-		}
-	case model.TUIC:
-		// Tuic authenticates with a uuid AND a password; the uuid is the identity.
-		client.ID = cred
-		client.Password = strings.ReplaceAll(uuid.NewString(), "-", "")
-		entry["id"] = client.ID
-		entry["password"] = client.Password
-	case model.Hysteria, model.Hysteria2:
-		client.Auth = cred
-		entry["auth"] = cred
-	case model.Shadowsocks:
-		// The per-user key must be valid for the inbound cipher; mint it the
-		// same way the projector does rather than guessing a length.
-		client.Password = shadowsocksUserKey(inbound)
-		entry["password"] = client.Password
-		if iv := s.shadowsocksIV(inbound); iv != "" {
-			entry["iv"] = iv
-		}
-	case model.NAIVE:
-		// Naive defaults its Basic-auth username to the email when none is set.
-		client.Password = cred
-		entry["password"] = cred
-	default:
-		// trojan / anytls: the password IS the credential.
-		client.Password = cred
-		entry["password"] = cred
+	// The credential the hub carries for this account, and the node's own mint
+	// when it does not. TUIC's password is a uuid without dashes, so it is
+	// minted separately from the protocol's general credential and handed in
+	// as the fallback.
+	fallback := cred
+	if inbound.Protocol == model.TUIC {
+		fallback = strings.ReplaceAll(uuid.NewString(), "-", "")
+	}
+	s.applyPlanCredential(inbound, &client, entry, req.Plan, fallback)
+	if strings.TrimSpace(req.Flow) != "" {
+		client.Flow = strings.TrimSpace(req.Flow)
+		entry["flow"] = client.Flow
+	} else if inbound.Protocol == model.VLESS {
+		// Reality/TLS VLESS inbounds need a Vision flow for the encryption
+		// path to carry the client's traffic; the federation's VLESS inbound
+		// is a Reality inbound, so default the flow when the hub did not
+		// name one.
+		client.Flow = "xtls-rprx-vision"
+		entry["flow"] = client.Flow
+	}
+	// The plan fields that have no per-protocol credential: the node's own
+	// clients page and subscription answer from these, and without them the
+	// destination's copy of the account read as a different one (no sub link,
+	// no limits, no comment) even when the credential matched.
+	if req.Plan.SubId != "" {
+		client.SubID = req.Plan.SubId
+		entry["subId"] = req.Plan.SubId
+	}
+	if req.Plan.Comment != "" {
+		entry["comment"] = req.Plan.Comment
+	}
+	if req.Plan.LimitIp > 0 {
+		entry["limitIp"] = req.Plan.LimitIp
+	}
+	if req.Plan.Reset > 0 {
+		entry["reset"] = req.Plan.Reset
+	}
+	if req.Plan.TgId > 0 {
+		entry["tgId"] = req.Plan.TgId
+	}
+	if req.Plan.SpeedLimitDown != nil {
+		entry["speedLimitDown"] = *req.Plan.SpeedLimitDown
+	}
+	if req.Plan.SpeedLimitUp != nil {
+		entry["speedLimitUp"] = *req.Plan.SpeedLimitUp
+	}
+	if req.Plan.UserLimitOverride != nil {
+		entry["userLimitOverride"] = *req.Plan.UserLimitOverride
+	}
+	if req.Plan.DataQuotaBytes > 0 {
+		entry["dataQuotaBytes"] = req.Plan.DataQuotaBytes
 	}
 	if client.TotalGB > 0 {
 		entry["totalGB"] = client.TotalGB
@@ -6896,6 +7042,16 @@ func (s *InboundService) NodeAddClient(req NodeClientCreate) (model.Client, erro
 	// for a restart exactly like the local UI does it.
 	if needRestart {
 		(&XrayService{}).SetToNeedRestart()
+	}
+	// The account row the node's own clients page and subscription read: without
+	// it a hub-provisioned account is a client in settings.clients with no
+	// record behind it, and the destination's panel shows a different plan from
+	// the hub's row.
+	if _, err := (&AccountService{}).SaveAccountWithoutInbound(entry); err != nil {
+		// The inbound write already committed; a row the account layer could not
+		// hold is recorded, not fatal: the client still works, it is just not
+		// yet addressable from the node's own pages.
+		logger.Warning("node account row for", email, "on inbound", inbound.Id, "could not be saved:", err)
 	}
 	// The credential VPNs are served by their own daemons, which read their
 	// accounts out of the database on their next config pass rather than through
@@ -7020,6 +7176,9 @@ func (s *InboundService) updateNodeClientLimits(inbound *model.Inbound, existing
 	if req.Enable != nil {
 		existing.Enable = *req.Enable
 	}
+	if req.Plan.SubId != "" {
+		existing.SubID = req.Plan.SubId
+	}
 
 	var settings map[string]any
 	if err := json.Unmarshal([]byte(inbound.Settings), &settings); err != nil {
@@ -7043,6 +7202,44 @@ func (s *InboundService) updateNodeClientLimits(inbound *model.Inbound, existing
 	entry["totalGB"] = existing.TotalGB
 	entry["expiryTime"] = existing.ExpiryTime
 	entry["enable"] = existing.Enable
+	// The plan fields the create path carries: a hub edit that moves the
+	// customer's subscription key, comment or limits must reach the entry too,
+	// or the node's own clients page keeps the values it had at provision time.
+	if req.Plan.SubId != "" {
+		entry["subId"] = req.Plan.SubId
+	}
+	if req.Plan.Comment != "" {
+		entry["comment"] = req.Plan.Comment
+	}
+	if req.Plan.LimitIp > 0 {
+		entry["limitIp"] = req.Plan.LimitIp
+	}
+	if req.Plan.Reset > 0 {
+		entry["reset"] = req.Plan.Reset
+	}
+	if req.Plan.TgId > 0 {
+		entry["tgId"] = req.Plan.TgId
+	}
+	if req.Plan.SpeedLimitDown != nil {
+		entry["speedLimitDown"] = *req.Plan.SpeedLimitDown
+	}
+	if req.Plan.SpeedLimitUp != nil {
+		entry["speedLimitUp"] = *req.Plan.SpeedLimitUp
+	}
+	if req.Plan.UserLimitOverride != nil {
+		entry["userLimitOverride"] = *req.Plan.UserLimitOverride
+	}
+	if req.Plan.DataQuotaBytes > 0 {
+		entry["dataQuotaBytes"] = req.Plan.DataQuotaBytes
+	}
+	// The credential is the account's OWN when the hub carries one: the node
+	// minted nothing at provision (it is an update, not a create), and a hub
+	// that owns the credential is what "the two sides hold the same login"
+	// means. A plan without credential fields (the pre-change hub, or an
+	// account the node minted for itself) leaves the stored credential alone:
+	// the fallback is the value the entry already holds, which applyPlanCredential
+	// writes back unchanged.
+	s.applyPlanCredential(inbound, &existing, entry, req.Plan, entryCredFallback(inbound, existing, entry))
 
 	// UpdateInboundClient expects the POSTED settings to hold the ONE client it
 	// is replacing. Passing the whole list would make it read stored[0] as the
@@ -7133,7 +7330,12 @@ func (s *InboundService) NodeDelClientByEmail(inboundId int, email string) error
 // ownership record carries: one email on two inbounds is two accounts, so the
 // hub must name the one it provisioned. A value left at zero keeps the stored
 // one (an edit that only changes `enable` must not wipe the quota).
-func (s *InboundService) NodeUpdateClient(inboundId int, email string, totalGB, expiryTime int64, enable bool) error {
+//
+// plan carries the fields beyond those three — the subscription key, comment,
+// the limit overrides, and the credential the hub owns. A plan without
+// credential fields is a no-op for the credential (the entry's own value
+// stands), which is exactly what an edit that only moved the quota must be.
+func (s *InboundService) NodeUpdateClient(inboundId int, email string, totalGB, expiryTime int64, enable bool, plan NodeClientPlan) error {
 	inbound, err := s.GetInbound(inboundId)
 	if err != nil {
 		return common.NewError("inbound not found: ", inboundId)
@@ -7159,9 +7361,70 @@ func (s *InboundService) NodeUpdateClient(inboundId int, email string, totalGB, 
 		target.ExpiryTime = expiryTime
 	}
 	target.Enable = enable
+	if plan.SubId != "" {
+		target.SubID = plan.SubId
+	}
+	// The fields below are carried onto the settings entry the same way the
+	// hub's own edit path carries them: presence decides. A plan that left a
+	// key out says "no opinion", and the entry keeps what it had.
+	s.mergePlanIntoClient(inbound, target, plan)
 	// Persist through the protocol's own settings blob so the running core sees
 	// the change the same way an operator editing the node would.
-	return s.saveClientToInbound(inboundId, *target)
+	if err := s.saveClientToInbound(inboundId, *target); err != nil {
+		return err
+	}
+	return nil
+}
+
+// mergePlanIntoClient writes the plan's non-credential fields onto a client the
+// node will store, so saveClientToInbound's round-trip through model.Client
+// carries them into the settings blob: the node's own clients page, the
+// subscription lookup and the enforcement reader all read that blob, and
+// without it an edit that moved a limit or a subscription key would persist in
+// the hub's row and disappear from the destination's.
+func (s *InboundService) mergePlanIntoClient(inbound *model.Inbound, client *model.Client, plan NodeClientPlan) {
+	// The credential, when the hub carries one: same keys as applyAccountCredential,
+	// and only a NON-EMPTY value is applied, so an edit that moved nothing the
+	// credential owns never rotates a login the customer already holds.
+	switch inbound.Protocol {
+	case model.L2TP, model.PPTP, model.OPENVPN, model.OPENCONNECT,
+		model.SSTP, model.IKEV2, model.SSH:
+		if v := strings.TrimSpace(plan.VpnUsername); v != "" {
+			client.ID = v
+		}
+		if v := strings.TrimSpace(plan.Password); v != "" {
+			client.Password = v
+		}
+	case model.VMESS, model.VLESS:
+		if v := strings.TrimSpace(plan.UUID); v != "" {
+			client.ID = v
+		}
+		if v := strings.TrimSpace(plan.Security); v != "" {
+			client.Security = v
+		}
+	case model.TUIC:
+		if v := strings.TrimSpace(plan.UUID); v != "" {
+			client.ID = v
+		}
+		if v := strings.TrimSpace(plan.Password); v != "" {
+			client.Password = v
+		}
+	case model.Hysteria, model.Hysteria2:
+		if v := strings.TrimSpace(plan.Auth); v != "" {
+			client.Auth = v
+		}
+	case model.Shadowsocks:
+		// A key the hub sent is only legal for this inbound's cipher; a 2022
+		// key of the wrong length would break the client the next time the
+		// settings are read. Keep the stored one when the plan's does not fit.
+		if v := strings.TrimSpace(plan.Password); v != "" && validShadowsocksKey(v, shadowsocksKeySize(inbound)) {
+			client.Password = v
+		}
+	default:
+		if v := strings.TrimSpace(plan.Password); v != "" {
+			client.Password = v
+		}
+	}
 }
 
 // saveClientToInbound writes one account back into its inbound's settings and
@@ -7225,9 +7488,44 @@ func (s *InboundService) saveClientToInbound(inboundId int, client model.Client)
 			continue
 		}
 		ct.Total, ct.ExpiryTime, ct.Enable = clients[i].TotalGB, clients[i].ExpiryTime, clients[i].Enable
+		ctUpdates := map[string]any{"total": ct.Total, "expiry_time": ct.ExpiryTime, "enable": ct.Enable}
+		if clients[i].SubID != "" {
+			ctUpdates["sub_id"] = clients[i].SubID
+		}
 		if err := db.Model(&xray.ClientTraffic{}).Where("id = ?", ct.Id).
-			Updates(map[string]any{"total": ct.Total, "expiry_time": ct.ExpiryTime, "enable": ct.Enable}).Error; err != nil {
+			Updates(ctUpdates).Error; err != nil {
 			logger.Warning("mirroring the node client edit onto the enforcement rows: ", err)
+		}
+	}
+	// The node's OWN account rows: the panel's clients page and subscription
+	// resolve quota, expiry, subId and limits from these, not from the settings
+	// blob. A hub edit that rewrote the blob but left the row behind made the
+	// destination show a different plan from the hub — the "two sides must
+	// match" requirement, for the panel you open on the destination.
+	for i := range clients {
+		c := clients[i]
+		if c.Email == "" {
+			continue
+		}
+		entry := map[string]any{
+			"email": c.Email, "subId": c.SubID, "enable": c.Enable,
+			"totalGB": float64(c.TotalGB), "expiryTime": float64(c.ExpiryTime),
+			"reset": c.Reset, "limitIp": c.LimitIP, "tgId": c.TgID, "comment": c.Comment,
+		}
+		if c.SpeedLimitDown != nil {
+			entry["speedLimitDown"] = *c.SpeedLimitDown
+		}
+		if c.SpeedLimitUp != nil {
+			entry["speedLimitUp"] = *c.SpeedLimitUp
+		}
+		if c.UserLimitOverride != nil {
+			entry["userLimitOverride"] = *c.UserLimitOverride
+		}
+		if _, uerr := (&AccountService{}).SaveAccountWithoutInbound(entry); uerr != nil {
+			// A row the account layer refuses (a conflicting traffic row the hub
+			// owns) is recorded, not fatal: the settings blob already carries
+			// the plan, and the enforcement row above just moved it too.
+			logger.Warning("node account row for", c.Email, "could not be saved:", uerr)
 		}
 	}
 	// A settings change on the node's own inbound needs a hot apply here so the

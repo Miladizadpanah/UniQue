@@ -1810,8 +1810,18 @@ func (a *InboundController) updateInboundClient(c *gin.Context) {
 	// the two sides show the same plan. Best-effort per node; the local edit is
 	// already committed, so an unreachable node reports in the toast, not fails
 	// the save.
+	//
+	// A rename is the special case: the node's client entry is still addressed
+	// by the OLD email until this very call moves it, and a propagation that
+	// only named the new one would find nothing and re-apply nothing. The old
+	// name goes with the edit, and the node moves the entry from one to the
+	// other — which is what a rename means on the destination side.
 	if email != "" {
-		if failed := a.nodeService.PropagateAccountEditToNodes(email); len(failed) > 0 {
+		oldName := ""
+		if previousEmail != "" && previousEmail != email {
+			oldName = previousEmail
+		}
+		if failed := a.nodeService.PropagateAccountEditToNodesFrom(email, oldName); len(failed) > 0 {
 			logger.Warning("node sync of the account edit", email, "could not reach:", failed)
 		}
 	}

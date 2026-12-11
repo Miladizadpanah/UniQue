@@ -1492,31 +1492,34 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 
 	db := database.GetDB()
 	tx := db.Begin()
-	defer func() {
-		if err == nil {
-			tx.Commit()
-		} else {
-			tx.Rollback()
+	saveErr := func() error {
+		if err := tx.Save(inbound).Error; err != nil {
+			return err
 		}
-	}()
-
-	err = tx.Save(inbound).Error
-	if err == nil {
 		if len(inbound.ClientStats) == 0 {
 			for _, client := range clients {
-				if err = s.AddClientStat(tx, inbound.Id, &client); err != nil {
-					return inbound, false, err
+				if err := s.AddClientStat(tx, inbound.Id, &client); err != nil {
+					return err
 				}
 			}
 		}
-	} else {
-		return inbound, false, err
+		return nil
+	}()
+	if saveErr != nil {
+		tx.Rollback()
+		return inbound, false, saveErr
+	}
+	if cerr := tx.Commit().Error; cerr != nil {
+		return inbound, false, cerr
 	}
 
 	needRestart := false
 	// Attach every account the import already had, now that the inbound has an
-	// id. The account keeps its own quota, credentials and usage history; the new
-	// inbound is one more membership of it.
+	// id AND the transaction above has committed. The accounts layer writes on
+	// its own connection, so doing this inside the open transaction is exactly
+	// the "database is locked" failure the import must not die on. The account
+	// keeps its own quota, credentials and usage history; the new inbound is one
+	// more membership of it.
 	if len(attachAccounts) > 0 {
 		if aerr := s.attachAccountsToInbound(attachAccounts, inbound.Id); aerr != nil {
 			return inbound, false, aerr

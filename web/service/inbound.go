@@ -6884,6 +6884,11 @@ func (s *InboundService) applyPlanCredential(inbound *model.Inbound, client *mod
 		}
 	case model.NAIVE:
 		set("password", strings.TrimSpace(plan.Password), &client.Password)
+		if v := strings.TrimSpace(plan.NaiveUser); v != "" {
+			entry["username"] = v
+		} else {
+			delete(entry, "username")
+		}
 	case model.MTPROTO:
 		// mtproto carries its credential in a field of its own (secret), and
 		// the key is the email: minting it here would disconnect the proxy

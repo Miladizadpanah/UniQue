@@ -68,6 +68,10 @@ type NodeClientPlan struct {
 	Password    string `json:"password"`
 	Auth        string `json:"auth"`
 	Security    string `json:"security"`
+	// NaiveUser is naive's Basic-auth username override. Naive falls back to
+	// the email when none is set, but when the hub's row carries one the node
+	// must carry the same username so the two sides hold the same account.
+	NaiveUser string `json:"naiveUser"`
 }
 
 // stubRemoteUpdateClient stands in for the round trip in tests, so a hub-side
@@ -206,6 +210,7 @@ func accountPlan(account model.Account) NodeClientPlan {
 		SpeedLimitDown:    account.SpeedLimitDown,
 		SpeedLimitUp:      account.SpeedLimitUp,
 		UserLimitOverride: account.UserLimitOverride,
+		NaiveUser:         account.NaiveUser,
 	}
 	// The mtproto per-client byte cap is not an account row column; it lives in
 	// the settings entry, and the hub cannot read another node's entry here. It
@@ -238,6 +243,21 @@ func (s *NodeService) resolveAccountPlan(email string) (model.Account, error) {
 	}
 	err := db.Where("LOWER(TRIM(email)) = ?", accountKey(email)).First(&account).Error
 	return account, err
+}
+
+// PlanForEmail returns the NodeClientPlan the hub pushes for one account:
+// the account's own row (credential, subId, limits), with any blank fields
+// filled in from a caller-supplied subId. NodeService methods use it so the
+// account the hub owns travels with every provision/edit; controller handlers
+// call it when they build the request themselves (see nodeAddClient).
+// A blank plan is returned when the account has no row — the node then mints
+// its own credential, which is the pre-change behaviour for node-only clients.
+func (s *NodeService) PlanForEmail(email string) (NodeClientPlan, error) {
+	acc, err := s.resolveAccountPlan(email)
+	if err != nil {
+		return NodeClientPlan{}, err
+	}
+	return accountPlan(acc), nil
 }
 
 // The hub's own account row is the source of truth, not the per-node NodeAccount

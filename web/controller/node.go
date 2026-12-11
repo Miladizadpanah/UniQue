@@ -515,6 +515,21 @@ func (a *NodeController) nodeAddClient(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
+	// The plan the hub owns for this account: the credential, limits and
+	// subscription key the account row already holds. A caller that already
+	// sent a plan keeps it; otherwise the hub's row travels with the
+	// provision so the customer's link and quota keep working on the node.
+	// The form's subId wins when present so the NodeAccount row and the plan
+	// pushed to the node never disagree.
+	plan, perr := (&service.NodeService{}).PlanForEmail(body.Email)
+	if perr == nil {
+		if body.SubId != "" {
+			plan.SubId = body.SubId
+		}
+	} else {
+		plan = service.NodeClientPlan{SubId: body.SubId}
+	}
+	body.NodeClientCreate.Plan = plan
 	res, err := a.nodeService.RemoteCreateClient(node, body.NodeClientCreate)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)

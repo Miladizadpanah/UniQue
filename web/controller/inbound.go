@@ -847,6 +847,13 @@ func (a *InboundController) addInbound(c *gin.Context) {
 		return
 	}
 
+	// Seed the starter account: an inbound created from this form is a working
+	// service with a subscription link the moment it exists, instead of a port
+	// that authenticates nobody until the operator adds the first client. Presets
+	// do the same for themselves; this is the plain Add form. Skipped whenever the
+	// body already names clients (an import, a clone, an API caller).
+	a.inboundService.SeedStarterClient(inbound)
+
 	inbound, needRestart, err := a.inboundService.AddInbound(inbound)
 	// Access is assigned, so a creator has no grant for what they just made and the
 	// inbound would vanish the moment it was created. Grant it. Super admins see

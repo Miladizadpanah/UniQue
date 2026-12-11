@@ -297,6 +297,11 @@ func (s *InboundService) PresetInbound(preset InboundPreset, remark string) (*mo
 	// transport decides which socket family the port has to be free on.
 	s.fillPresetDefaults(inbound, preset)
 
+	// The preset seeds `starter` exactly like the Add form does, so a second
+	// preset must not carry a second credential: render the entry from the
+	// account that already exists (see BindSeededClientsToAccounts).
+	s.BindSeededClientsToAccounts(inbound)
+
 	// The port is picked last and re-picked if AddInbound's own conflict check
 	// refuses it: between the pick and the insert another process can take the
 	// socket, and a preset that answers "port already in use" is a dead end for
@@ -662,10 +667,22 @@ func (s *InboundService) presetShadowsocksSettings() string {
 	})
 }
 
-// presetAccountEmail is the seeded account's email: short, recognizable and
-// random enough not to collide with an operator-named client.
+// presetAccountEmail is the seeded account's email: ONE account, the same
+// `starter` on every preset — and on every inbound the Add form creates, see
+// SeedStarterClient.
+//
+// It used to be `preset-xxxxxxxx`, minted per inbound, so every preset the
+// operator added left a brand-new account in the client list: create five
+// inbounds and the list grew five strangers that were not customers. The
+// accounts layer is "one email, one quota, N inbounds", so a single `starter`
+// account attached to all of them is one row and one subscription link — which
+// is what the operator was trying to read.
+//
+// The credential VPN presets are the exception: their login name is unique
+// panel-wide, so a second inbound could not be given the same account. They use
+// starterLoginEmail, which is a genuine second account and is named like one.
 func presetAccountEmail() string {
-	return "preset-" + presetRandomID(8)
+	return starterClientEmail
 }
 
 // presetJSON marshals a preset blob. A marshal failure cannot happen for the
@@ -1364,7 +1381,7 @@ func (s *InboundService) presetWireguardKeyPair() (string, string) {
 func (s *InboundService) presetWireguardClient(network string) map[string]any {
 	priv, _ := s.presetWireguardKeyPair()
 	_, pub := s.presetWireguardKeyPair() // Generate another for client
-	clientIP := "10.10.0.2/32"            // First client gets .2 (server is .1)
+	clientIP := "10.10.0.2/32"           // First client gets .2 (server is .1)
 	return map[string]any{
 		"email":      presetAccountEmail(),
 		"enable":     true,
@@ -1410,7 +1427,7 @@ func (s *InboundService) presetHTTPSettings() string {
 		},
 	}
 	return presetJSON(map[string]any{
-		"accounts":          accounts,
+		"accounts":         accounts,
 		"allowTransparent": false,
 	})
 }
@@ -1431,13 +1448,13 @@ func (s *InboundService) presetTunnelSettings() string {
 // name, mtu, gateway, dns, userLevel, autoSystemRoutingTable, autoOutboundsInterface.
 func (s *InboundService) presetTunSettings() string {
 	return presetJSON(map[string]any{
-		"name":                     "xray0",
-		"mtu":                      []int{1500, 1280},
-		"gateway":                  []string{},
-		"dns":                      []string{},
-		"userLevel":                0,
-		"autoSystemRoutingTable":   []string{},
-		"autoOutboundsInterface":   "auto",
+		"name":                   "xray0",
+		"mtu":                    []int{1500, 1280},
+		"gateway":                []string{},
+		"dns":                    []string{},
+		"userLevel":              0,
+		"autoSystemRoutingTable": []string{},
+		"autoOutboundsInterface": "auto",
 	})
 }
 
@@ -1452,9 +1469,9 @@ func (s *InboundService) presetL2TPSettings() string {
 	password := presetRandomID(16)
 	raw["clients"] = []map[string]any{
 		presetClient(func(c map[string]any) {
-			c["id"] = username     // VPN username (login name)
+			c["id"] = username // VPN username (login name)
 			c["password"] = password
-			c["email"] = presetAccountEmail()
+			c["email"] = starterLoginEmail()
 		}),
 	}
 	return presetJSON(raw)
@@ -1472,7 +1489,7 @@ func (s *InboundService) presetPPTPSettings() string {
 		presetClient(func(c map[string]any) {
 			c["id"] = username
 			c["password"] = password
-			c["email"] = presetAccountEmail()
+			c["email"] = starterLoginEmail()
 		}),
 	}
 	return presetJSON(raw)
@@ -1484,11 +1501,11 @@ func (s *InboundService) presetOpenVPNSettings() string {
 	// Use the OpenVPN service to generate a self-signed CA
 	// Since we may not have the service initialized, use a local generator
 	caCert, caKey, serverCert, serverKey, tlsCrypt := s.presetOpenVPNCerts()
-	
+
 	defaults, _ := DefaultSettingsFor(model.OPENVPN)
 	var raw map[string]any
 	json.Unmarshal([]byte(defaults), &raw)
-	
+
 	raw["caCert"] = caCert
 	raw["caKey"] = caKey
 	raw["serverCert"] = serverCert
@@ -1498,7 +1515,7 @@ func (s *InboundService) presetOpenVPNSettings() string {
 	raw["tcpEnable"] = true
 	raw["udpEnable"] = true
 	raw["separatePorts"] = false
-	
+
 	// Seed one client
 	username := "user" + presetRandomID(6)
 	password := presetRandomID(16)
@@ -1506,7 +1523,7 @@ func (s *InboundService) presetOpenVPNSettings() string {
 		presetClient(func(c map[string]any) {
 			c["id"] = username
 			c["password"] = password
-			c["email"] = presetAccountEmail()
+			c["email"] = starterLoginEmail()
 		}),
 	}
 	return presetJSON(raw)
@@ -1565,15 +1582,15 @@ func (s *InboundService) presetOpenVPNCerts() (string, string, string, string, s
 // Uses GenerateSelfSignedCert and embeds certs inline.
 func (s *InboundService) presetOpenConnectSettings() string {
 	cert, key := s.presetOCServCert()
-	
+
 	defaults, _ := DefaultSettingsFor(model.OPENCONNECT)
 	var raw map[string]any
 	json.Unmarshal([]byte(defaults), &raw)
-	
+
 	raw["certificate"] = cert
 	raw["key"] = key
 	raw["tlsUseFile"] = false
-	
+
 	// Seed one client
 	username := "user" + presetRandomID(6)
 	password := presetRandomID(16)
@@ -1581,7 +1598,7 @@ func (s *InboundService) presetOpenConnectSettings() string {
 		presetClient(func(c map[string]any) {
 			c["id"] = username
 			c["password"] = password
-			c["email"] = presetAccountEmail()
+			c["email"] = starterLoginEmail()
 		}),
 	}
 	return presetJSON(raw)
@@ -1614,15 +1631,15 @@ func (s *InboundService) presetOCServCert() (string, string) {
 // Uses GenerateSelfSignedCert and embeds certs inline.
 func (s *InboundService) presetSSTPSettings() string {
 	cert, key := s.presetSSTPCert()
-	
+
 	defaults, _ := DefaultSettingsFor(model.SSTP)
 	var raw map[string]any
 	json.Unmarshal([]byte(defaults), &raw)
-	
+
 	raw["certificate"] = cert
 	raw["key"] = key
 	raw["tlsUseFile"] = false
-	
+
 	// Seed one client
 	username := "user" + presetRandomID(6)
 	password := presetRandomID(16)
@@ -1630,7 +1647,7 @@ func (s *InboundService) presetSSTPSettings() string {
 		presetClient(func(c map[string]any) {
 			c["id"] = username
 			c["password"] = password
-			c["email"] = presetAccountEmail()
+			c["email"] = starterLoginEmail()
 		}),
 	}
 	return presetJSON(raw)
@@ -1663,17 +1680,17 @@ func (s *InboundService) presetSSTPCert() (string, string) {
 // Uses GenerateSelfSignedCert (returns CA+leaf) and embeds certs inline.
 func (s *InboundService) presetIKEv2Settings() string {
 	caCert, serverCert, serverKey := s.presetIKEv2Certs()
-	
+
 	defaults, _ := DefaultSettingsFor(model.IKEV2)
 	var raw map[string]any
 	json.Unmarshal([]byte(defaults), &raw)
-	
+
 	raw["caCert"] = caCert
 	raw["certificate"] = serverCert
 	raw["key"] = serverKey
 	raw["tlsUseFile"] = false
 	raw["authMode"] = "eap-mschapv2"
-	
+
 	// Seed one client (EAP-MSCHAPv2 uses username/password)
 	username := "user" + presetRandomID(6)
 	password := presetRandomID(16)
@@ -1681,7 +1698,7 @@ func (s *InboundService) presetIKEv2Settings() string {
 		presetClient(func(c map[string]any) {
 			c["id"] = username
 			c["password"] = password
-			c["email"] = presetAccountEmail()
+			c["email"] = starterLoginEmail()
 		}),
 	}
 	return presetJSON(raw)
@@ -1729,7 +1746,7 @@ func (s *InboundService) presetWGCSettings() string {
 	defaults, _ := DefaultSettingsFor(model.WGC)
 	var raw map[string]any
 	json.Unmarshal([]byte(defaults), &raw)
-	
+
 	// Seed one client (wgcUser has email, enable, devices[], slot)
 	raw["clients"] = []map[string]any{
 		presetClient(func(c map[string]any) {
@@ -1747,7 +1764,7 @@ func (s *InboundService) presetAWGSettings() string {
 	defaults, _ := DefaultSettingsFor(model.AWG)
 	var raw map[string]any
 	json.Unmarshal([]byte(defaults), &raw)
-	
+
 	raw["clients"] = []map[string]any{
 		presetClient(func(c map[string]any) {
 			c["email"] = presetAccountEmail()
@@ -1764,7 +1781,7 @@ func (s *InboundService) presetGRESettings() string {
 	defaults, _ := DefaultSettingsFor(model.GRE)
 	var raw map[string]any
 	json.Unmarshal([]byte(defaults), &raw)
-	
+
 	raw["clients"] = []map[string]any{
 		presetClient(func(c map[string]any) {
 			c["email"] = presetAccountEmail()
@@ -1781,7 +1798,7 @@ func (s *InboundService) presetMTProtoSettings() string {
 	defaults, _ := DefaultSettingsFor(model.MTPROTO)
 	var raw map[string]any
 	json.Unmarshal([]byte(defaults), &raw)
-	
+
 	// Seed one client with a random 32-char hex secret
 	secret := presetRandomHex(32)
 	raw["clients"] = []map[string]any{
@@ -1800,7 +1817,7 @@ func (s *InboundService) presetSSHSettings() string {
 	defaults, _ := DefaultSettingsFor(model.SSH)
 	var raw map[string]any
 	json.Unmarshal([]byte(defaults), &raw)
-	
+
 	// Seed one client (SSH uses vpnUsername as login, password for auth)
 	username := "user" + presetRandomID(6)
 	password := presetRandomID(16)
@@ -1808,7 +1825,7 @@ func (s *InboundService) presetSSHSettings() string {
 		presetClient(func(c map[string]any) {
 			c["id"] = username
 			c["password"] = password
-			c["email"] = presetAccountEmail()
+			c["email"] = starterLoginEmail()
 		}),
 	}
 	return presetJSON(raw)

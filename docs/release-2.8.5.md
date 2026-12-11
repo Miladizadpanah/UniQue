@@ -87,3 +87,21 @@ federation provisioning, and pairing forget on node delete.
   login name and a password; a second account on a PSK/EAP-TLS IKEv2 inbound is
   refused; `validateInboundConfig` rejects TLS with no certificate and accepts
   reality, plain tcp, an inline cert and a real certificate file.
+
+## The starter account, and why the client list had strangers in it
+
+| # | Symptom (live) | Cause | Fix |
+|---|---|---|---|
+| 6 | An inbound created from the Add Inbound form had no account at all: nothing to connect with and no subscription link to hand out until the client form was also opened | only the presets seeded an account | the Add form seeds one starter account: a working inbound the moment it exists |
+| 7 | Every preset added a new `preset-xxxxxxxx` account, so five inbounds put five strangers in the client list and the operator could not tell them from customers | the seeded email was minted per inbound | ONE account, `starter`, attached to every new inbound — one row, one quota, one subscription link; the credential VPNs keep a per-inbound starter because their login name is unique panel-wide and cannot be shared |
+
+A second inbound renders the starter from the stored account
+(`BindSeededClientsToAccounts`), not from a fresh credential: an account carries
+ONE uuid, so minting a new one would rotate it and leave every other membership
+serving the old value.
+
+## Regression tests added (this pass)
+
+- `web/service/starter_client_test.go` — a new inbound gets exactly one
+  `starter`; a supplied client list is untouched; a second inbound reuses the
+  stored account's uuid and subId instead of rotating them.

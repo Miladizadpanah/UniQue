@@ -13,6 +13,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/logger"
+	"github.com/mhsanaei/3x-ui/v2/util/common"
 	"github.com/mhsanaei/3x-ui/v2/xray"
 
 	"go.uber.org/atomic"
@@ -805,6 +806,22 @@ func (s *XrayService) RestartXray(isForce bool) error {
 		}
 	}
 
+	// Ask the core whether it will take this configuration BEFORE the running one
+	// is stopped. The whole "I added an inbound and every other one stopped"
+	// failure is here: without this the panel stops a working core to start a
+	// config the core refuses, and leaves the box with nothing. A refused config
+	// now answers the save with the core's own words, and the core that is
+	// running keeps serving every other inbound untouched.
+	if err := xray.ValidateConfig(xrayConfig); err != nil {
+		logger.Error("refusing to restart Xray on a configuration the core rejected (the running core is left running): ", err)
+		return common.NewError("the core rejected the new configuration, so the running service was left untouched:", err)
+	}
+
+	var previousConfig *xray.Config
+	if p != nil {
+		previousConfig = p.GetConfig()
+	}
+
 	if s.IsXrayRunning() {
 		if !isForce && p.GetConfig().Equals(xrayConfig) && !isNeedXrayRestart.Load() {
 			logger.Debug("It does not need to restart Xray")
@@ -815,9 +832,20 @@ func (s *XrayService) RestartXray(isForce bool) error {
 
 	p = xray.NewProcess(xrayConfig)
 	result = ""
-	err = p.Start()
-	if err != nil {
-		return err
+	if startErr := p.Start(); startErr != nil {
+		// The old core is already stopped, so a failure here must be papered over:
+		// bring the configuration that WAS working back up rather than leaving the
+		// box with no core at all.
+		if previousConfig != nil {
+			logger.Warning("starting the new Xray configuration failed; restoring the previous one: ", startErr)
+			restored := xray.NewProcess(previousConfig)
+			if restoreErr := restored.Start(); restoreErr != nil {
+				logger.Error("restoring the previous Xray configuration also failed: ", restoreErr)
+			} else {
+				p = restored
+			}
+		}
+		return startErr
 	}
 
 	// A carrier tun belongs to the panel but is attached by the core, and stopping the

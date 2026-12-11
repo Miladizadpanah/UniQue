@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -130,10 +131,61 @@ type Server struct {
 
 	wsHub *websocket.Hub
 
-	cron *cron.Cron
+	cron     *cron.Cron
+	schedule *guardedJobs
 
 	ctx    context.Context
 	cancel context.CancelFunc
+}
+
+// guardedCron wraps a scheduler so every job it runs is protected from its own
+// panic. robfig/cron executes each job on a bare goroutine: no recover, and a
+// panic there is fatal to the process. Since this panel's own children — Xray
+// and every VPN daemon — are MANAGEED by that process, a panic in any job takes
+// the whole service down: the panel, the core, and every inbound on the box.
+//
+// The live hub proved it: a metrics tick that handed a negative delta to a
+// prometheus counter panicked with "counter cannot decrease in value", and the
+// panel stopped. The panic is now contained per job instead, so the job dies
+// and the panel lives.
+type guardedJobs struct {
+	*cron.Cron
+}
+
+// guardedCron returns the wrapper. The concrete scheduler is attached by
+// Server.Start once it has been built, because the pane's location setting is
+// needed to construct it.
+func guardedCron() *guardedJobs {
+	return &guardedJobs{}
+}
+
+// AddJob schedules a job that survives its own panic.
+func (g *guardedJobs) AddJob(spec string, cmd cron.Job) (cron.EntryID, error) {
+	if g.Cron == nil {
+		return 0, fmt.Errorf("scheduler not started")
+	}
+	return g.Cron.AddJob(spec, cron.FuncJob(guard("job", func() { cmd.Run() })))
+}
+
+// AddFunc schedules a function that survives its own panic.
+func (g *guardedJobs) AddFunc(spec string, fn func()) (cron.EntryID, error) {
+	if g.Cron == nil {
+		return 0, fmt.Errorf("scheduler not started")
+	}
+	return g.Cron.AddFunc(spec, guard("job", fn))
+}
+
+// guard turns a job body into one that logs and drops its own panic instead of
+// taking the process down with it.
+func guard(name string, fn func()) func() {
+	return func() {
+		defer func() {
+			if r := recover(); r != nil {
+				logger.Errorf("PANIC in %s (recovered, the panel keeps running): %v\n%s", name, r, debug.Stack())
+			}
+		}()
+		fn()
+	}
 }
 
 // NewServer creates a new web server instance with a cancellable context.
@@ -366,6 +418,19 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 // startTask schedules background jobs (Xray checks, traffic jobs, cron
 // jobs) which the panel relies on for periodic maintenance and monitoring.
 func (s *Server) startTask() {
+	// Every job below runs on one of cron's own goroutines. A panic in ANY of
+	// them is not a failed job, it is the end of the process: robfig/cron runs
+	// each job on a plain goroutine with no recover, so the panic unwinds the
+	// runtime, systemd sees the panel exit, and Xray — a CHILD of the panel —
+	// dies with it. The live hub did exactly this every few hours on a metrics
+	// tick that panicked over "counter cannot decrease in value", dropping the
+	// panel, the core and every inbound on the box for a handful of seconds.
+	//
+	// So the scheduler itself is the safety: a job that panics is logged and
+	// dropped, and the panel keeps running. One broken job must never be the
+	// price of a working one. The scheduler is attached in Start(), once the
+	// location setting is known, so the jobs below are all scheduled on it.
+	//
 	// Before ANY Init* below touches the host: work out what on this box was already
 	// here and what vpn-ui put here, and write it down. The Init* calls create netdevs
 	// and rewrite shared config files, and the reconcilers that follow delete whatever
@@ -430,14 +495,14 @@ func (s *Server) startTask() {
 		logger.Warning("start xray failed:", err)
 	}
 	// Check whether xray is running every second
-	s.cron.AddJob("@every 1s", job.NewCheckXrayRunningJob())
+	s.schedule.AddJob("@every 1s", job.NewCheckXrayRunningJob())
 
 	// Apply a requested Xray restart once the change that asked for it has settled.
 	// Ticks every second because the wait is user-visible: mtproto/ssh clients cannot
 	// use the proxy until their account reaches Xray's socks inbound, which only a
 	// restart applies. IsRestartDueAndSetFalse holds the actual debounce, so a burst of
 	// edits is still one restart.
-	s.cron.AddFunc("@every 1s", func() {
+	s.schedule.AddFunc("@every 1s", func() {
 		if s.xrayService.IsRestartDueAndSetFalse() {
 			err := s.xrayService.RestartXray(false)
 			if err != nil {
@@ -459,27 +524,27 @@ func (s *Server) startTask() {
 	// UI), and it is affordable only because the writer is gated on a dirty flag armed
 	// from the inbounds table itself, so an idle second costs one atomic load.
 	service.RegisterSpeedLimitInvalidation()
-	s.cron.AddFunc("@every 1s", service.WriteSpeedLimitsIfDirty)
+	s.schedule.AddFunc("@every 1s", service.WriteSpeedLimitsIfDirty)
 
 	// Ensure Xray keeps its per-VPN dokodemo ports bound (rebinds after a rare
 	// silent bind failure on restart, so L2TP/PPTP/OpenVPN internet self-heals)
-	s.cron.AddJob("@every 20s", job.NewCheckVpnDokodemoJob())
+	s.schedule.AddJob("@every 20s", job.NewCheckVpnDokodemoJob())
 
 	go func() {
 		time.Sleep(time.Second * 5)
 		// Statistics every 10 seconds, start the delay for 5 seconds for the first time, and staggered with the time to restart xray
-		s.cron.AddJob("@every 10s", job.NewXrayTrafficJob(&s.radiusService))
+		s.schedule.AddJob("@every 10s", job.NewXrayTrafficJob(&s.radiusService))
 	}()
 
 	// Clean stale RADIUS sessions every 60 seconds
-	s.cron.AddFunc("@every 60s", func() {
+	s.schedule.AddFunc("@every 60s", func() {
 		s.radiusService.CleanStaleSessions()
 	})
 
 	// Multi-node: poll the registered remote panels and refresh their health
 	// snapshots. A no-op when no node is registered, so single-node installs
 	// pay nothing for it.
-	s.cron.AddJob("@every 60s", job.NewCheckNodesJob())
+	s.schedule.AddJob("@every 60s", job.NewCheckNodesJob())
 
 	// Native tunnel engine: bring up every ENABLED tunnel this panel owns,
 	// then run the watchdog that marks a wedged link "stalled". Both are no-ops
@@ -487,7 +552,7 @@ func (s *Server) startTask() {
 	if err := tunnel.DefaultManager().StartAll(); err != nil {
 		logger.Warning("tunnel engine start:", err)
 	}
-	s.cron.AddJob("@every 30s", job.NewTunnelWatchdogJob())
+	s.schedule.AddJob("@every 30s", job.NewTunnelWatchdogJob())
 
 	// Node heartbeat: the PUSH side of the same telemetry. This panel, when
 	// configured as a node of a hub, reports its gauges every 30s instead of
@@ -495,14 +560,14 @@ func (s *Server) startTask() {
 	// pushing goes stale-offline even while its poll endpoint still answers.
 	// Both halves are no-ops without configuration, so single-node installs pay
 	// nothing for them either.
-	s.cron.AddJob("@every 30s", job.NewNodeHeartbeatJob())
+	s.schedule.AddJob("@every 30s", job.NewNodeHeartbeatJob())
 	// Incoming connection requests: drop the requests whose hub no longer
 	// exists (unmatched by the node registry and silent past the retention
 	// window), so the Nodes page's incoming table cannot keep listing hubs
 	// that were removed from the fleet. A live hub polls every 60s and stamps
 	// the row, so an active approval is never touched.
-	s.cron.AddJob("@every 30s", job.NewNodePairingCleanupJob())
-	s.cron.AddFunc("@every 30s", func() {
+	s.schedule.AddJob("@every 30s", job.NewNodePairingCleanupJob())
+	s.schedule.AddFunc("@every 30s", func() {
 		var ns service.NodeService
 		// Three missed 30s beats (90s) is the "the node is down" call: the poll
 		// already covers the non-pushing case, this tightens the pushing case.
@@ -514,10 +579,10 @@ func (s *Server) startTask() {
 	// The 60s node poll also prunes the retention window on its cadence: a
 	// 30s beat kept for 24h is 288 rows/node, and the pruner drops the stale
 	// tail so the table stays bounded. Both are no-ops without configuration.
-	s.cron.AddFunc("@every 30s", func() {
+	s.schedule.AddFunc("@every 30s", func() {
 		service.RecordLocalMetrics()
 	})
-	s.cron.AddFunc("@every 60s", func() {
+	s.schedule.AddFunc("@every 60s", func() {
 		service.PruneNodeMetrics()
 		// Prune stale user-session rows on the same tick: a session cookie
 		// that has expired leaves a log row that will never be read again,
@@ -537,32 +602,32 @@ func (s *Server) startTask() {
 	// the most recent N, so the table stays small no matter how long the
 	// panel runs. No-op without configuration: a panel with no tunnels pays
 	// nothing for it.
-	s.cron.AddFunc("@every 30s", func() {
+	s.schedule.AddFunc("@every 30s", func() {
 		job.PruneTunnelHealthEvents()
 	})
 
 	// Prometheus exporter: refresh the hub's own gauges on the same cadence.
 	// Reads live counters from the database (total traffic + cores up) and
 	// pushes them to the /panel/metrics endpoint. Cheap, read-only.
-	s.cron.AddFunc("@every 60s", func() {
+	s.schedule.AddFunc("@every 60s", func() {
 		refreshPrometheusPanelGauges()
 	})
 
 	// check client ips from log file every 10 sec
-	s.cron.AddJob("@every 10s", job.NewCheckClientIpJob())
+	s.schedule.AddJob("@every 10s", job.NewCheckClientIpJob())
 
 	// check client ips from log file every day
-	s.cron.AddJob("@daily", job.NewClearLogsJob())
+	s.schedule.AddJob("@daily", job.NewClearLogsJob())
 
 	// Inbound traffic reset jobs
 	// Run every hour
-	s.cron.AddJob("@hourly", job.NewPeriodicTrafficResetJob("hourly"))
+	s.schedule.AddJob("@hourly", job.NewPeriodicTrafficResetJob("hourly"))
 	// Run once a day, midnight
-	s.cron.AddJob("@daily", job.NewPeriodicTrafficResetJob("daily"))
+	s.schedule.AddJob("@daily", job.NewPeriodicTrafficResetJob("daily"))
 	// Run once a week, midnight between Sat/Sun
-	s.cron.AddJob("@weekly", job.NewPeriodicTrafficResetJob("weekly"))
+	s.schedule.AddJob("@weekly", job.NewPeriodicTrafficResetJob("weekly"))
 	// Run once a month, midnight, first of month
-	s.cron.AddJob("@monthly", job.NewPeriodicTrafficResetJob("monthly"))
+	s.schedule.AddJob("@monthly", job.NewPeriodicTrafficResetJob("monthly"))
 
 	// Renew the managed TLS certificate when it comes due. This is the only renewal
 	// scheduler on the box: acme.sh's own cron is deliberately not installed, because
@@ -575,7 +640,7 @@ func (s *Server) startTask() {
 	// completely unrelated setting is exactly the kind of failure nobody notices
 	// until TLS is already dead.
 	sslRenewJob := job.NewCheckSSLRenewJob()
-	s.cron.AddJob(job.SSLRenewSchedule, sslRenewJob)
+	s.schedule.AddJob(job.SSLRenewSchedule, sslRenewJob)
 
 	go func() {
 		// cron's first "@every" tick is one whole interval away, so without this a box
@@ -595,7 +660,7 @@ func (s *Server) startTask() {
 	// restart. Placed above the Telegram block for the same reason the SSL job is:
 	// that block returns early on a bad tgbot cron string.
 	geofileJob := job.NewUpdateGeofileJob()
-	s.cron.AddJob(job.GeofileUpdateSchedule, geofileJob)
+	s.schedule.AddJob(job.GeofileUpdateSchedule, geofileJob)
 
 	go func() {
 		// Same reasoning as the SSL startup run above: cron's first "@every" tick is a
@@ -616,7 +681,7 @@ func (s *Server) startTask() {
 		}
 		j := job.NewLdapSyncJob()
 		// job has zero-value services with method receivers that read settings on demand
-		s.cron.AddJob(runtime, j)
+		s.schedule.AddJob(runtime, j)
 	}
 
 	// Make a traffic condition every day, 8:30
@@ -632,19 +697,19 @@ func (s *Server) startTask() {
 			runtime = "@daily"
 		}
 		logger.Infof("Tg notify enabled,run at %s", runtime)
-		_, err = s.cron.AddJob(runtime, job.NewStatsNotifyJob())
+		_, err = s.schedule.AddJob(runtime, job.NewStatsNotifyJob())
 		if err != nil {
 			logger.Warningf("Add NewStatsNotifyJob: failed to schedule runtime %q: %v", runtime, err)
 			return
 		}
 
 		// check for Telegram bot callback query hash storage reset
-		s.cron.AddJob("@every 2m", job.NewCheckHashStorageJob())
+		s.schedule.AddJob("@every 2m", job.NewCheckHashStorageJob())
 
 		// Check CPU load and alarm to TgBot if threshold passes
 		cpuThreshold, err := s.settingService.GetTgCpu()
 		if (err == nil) && (cpuThreshold > 0) {
-			s.cron.AddJob("@every 10s", job.NewCheckCpuJob())
+			s.schedule.AddJob("@every 10s", job.NewCheckCpuJob())
 		}
 	} else {
 		s.cron.Remove(entry)
@@ -688,6 +753,10 @@ func (s *Server) Start() (err error) {
 	}
 	s.cron = cron.New(cron.WithLocation(loc), cron.WithSeconds())
 	s.cron.Start()
+	// The guarded scheduler wraps that same instance, so every Add* below runs
+	// its body under guard() and a panic in one job cannot end the process.
+	s.schedule = guardedCron()
+	s.schedule.Cron = s.cron
 
 	s.customGeoService = service.NewCustomGeoService()
 

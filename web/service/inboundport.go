@@ -23,6 +23,13 @@ import (
 // already hold it — another inbound, the panel itself, or some unrelated process on
 // the host — and a clash is reported as an error on save instead.
 
+// derivedDoorPortBase is the base of the loopback port every non-Xray protocol
+// gets as its paired door inside Xray (GetTproxyPort/GetSocksPort both return
+// 12300 + the inbound's id). Xray opens it beside the inbound itself and a
+// second inbound on that port makes the core refuse the whole config, so it is
+// claimed here too.
+const derivedDoorPortBase = 12300
+
 // portClaim is one socket an inbound will try to open. Label names it in an error
 // message when a protocol binds more than one port, and is empty for the main port.
 type portClaim struct {
@@ -57,7 +64,10 @@ func inboundPortClaims(inbound *model.Inbound) []portClaim {
 
 	switch inbound.Protocol {
 	case model.GRE, model.L2TP, model.PPTP, model.IKEV2:
-		return nil
+		// Their own port column binds nothing, but the door Xray injects for them
+		// (12300 + id) is real: two inbounds on that loopback port and the core
+		// refuses the whole config, which takes every other inbound down.
+		return derivedDoorClaims(inbound)
 
 	case model.OPENVPN:
 		// Two instances, and either can be switched off. With separatePorts unset the
@@ -109,7 +119,38 @@ func inboundPortClaims(inbound *model.Inbound) []portClaim {
 			}
 		}
 	}
-	return []portClaim{{port: inbound.Port, network: network}}
+	claims := []portClaim{{port: inbound.Port, network: network}}
+	// The paired door Xray injects for this protocol (dokodemo-door for the
+	// TPROXY relays, socks for mtproto/ssh). Xray opens it beside the inbound
+	// itself and a second inbound on that port means the core refuses the WHOLE
+	// config, so the port is claimed here as well — the same treatment the
+	// inbound's own port gets.
+	claims = append(claims, derivedDoorClaims(inbound)...)
+	return claims
+}
+
+// derivedXrayPort is the loopback port the generated config opens beside this
+// inbound: the paired door that steers the protocol into Xray. Every protocol
+// that is not itself Xray-native gets one, and they are all keyed off the
+// inbound id, which is why they never appear in the port column the form binds.
+func derivedXrayPort(inbound *model.Inbound) int {
+	if inbound == nil || !hasDerivedXrayInbound(inbound.Protocol) {
+		return 0
+	}
+	return derivedDoorPortBase + inbound.Id
+}
+
+// derivedDoorClaims claims only the paired door, for a protocol whose own port
+// column binds nothing.
+func derivedDoorClaims(inbound *model.Inbound) []portClaim {
+	port := derivedXrayPort(inbound)
+	if port <= 0 || inbound.Id <= 0 {
+		return nil
+	}
+	return []portClaim{
+		{port: port, network: "tcp", label: "paired door"},
+		{port: port, network: "udp", label: "paired door"},
+	}
 }
 
 // checkPortConflicts refuses an inbound whose ports cannot actually be bound.

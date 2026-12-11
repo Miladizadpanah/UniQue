@@ -14,11 +14,8 @@ type DonateEntry struct {
 // pinned by TestDonateAddressesMatchReadme, which fails the build if the two
 // ever drift. Edit the README and this list together; the test names the diff.
 var donateAddresses = []DonateEntry{
-	{"USDC-Polygon", "0xdC2Ab962954e8fA1502C44656c5A32CF2979568C"},
-	{"USDT-BEP20", "0xdC2Ab962954e8fA1502C44656c5A32CF2979568C"},
-	{"USDT-TRC20", "TXEhckDXtdLGAjP5PZXfNnQjPHzEVTcBmR"},
-	{"TRX", "TXEhckDXtdLGAjP5PZXfNnQjPHzEVTcBmR"},
-	{"LTC", "ltc1qmapmnuf6cq9x679nmu0k4uyq779mxxcwnkgdll"},
-	{"BTC", "bc1q62w7lyndzndsp74vj4dsayvun8xnapzq6hx5ea"},
-	{"ETH", "0xdC2Ab962954e8fA1502C44656c5A32CF2979568C"},
+	{"USDT-BEP20", "0xC26dbBB64eA5AD8BfF1cFa6063eEC2660bD8167d"},
+	{"USDT-TRC20", "TPdzJd2N13ziufwsYtroD5GsWPJ5ca65bC"},
+	{"USDT-ERC20", "0xC26dbBB64eA5AD8BfF1cFa6063eEC2660bD8167d"},
+	{"TRON", "TPdzJd2N13ziufwsYtroD5GsWPJ5ca65bC"},
 }

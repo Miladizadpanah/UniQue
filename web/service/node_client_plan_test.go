@@ -7,6 +7,22 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 )
 
+// The account layer (the node's own accounts row and subscription) only answers
+// from its tables once the backfill flag is set, so a test that asserts a row
+// landed there has to flip it first — a fresh database is exactly "not yet
+// migrated".
+func accountsMigrated(t *testing.T) {
+	t.Helper()
+	db := database.GetDB()
+	if db == nil {
+		return
+	}
+	var count int64
+	if err := db.Model(&model.Setting{}).Where("key = ?", accountsMigratedKey).Count(&count).Error; err != nil || count == 0 {
+		db.Create(&model.Setting{Key: accountsMigratedKey, Value: "1"})
+	}
+}
+
 // A hub-provisioned account on a node must be the SAME account the hub holds:
 // the credential it owns, its subscription key and its limit overrides, not a
 // stranger with a matching label. These pin the two sides of that: the plan
@@ -14,6 +30,7 @@ import (
 
 func TestNodeAddClientCarriesTheHubsCredential(t *testing.T) {
 	svc := newInboundDB(t)
+	accountsMigrated(t)
 	// A vless inbound the hub cloned to the node: the credential the hub owns is
 	// the customer's uuid, and the node's copy must hold it, not re-mint one.
 	inbound := seedInboundWithClients(t, model.VLESS, 46201, []map[string]any{})
@@ -74,6 +91,7 @@ func TestNodeAddClientCarriesTheHubsCredential(t *testing.T) {
 // re-sends a plan with blank credentials, and the node keeps its login.
 func TestNodeUpdateKeepsTheNodeMintedCredential(t *testing.T) {
 	svc := newInboundDB(t)
+	accountsMigrated(t)
 	inbound := seedInboundWithClients(t, model.L2TP, 41101, []map[string]any{})
 
 	client, err := svc.NodeAddClient(NodeClientCreate{
@@ -112,6 +130,7 @@ func TestNodeUpdateKeepsTheNodeMintedCredential(t *testing.T) {
 // same login the customer imports from the hub.
 func TestNodeUpdateMovesTheHubsCredential(t *testing.T) {
 	svc := newInboundDB(t)
+	accountsMigrated(t)
 	inbound := seedInboundWithClients(t, model.L2TP, 41101, []map[string]any{})
 
 	// The account the hub owns: the login name it chose and its password.
@@ -152,8 +171,11 @@ func TestNodeUpdateMovesTheHubsCredential(t *testing.T) {
 // the node mints its own in that case.
 func TestNodeAddClientShadowsocksKeyValidity(t *testing.T) {
 	svc := newInboundDB(t)
+	accountsMigrated(t)
 	// A gcm inbound with a cipher: a key the hub sent must be valid for it.
-	inbound := seedInboundWithClients(t, model.Shadowsocks, 44401, []map[string]any{})
+	inbound := seedInboundWithClients(t, model.Shadowsocks, 44401, []map[string]any{
+		{"method": "2022-blake3-aes-128-gcm"},
+	})
 	// The inbound's method decides the key length; the hub's key is accepted
 	// only when it already fits. The plan carries one that does.
 	client, err := svc.NodeAddClient(NodeClientCreate{

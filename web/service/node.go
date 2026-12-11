@@ -950,6 +950,9 @@ func nodeAPIRoundTrip(n *model.Node, method, path string, body any, out any) err
 // link generator needs: protocol, port, listen, stream settings and the full
 // settings blob (which carries each account's credential).
 func (s *NodeService) RemoteInbounds(n *model.Node) ([]model.Inbound, error) {
+	if stubRemoteInbounds != nil {
+		return stubRemoteInbounds(n)
+	}
 	var out []model.Inbound
 	if err := nodeAPIRoundTrip(n, http.MethodGet, nodeInboundsPath, nil, &out); err != nil {
 		return nil, err
@@ -1085,6 +1088,9 @@ func (s *NodeService) RemoteClients(n *model.Node, inboundId int) ([]NodeClientI
 // node's own panel API (persistent + live-applied THERE) and returns the
 // account plus the inbound it landed on; the caller snapshots that inbound.
 func (s *NodeService) RemoteCreateClient(n *model.Node, req NodeClientCreate) (*NodeClientResult, error) {
+	if stubRemoteCreateClient != nil {
+		return stubRemoteCreateClient(n, req)
+	}
 	var res NodeClientResult
 	if err := nodeAPIRoundTrip(n, http.MethodPost, nodeClientsPath, req, &res); err != nil {
 		return nil, err
@@ -1096,6 +1102,14 @@ func (s *NodeService) RemoteCreateClient(n *model.Node, req NodeClientCreate) (*
 // "inbound no longer exists" branch can be exercised without a live node. Nil
 // in production and in every other test.
 var stubRemoteDeleteClient func(n *model.Node, inboundId int, email string) error
+
+// stubRemoteCreateClient and stubRemoteInbounds do the same for the sync path:
+// the vanished-inbound repair reads the node's inbound list and re-provisions
+// the account, and both round trips are stubbed in tests. Nil in production.
+var (
+	stubRemoteCreateClient func(n *model.Node, req NodeClientCreate) (*NodeClientResult, error)
+	stubRemoteInbounds     func(n *model.Node) ([]model.Inbound, error)
+)
 
 // RemoteDeleteClient removes one account (by email) from a node inbound.
 func (s *NodeService) RemoteDeleteClient(n *model.Node, inboundId int, email string) error {
@@ -1912,7 +1926,25 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 				Enable:     &enable,
 			})
 			if cerr != nil {
-				return fmt.Errorf("node %s: %v", node.Name, cerr)
+				// The node no longer has the inbound this row names.
+				//
+				// Found on a live hub, on every edit of a client whose node
+				// inbound had been deleted on the node: the hub answered
+				// "node NL: ... (inbound not found: 45)" and the operator could
+				// not save the client at all — the local account was already
+				// written, the error was about an inbound that no longer exists,
+				// and it came back on EVERY save forever. A row naming an inbound
+				// the node does not have describes an account that cannot exist
+				// there, so it is repaired (remapped when the node still serves
+				// that port) or dropped — exactly what the delete path already
+				// does, and for the same reason.
+				if !nodeInboundMissing(cerr) {
+					return fmt.Errorf("node %s: %v", node.Name, cerr)
+				}
+				if rerr := s.repairVanishedNodeInbound(existing, node, totalGb, expiryTime, enable); rerr != nil {
+					return rerr
+				}
+				continue
 			}
 			// The node answers with the inbound as it now stands; keep the
 			// snapshot (and the credential, in case the node re-minted one) in
@@ -1949,6 +1981,14 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 		}
 		res, cerr := s.RemoteCreateClient(node, req)
 		if cerr != nil {
+			// A tick naming an inbound the node does not have cannot be honoured,
+			// and saying so plainly beats "inbound not found: 45": the list the
+			// form offered was fetched before the node's inbound went away, so
+			// the fix is to reopen the form and tick what is there now.
+			if nodeInboundMissing(cerr) {
+				return fmt.Errorf("node %s: inbound %d no longer exists; reopen this form to refresh the node's inbound list",
+					node.Name, r.RemoteInboundId)
+			}
 			return fmt.Errorf("node %s: %v", node.Name, cerr)
 		}
 		snapshot, _ := json.Marshal(res.Inbound)
@@ -1984,10 +2024,18 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 		}
 		removed[key] = true
 		if node, gerr := s.Get(na.NodeId); gerr == nil {
-			if derr := s.RemoteDeleteClient(node, na.RemoteInboundId, na.Email); derr != nil {
+			derr := s.RemoteDeleteClient(node, na.RemoteInboundId, na.Email)
+			if derr != nil && !nodeInboundMissing(derr) {
 				logger.Warning("node client delete on node", node.Name, ":", derr)
 				failedNodes = append(failedNodes, node.Name)
 				continue
+			}
+			if derr != nil {
+				// The inbound it was on is gone, so there is nothing left to
+				// delete: the row is dropped below instead of holding every
+				// future save hostage to an inbound that no longer exists.
+				logger.Info("node", node.Name, "no longer has inbound", na.RemoteInboundId,
+					"for", na.Email, "; the hub row goes without a remote delete")
 			}
 		}
 		if derr := s.DelNodeAccount(na.Id); derr != nil {
@@ -2055,6 +2103,80 @@ func (s *NodeService) DeleteNodeMembershipsForEmail(email string) []string {
 		}
 	}
 	return failed
+}
+
+// repairVanishedNodeInbound repairs ONE hub ownership row whose remote inbound
+// the node no longer has, during a membership sync.
+//
+// The row itself says what inbound that WAS: its snapshot carries the port, the
+// protocol and the tag the node last reported. Two cases, in the order they are
+// checked:
+//
+//  1. The node still serves that exact port and protocol — the inbound was
+//     RE-CREATED, which is what a node whose database was rebuilt, restored or
+//     re-paired looks like on this side (its rows are numbered from 1 again, so
+//     every stored id is stale at once). The account is re-provisioned there
+//     and the row moves to the new id: the customer keeps the service and the
+//     hub does not forget an account that is genuinely live.
+//  2. Nothing on that port — the inbound is gone for good, so the account cannot
+//     exist on the node either. The row is dropped, exactly what
+//     DeleteNodeMembershipsForEmail already does for the same answer.
+//
+// A node whose inbound list cannot be read is NEITHER case: the error is
+// returned so the sync fails loudly and the row is kept for a retry, rather than
+// dropping an account that may well still be live behind an unreachable node.
+func (s *NodeService) repairVanishedNodeInbound(na *model.NodeAccount, node *model.Node, totalGb, expiryTime int64, enable bool) error {
+	inbounds, ierr := s.RemoteInbounds(node)
+	if ierr != nil {
+		return fmt.Errorf("node %s: inbound %d no longer exists, and its inbound list could not be read to repair the account (%v)",
+			node.Name, na.RemoteInboundId, ierr)
+	}
+
+	var old model.Inbound
+	port, protocol := 0, ""
+	if err := json.Unmarshal([]byte(na.InboundSnapshot), &old); err == nil {
+		port, protocol = old.Port, string(old.Protocol)
+	}
+	if port != 0 {
+		for i := range inbounds {
+			if inbounds[i].Port != port || string(inbounds[i].Protocol) != protocol || !inbounds[i].Enable {
+				continue
+			}
+			res, cerr := s.RemoteCreateClient(node, NodeClientCreate{
+				InboundId:  inbounds[i].Id,
+				Email:      na.Email,
+				TotalGb:    totalGb,
+				ExpiryTime: expiryTime,
+				Enable:     &enable,
+			})
+			if cerr != nil {
+				return fmt.Errorf("node %s: %v", node.Name, cerr)
+			}
+			snapshot, _ := json.Marshal(res.Inbound)
+			newId := inbounds[i].Id
+			if res.Inbound.Id != 0 {
+				newId = res.Inbound.Id
+			}
+			if uerr := database.GetDB().Model(&model.NodeAccount{}).Where("id = ?", na.Id).
+				Updates(map[string]any{
+					"remote_inbound_id": newId,
+					"client_id":         res.Client.ID,
+					"inbound_snapshot":  string(snapshot),
+					"total_gb":          totalGb,
+					"expiry_time":       expiryTime,
+				}).Error; uerr != nil {
+				return uerr
+			}
+			logger.Info("node", node.Name, "re-created inbound", newId, "on port", port,
+				"for", na.Email, "; the hub's ownership row moved with it")
+			s.hubAccountForNode(na.Email, na.SubId, totalGb, expiryTime, enable)
+			return nil
+		}
+	}
+
+	logger.Info("node", node.Name, "no longer has inbound", na.RemoteInboundId,
+		"for", na.Email, "; dropping the ownership row it left behind")
+	return s.DelNodeAccount(na.Id)
 }
 
 // nodeInboundMissing answers "did the node tell us that inbound does not exist".

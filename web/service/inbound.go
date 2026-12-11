@@ -6839,10 +6839,22 @@ func (s *InboundService) applyPlanCredential(inbound *model.Inbound, client *mod
 	case model.L2TP, model.PPTP, model.OPENVPN, model.OPENCONNECT,
 		model.SSTP, model.IKEV2, model.SSH:
 		// The credential VPNs: the account's identity is a LOGIN NAME. The hub
-		// sends the one it owns; when it carries none, the entry's own value
-		// stands (a create is the email, an edit is the stored login).
-		set("id", strings.TrimSpace(plan.VpnUsername), &client.ID)
-		set("password", strings.TrimSpace(plan.Password), &client.Password)
+		// sends the one it owns; when it carries none, the login is the EMAIL —
+		// what the node's RADIUS record carries for an account the hub did not
+		// name, and what the node's own projector writes for a fresh one. The
+		// password falls back to the node's mint.
+		if v := strings.TrimSpace(plan.VpnUsername); v != "" {
+			client.ID = v
+		} else if client.ID == "" {
+			client.ID = client.Email
+		}
+		entry["id"] = client.ID
+		if v := strings.TrimSpace(plan.Password); v != "" {
+			client.Password = v
+		} else {
+			client.Password = mint
+		}
+		entry["password"] = client.Password
 	case model.VMESS, model.VLESS:
 		set("id", strings.TrimSpace(plan.UUID), &client.ID)
 		if sec := strings.TrimSpace(plan.Security); sec != "" {
@@ -7046,12 +7058,16 @@ func (s *InboundService) NodeAddClient(req NodeClientCreate) (model.Client, erro
 	// The account row the node's own clients page and subscription read: without
 	// it a hub-provisioned account is a client in settings.clients with no
 	// record behind it, and the destination's panel shows a different plan from
-	// the hub's row.
-	if _, err := (&AccountService{}).SaveAccountWithoutInbound(entry); err != nil {
-		// The inbound write already committed; a row the account layer could not
-		// hold is recorded, not fatal: the client still works, it is just not
-		// yet addressable from the node's own pages.
-		logger.Warning("node account row for", email, "on inbound", inbound.Id, "could not be saved:", err)
+	// the hub's row. The mirror is the SAME path the local UI's client-add uses
+	// (InboundController.syncInboundAccounts -> AccountService.SyncInboundAccounts):
+	// it upserts the account and its membership from the inbound's settings blob
+	// as it now stands, so the node's own pages answer exactly what the blob
+	// holds — never a partial or a refused row.
+	if err := (&AccountService{}).SyncInboundAccounts(database.GetDB(), inbound.Id); err != nil {
+		// The inbound write already committed; a mirror the account layer could
+		// not hold is recorded, not fatal: the client still works, it is just
+		// not yet addressable from the node's own pages.
+		logger.Warning("mirroring node inbound", inbound.Id, "for", email, "onto the accounts layer:", err)
 	}
 	// The credential VPNs are served by their own daemons, which read their
 	// accounts out of the database on their next config pass rather than through
@@ -7501,32 +7517,11 @@ func (s *InboundService) saveClientToInbound(inboundId int, client model.Client)
 	// resolve quota, expiry, subId and limits from these, not from the settings
 	// blob. A hub edit that rewrote the blob but left the row behind made the
 	// destination show a different plan from the hub — the "two sides must
-	// match" requirement, for the panel you open on the destination.
-	for i := range clients {
-		c := clients[i]
-		if c.Email == "" {
-			continue
-		}
-		entry := map[string]any{
-			"email": c.Email, "subId": c.SubID, "enable": c.Enable,
-			"totalGB": float64(c.TotalGB), "expiryTime": float64(c.ExpiryTime),
-			"reset": c.Reset, "limitIp": c.LimitIP, "tgId": c.TgID, "comment": c.Comment,
-		}
-		if c.SpeedLimitDown != nil {
-			entry["speedLimitDown"] = *c.SpeedLimitDown
-		}
-		if c.SpeedLimitUp != nil {
-			entry["speedLimitUp"] = *c.SpeedLimitUp
-		}
-		if c.UserLimitOverride != nil {
-			entry["userLimitOverride"] = *c.UserLimitOverride
-		}
-		if _, uerr := (&AccountService{}).SaveAccountWithoutInbound(entry); uerr != nil {
-			// A row the account layer refuses (a conflicting traffic row the hub
-			// owns) is recorded, not fatal: the settings blob already carries
-			// the plan, and the enforcement row above just moved it too.
-			logger.Warning("node account row for", c.Email, "could not be saved:", uerr)
-		}
+	// match" requirement, for the panel you open on the destination. The mirror
+	// is the same path the local UI's client-add uses: it upserts every account
+	// and its membership from the blob as it now stands.
+	if err := (&AccountService{}).SyncInboundAccounts(db, inboundId); err != nil {
+		logger.Warning("mirroring node inbound", inboundId, "onto the accounts layer after an edit:", err)
 	}
 	// A settings change on the node's own inbound needs a hot apply here so the
 	// node's running core sees the new quota/enabled state.

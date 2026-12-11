@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
@@ -172,12 +173,24 @@ func TestNodeUpdateMovesTheHubsCredential(t *testing.T) {
 func TestNodeAddClientShadowsocksKeyValidity(t *testing.T) {
 	svc := newInboundDB(t)
 	accountsMigrated(t)
-	// A gcm inbound with a cipher: a key the hub sent must be valid for it.
-	inbound := seedInboundWithClients(t, model.Shadowsocks, 44401, []map[string]any{
-		{"method": "2022-blake3-aes-128-gcm"},
+	// A 2022-blake3 inbound: the method is TOP-LEVEL settings (it decides the
+	// per-user key length), not a client field.
+	settings, err := json.Marshal(map[string]any{
+		"method":  "2022-blake3-aes-128-gcm",
+		"clients": []map[string]any{},
 	})
-	// The inbound's method decides the key length; the hub's key is accepted
-	// only when it already fits. The plan carries one that does.
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	inbound := &model.Inbound{
+		UserId: 1, Tag: "ss-inbound", Port: 44401,
+		Protocol: model.Shadowsocks, Enable: true, Settings: string(settings),
+	}
+	if err := database.GetDB().Create(inbound).Error; err != nil {
+		t.Fatalf("create inbound: %v", err)
+	}
+	// The hub's key is accepted only when it already fits the inbound's cipher;
+	// the plan carries one that does, so the node's copy is the same account.
 	client, err := svc.NodeAddClient(NodeClientCreate{
 		InboundId:  inbound.Id,
 		Email:      "milad@example.com",

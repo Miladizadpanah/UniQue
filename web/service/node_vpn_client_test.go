@@ -1,11 +1,13 @@
 package service
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 )
 
@@ -74,9 +76,22 @@ func TestNodeAddClientMintsALoginNameForACredentialVpnInbound(t *testing.T) {
 // writing a config that only half-loads.
 func TestNodeAddClientRefusesASecondAccountOnAPskIkev2Inbound(t *testing.T) {
 	svc := newInboundDB(t)
-	inbound := seedInboundWithClients(t, model.IKEV2, 47002, []map[string]any{
-		{"email": "first@example.com", "id": "first@example.com", "password": "p1", "enable": false},
+	settings, err := json.Marshal(map[string]any{
+		"authMode": "psk",
+		"clients": []map[string]any{
+			{"email": "first@example.com", "id": "first@example.com", "password": "p1", "enable": false},
+		},
 	})
+	if err != nil {
+		t.Fatalf("marshal settings: %v", err)
+	}
+	inbound := &model.Inbound{
+		UserId: 1, Tag: "ikev2-inbound", Port: 47002,
+		Protocol: model.IKEV2, Enable: true, Settings: string(settings),
+	}
+	if err := database.GetDB().Create(inbound).Error; err != nil {
+		t.Fatalf("create inbound: %v", err)
+	}
 
 	if _, err := svc.NodeAddClient(NodeClientCreate{
 		InboundId: inbound.Id,

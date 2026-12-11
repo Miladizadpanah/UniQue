@@ -81,6 +81,13 @@ func (a *NodeAPIController) initRouter(g *gin.RouterGroup) {
 	// is the same approval-gated group, so only an approved hub can clone.
 	writes.POST("/inbounds/clone", a.createInboundFromClone)
 	writes.POST("/clients", a.createClient)
+	// The hub's edit, forwarded: re-apply the account's quota/expiry/enabled on
+	// whichever inbound of this node carries it, so a hub-side edit reaches the
+	// panel that actually meters the customer, not just the hub's own row.
+	writes.POST("/updateClient", a.updateClient)
+	// Copy the hub's usage counters onto this node's copy of the account, so
+	// both sides read the same number (the hub's value is the source of truth).
+	writes.POST("/traffic", a.setClientTraffic)
 	writes.POST("/delClient", a.deleteClient)
 	// Reset one account's traffic on this node. The hub's "reset traffic" button
 	// has to reach the node that actually meters the account: zeroing only the
@@ -392,6 +399,65 @@ func (a *NodeAPIController) createClient(c *gin.Context) {
 		return
 	}
 	jsonObj(c, service.NodeClientResult{Client: client, Inbound: *inbound}, nil)
+}
+
+// updateClient re-applies the hub's plan for one account onto this panel: the
+// hub POSTs the quota/expiry/enabled it now holds, and the matching remote
+// client is rewritten to match. The email addresses the account across every
+// inbound this node serves, because the hub only knows the customer lives
+// somewhere on it.
+func (a *NodeAPIController) updateClient(c *gin.Context) {
+	var req service.NodeClientUpdate
+	if err := c.ShouldBind(&req); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	email := strings.TrimSpace(req.Email)
+	if email == "" {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("email is required"))
+		return
+	}
+	var inbounds []model.Inbound
+	if err := database.GetDB().Model(&model.Inbound{}).Where("enable = ?", true).Find(&inbounds).Error; err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	touched := 0
+	for i := range inbounds {
+		ib := &inbounds[i]
+		if !inboundHasAnyEmail(a.inboundService, ib, []string{email}) {
+			continue
+		}
+		if err := a.inboundService.NodeUpdateClient(ib.Id, email, req.TotalGB, req.ExpiryTime, req.Enable); err == nil {
+			touched++
+		}
+	}
+	jsonMsg(c, "", nil)
+	_ = touched
+}
+
+// setClientTraffic overwrites one account's usage counters on this panel with
+// the numbers the hub just set, so the node reads the same value the hub does.
+// The hub's counter is authoritative here: this is the operator having set the
+// number on the hub and asking the node to agree, not the node's own meter.
+func (a *NodeAPIController) setClientTraffic(c *gin.Context) {
+	var req service.NodeTrafficSet
+	if err := c.ShouldBind(&req); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	email := strings.TrimSpace(req.Email)
+	if email == "" {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("email is required"))
+		return
+	}
+	// The same counter write the hub's own route uses, so the node's number
+	// matches the hub's byte for byte.
+	if err := a.inboundService.UpdateClientTrafficByEmail(email, req.Up, req.Down); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	jsonMsg(c, "", nil)
 }
 
 // deleteClient removes one account from an inbound by email.

@@ -7123,6 +7123,119 @@ func (s *InboundService) NodeDelClientByEmail(inboundId int, email string) error
 	return err
 }
 
+// NodeUpdateClient re-applies the hub's plan for one account onto the inbound
+// it names: the quota, expiry and enabled state are written to the matching
+// remote client, so a hub-side edit lands on the node that actually serves the
+// customer. It is the node half of RemoteUpdateClient — the hub POSTs the
+// values it now holds, and this panel rewrites its own client row to match.
+//
+// The account is found by email on the NAMED inbound, which is what the hub's
+// ownership record carries: one email on two inbounds is two accounts, so the
+// hub must name the one it provisioned. A value left at zero keeps the stored
+// one (an edit that only changes `enable` must not wipe the quota).
+func (s *InboundService) NodeUpdateClient(inboundId int, email string, totalGB, expiryTime int64, enable bool) error {
+	inbound, err := s.GetInbound(inboundId)
+	if err != nil {
+		return common.NewError("inbound not found: ", inboundId)
+	}
+	clients, err := s.GetClients(inbound)
+	if err != nil {
+		return err
+	}
+	var target *model.Client
+	for i := range clients {
+		if sameEmail(clients[i].Email, email) {
+			target = &clients[i]
+			break
+		}
+	}
+	if target == nil {
+		return common.NewError("no client ", email, " on inbound ", inboundId)
+	}
+	if totalGB != 0 {
+		target.TotalGB = totalGB
+	}
+	if expiryTime != 0 {
+		target.ExpiryTime = expiryTime
+	}
+	target.Enable = enable
+	// Persist through the protocol's own settings blob so the running core sees
+	// the change the same way an operator editing the node would.
+	return s.saveClientToInbound(inboundId, *target)
+}
+
+// saveClientToInbound writes one account back into its inbound's settings and
+// mirrors it onto the enforcement rows, the way the panel's own edit path does,
+// so the change is live, not just stored.
+func (s *InboundService) saveClientToInbound(inboundId int, client model.Client) error {
+	inbound, err := s.GetInbound(inboundId)
+	if err != nil {
+		return err
+	}
+	clients, err := s.GetClients(inbound)
+	if err != nil {
+		return err
+	}
+	for i := range clients {
+		if sameEmail(clients[i].Email, client.Email) {
+			clients[i] = client
+			break
+		}
+	}
+	settings := map[string]any{}
+	if err := json.Unmarshal([]byte(inbound.Settings), &settings); err != nil {
+		return err
+	}
+	entries := make([]any, 0, len(clients))
+	for i := range clients {
+		entries = append(entries, clients[i])
+	}
+	settings["clients"] = entries
+	bs, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return err
+	}
+	db := database.GetDB()
+	// Write only the settings blob; the row's own identity (port, protocol, tag)
+	// is untouched, so this cannot collide with the port-conflict checks a full
+	// update would re-run.
+	if err := db.Model(&model.Inbound{}).Where("id = ?", inboundId).
+		Updates(map[string]any{"settings": string(bs)}).Error; err != nil {
+		return err
+	}
+	// The quota/expiry/enabled state is what the depletion sweep and the core's
+	// per-account limits read, so the enforcement row (client_traffics) must
+	// follow the settings, or the edit would persist in the blob but the node
+	// would keep enforcing the old plan until the next traffic tick.
+	db.Model(&model.Inbound{}).Where("id = ?", inboundId).First(inbound)
+	for i := range clients {
+		var ct xray.ClientTraffic
+		q := db.Where("inbound_id = ? AND email = ?", inboundId, clients[i].Email).First(&ct)
+		if q.Error != nil {
+			if q.Error != gorm.ErrRecordNotFound {
+				return q.Error
+			}
+			ct.InboundId, ct.Email = inboundId, clients[i].Email
+			ct.Up, ct.Down = 0, 0
+			ct.Total, ct.ExpiryTime, ct.Enable = clients[i].TotalGB, clients[i].ExpiryTime, clients[i].Enable
+			if err := db.Create(&ct).Error; err != nil {
+				logger.Warning("creating the enforcement row for node client", clients[i].Email, ":", err)
+				continue
+			}
+			continue
+		}
+		ct.Total, ct.ExpiryTime, ct.Enable = clients[i].TotalGB, clients[i].ExpiryTime, clients[i].Enable
+		if err := db.Model(&xray.ClientTraffic{}).Where("id = ?", ct.Id).
+			Updates(map[string]any{"total": ct.Total, "expiry_time": ct.ExpiryTime, "enable": ct.Enable}).Error; err != nil {
+			logger.Warning("mirroring the node client edit onto the enforcement rows: ", err)
+		}
+	}
+	// A settings change on the node's own inbound needs a hot apply here so the
+	// node's running core sees the new quota/enabled state.
+	(&XrayService{}).SetToNeedRestart()
+	return nil
+}
+
 // NodeClientList reports an inbound's accounts with their metered usage — the
 // node API's list endpoint, so a hub can show and manage the accounts it
 // created here.

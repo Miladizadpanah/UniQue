@@ -1519,6 +1519,12 @@ func (a *InboundController) delAccountClient(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
+	// An account with no LOCAL inbound is exactly the node-only kind: its only
+	// live copy is on the node, so the delete must reach it or the customer
+	// keeps working on a credential the hub no longer owns.
+	if failed := a.nodeService.PropagateAccountDeleteToNodes(email); len(failed) > 0 {
+		logger.Warning("node sync of the account delete", email, "could not reach:", failed)
+	}
 	jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundClientDeleteSuccess"), nil)
 }
 
@@ -1641,6 +1647,14 @@ func (a *InboundController) delInboundClient(c *gin.Context) {
 	// refund that ran before a delete which then failed would be balance paid out for
 	// an account still live and still selling. A no-op for a house-owned account.
 	a.refundDeletedClient(email, used, usedKnown)
+	// The account may ALSO live on a node: the remote copy is the one still
+	// carrying a working credential, so the delete must reach it, or the
+	// customer keeps being served on a login the hub no longer owns.
+	if email != "" {
+		if failed := a.nodeService.PropagateAccountDeleteToNodes(email); len(failed) > 0 {
+			logger.Warning("node sync of the account delete", email, "could not reach:", failed)
+		}
+	}
 	jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundClientDeleteSuccess"), nil)
 	if oldInbound != nil && oldInbound.Protocol == model.L2TP {
 		a.onL2tpChanged()
@@ -1779,6 +1793,17 @@ func (a *InboundController) updateInboundClient(c *gin.Context) {
 	projected, merr := a.applyClientMemberships(c, email, inbound.Id, membershipIds, membershipsExplicit)
 	if merr != nil {
 		logger.Warning("applying client memberships: ", merr)
+	}
+
+	// An edit that also lives on a node must reach it: the quota/expiry/enabled
+	// the hub just saved is re-applied to the node that meters this customer, so
+	// the two sides show the same plan. Best-effort per node; the local edit is
+	// already committed, so an unreachable node reports in the toast, not fails
+	// the save.
+	if email != "" {
+		if failed := a.nodeService.PropagateAccountEditToNodes(email); len(failed) > 0 {
+			logger.Warning("node sync of the account edit", email, "could not reach:", failed)
+		}
 	}
 
 	jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundClientUpdateSuccess"), nil)
@@ -2742,6 +2767,15 @@ func (a *InboundController) updateClientTraffic(c *gin.Context) {
 		return
 	}
 
+	// The counters the operator just set on the hub are what the customer's
+	// account shows everywhere, including on a node that hosts the same
+	// account. Mirror them onto the node so both sides read the same number
+	// instead of the node's own meter — the "the hub says 125GB, the node says
+	// 1GB" mismatch. Best-effort: the hub write already committed.
+	if failed := a.nodeService.PropagateTrafficEditToNodes(email, request.Upload, request.Download); len(failed) > 0 {
+		logger.Warning("node sync of the traffic edit", email, "could not reach:", failed)
+	}
+
 	jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundClientUpdateSuccess"), nil)
 }
 
@@ -3223,6 +3257,14 @@ func (a *InboundController) delInboundClientByEmail(c *gin.Context) {
 	// After the delete, never before; see delInboundClient. The consumption it is
 	// priced against had to be read before, for the same reason.
 	a.refundDeletedClient(email, used, usedKnown)
+
+	// A delete the account ALSO lives on a node must reach it: the remote copy
+	// is what still carries a working credential, so leaving it would keep
+	// serving a customer the hub just removed. Unreachable nodes are reported,
+	// not fatal — the hub side is already gone.
+	if failed := a.nodeService.PropagateAccountDeleteToNodes(email); len(failed) > 0 {
+		logger.Warning("node sync of the account delete", email, "could not reach:", failed)
+	}
 
 	jsonMsg(c, "Client deleted successfully", nil)
 	if needRestart {

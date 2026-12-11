@@ -1084,6 +1084,88 @@ func (s *NodeService) RemoteClients(n *model.Node, inboundId int) ([]NodeClientI
 	return out, nil
 }
 
+// SyncNodeUsageToHub pulls the traffic the hub's node-hosted accounts actually
+// moved on every enabled node and writes it onto the hub's OWN client_traffics
+// rows, so the customer's subscription and the Clients page read the node's
+// numbers instead of the zeros the hub's row has held since provision.
+//
+// The hub's account layer resolves a node account's usage from the hub's
+// client_traffics row (email-keyed, panel-wide). That row is created zeroed by
+// the provision and nothing ever bumped it — the NODE's meter is the one that
+// moves. An account the customer actually used therefore reported "0.0B" in the
+// app until something rewrote the hub's row. This runs on the 60s node poll and
+// makes the two sides read the same number within a minute.
+//
+// One client list fetch per hub-owned remote inbound, matched back by email, so
+// accounts the hub does not own are never touched and an unreachable node keeps
+// the usage it last reported. Best effort: a failing node is collected, not
+// fatal, exactly like the poll.
+func (s *NodeService) SyncNodeUsageToHub() error {
+	accounts, err := s.ListNodeAccountsAll()
+	if err != nil {
+		return err
+	}
+	if len(accounts) == 0 {
+		return nil
+	}
+	db := database.GetDB()
+	done := map[int]bool{}
+	var firstErr error
+	for i := range accounts {
+		na := &accounts[i]
+		if na.NodeId <= 0 || done[na.NodeId] {
+			continue
+		}
+		done[na.NodeId] = true
+		node, gerr := s.Get(na.NodeId)
+		if gerr != nil || node == nil || !node.Enable {
+			continue
+		}
+		if na.RemoteInboundId <= 0 {
+			continue
+		}
+		clients, cerr := s.RemoteClients(node, na.RemoteInboundId)
+		if cerr != nil {
+			if firstErr == nil {
+				firstErr = cerr
+			}
+			logger.Warning("node usage sync: reading node", node.Name, "inbound", na.RemoteInboundId, ":", cerr)
+			continue
+		}
+		for j := range clients {
+			c := &clients[j]
+			if c.Email == "" {
+				continue
+			}
+			// The enforcement row is the one the subscription reads: update its
+			// up/down to the node's, and the enable flag too, so an account the
+			// node already cut off reads as such here.
+			key := strings.ToLower(strings.TrimSpace(c.Email))
+			res := db.Model(&xray.ClientTraffic{}).
+				Where("LOWER(TRIM(email)) = ?", key).
+				Updates(map[string]any{
+					"up": c.Uplink, "down": c.Downlink, "enable": c.Enable,
+					"last_online": time.Now().UnixMilli(),
+				})
+			if res.Error != nil && firstErr == nil {
+				firstErr = res.Error
+			}
+			// No row yet: create one so the account has a home for its usage
+			// (the same shape SaveAccountWithoutInbound would have written).
+			if res.RowsAffected == 0 {
+				if cerr := db.Create(&xray.ClientTraffic{
+					InboundId: 0, Email: c.Email, Up: c.Uplink, Down: c.Downlink,
+					Total: c.TotalGB, ExpiryTime: c.ExpiryTime, Enable: c.Enable,
+					LastOnline: time.Now().UnixMilli(),
+				}).Error; cerr != nil && firstErr == nil {
+					firstErr = cerr
+				}
+			}
+		}
+	}
+	return firstErr
+}
+
 // RemoteCreateClient provisions one account on a node inbound through the
 // node's own panel API (persistent + live-applied THERE) and returns the
 // account plus the inbound it landed on; the caller snapshots that inbound.
@@ -1822,6 +1904,14 @@ func NodeRefKey(nodeId, remoteInboundId int) string {
 func (s *NodeService) ListNodeAccountsByEmail(email string) ([]model.NodeAccount, error) {
 	var out []model.NodeAccount
 	err := database.GetDB().Where("email = ?", email).Order("id asc").Find(&out).Error
+	return out, err
+}
+
+// ListNodeAccountsAll returns every hub-owned node account, for the usage-sync
+// sweep.
+func (s *NodeService) ListNodeAccountsAll() ([]model.NodeAccount, error) {
+	var out []model.NodeAccount
+	err := database.GetDB().Order("node_id asc, id asc").Find(&out).Error
 	return out, err
 }
 

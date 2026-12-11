@@ -22,11 +22,25 @@ func NewCheckNodesJob() *CheckNodesJob {
 
 // Run polls every enabled node. A single poll's transport failure is already
 // reflected in that node's online flag by the service; nothing to escalate.
+//
+// The poll is also where the hub pulls the usage its node-hosted accounts
+// actually moved: the customer's subscription reads the hub's OWN client_traffics
+// row, and for an account that lives only on a node that row was created zeroed
+// at provision and never touched again — "I used 3GB but the app says 0.0B".
+// Pulling the node's counters after every successful poll keeps the two sides'
+// numbers the same within a minute, which is what "the two sides must match"
+// means for usage.
 func (j *CheckNodesJob) Run() {
 	var nodeService service.NodeService
 	if err := nodeService.PollAll(); err != nil {
 		// PollAll only errors on a registry read failure; the per-node transport
 		// errors are logged and stored per row, so this is the real problem.
 		logger.Warning("node poll: ", err)
+	}
+	// Best effort: an unreachable node keeps the usage it last reported, and the
+	// next successful poll catches it up. A sync failure must not take the job
+	// down — this is the same "collect, don't escalate" rule as the poll above.
+	if err := nodeService.SyncNodeUsageToHub(); err != nil {
+		logger.Warning("node usage sync: ", err)
 	}
 }

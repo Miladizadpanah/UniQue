@@ -604,11 +604,29 @@ func (a *NodeController) listNodeAccounts(c *gin.Context) {
 	type accountWithLink struct {
 		model.NodeAccount
 		Link string `json:"link"`
+		// The username/password VPNs have no importable config, so the Nodes
+		// page needs the fields a customer types into their client. Same shape
+		// the Clients page's node-membership list gets from the read model.
+		Server       string `json:"server,omitempty"`
+		Username     string `json:"username,omitempty"`
+		Password     string `json:"password,omitempty"`
+		PSK          string `json:"psk,omitempty"`
+		HideUserPass bool   `json:"hideUserPass,omitempty"`
+		Linkable     bool   `json:"linkable"`
 	}
 	out := make([]accountWithLink, 0, len(accounts))
 	for i := range accounts {
-		row := accountWithLink{NodeAccount: accounts[i]}
-		if NodeAccountLinker != nil {
+		conn := service.DescribeNodeAccount(&accounts[i])
+		row := accountWithLink{
+			NodeAccount:  accounts[i],
+			Server:       conn.Server,
+			Username:     conn.Username,
+			Password:     conn.Password,
+			PSK:          conn.PSK,
+			HideUserPass: conn.HideUserPass,
+			Linkable:     conn.Linkable,
+		}
+		if conn.Linkable && NodeAccountLinker != nil {
 			row.Link = NodeAccountLinker(&accounts[i])
 		}
 		out = append(out, row)

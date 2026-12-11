@@ -313,8 +313,42 @@
               <span v-if="row.count > 1">[[ row.count ]] {{ i18n "pages.nodes.nodeAccountInbounds" }}</span>
               <span v-else>1</span>
             </template>
+            <!-- One entry per membership: an importable link where the protocol
+                 has one, the address/username/password/PSK rows where it does
+                 not. The cell used to print the account's EMAIL here, so the
+                 "link" column carried nothing a customer could paste. -->
             <template slot="accLink" slot-scope="text, row">
-              <span :style="{ fontFamily: 'monospace', fontSize: '11px' }">[[ row.email ]]</span>
+              <a-popover placement="leftTop" trigger="click">
+                <template slot="content">
+                  <div :style="{ maxWidth: '520px', maxHeight: '340px', overflow: 'auto' }">
+                    <div v-for="m in row.members" :key="m.id"
+                      :style="{ padding: '8px 0', borderBottom: '1px solid var(--border)' }">
+                      <div :style="{ marginBottom: '4px' }">
+                        <b>[[ m.remark || ('#' + m.remoteInboundId) ]]</b>
+                        <span :style="{ marginLeft: '8px', fontFamily: 'monospace', fontSize: '11px' }">
+                          [[ (m.protocol || '').toUpperCase() ]] :[[ m.port ]]
+                        </span>
+                      </div>
+                      <template v-if="m.link">
+                        <div :style="{ fontFamily: 'monospace', fontSize: '11px', wordBreak: 'break-all' }">[[ m.link ]]</div>
+                      </template>
+                      <template v-else>
+                        <div :style="{ fontFamily: 'monospace', fontSize: '11px' }">
+                          [[ m.server ]][[ m.port ? ':' + m.port : '' ]]
+                        </div>
+                        <div v-if="m.username && !m.hideUserPass"
+                          :style="{ fontFamily: 'monospace', fontSize: '11px' }">[[ m.username ]]</div>
+                        <div v-if="m.password && !m.hideUserPass"
+                          :style="{ fontFamily: 'monospace', fontSize: '11px' }">[[ m.password ]]</div>
+                        <div v-if="m.psk"
+                          :style="{ fontFamily: 'monospace', fontSize: '11px' }">PSK: [[ m.psk ]]</div>
+                      </template>
+                      <a :style="{ fontSize: '11px' }" @click="copyText(nodeConfigText(m))">{{ i18n "copy" }}</a>
+                    </div>
+                  </div>
+                </template>
+                <a>[[ labels.nodeAccountConfigs ]] ([[ row.count ]])</a>
+              </a-popover>
             </template>
             <template slot="accAction" slot-scope="text, row">
               <a-popconfirm :title="nodeAccountDelText(row)"
@@ -617,6 +651,8 @@
         remoteInbounds: '{{ i18n "pages.nodes.remoteInbounds" }}',
         provision: '{{ i18n "pages.nodes.provision" }}',
         nodeAccounts: '{{ i18n "pages.nodes.nodeAccounts" }}',
+        nodeAccountConfig: '{{ i18n "pages.nodes.nodeAccountConfig" }}',
+        nodeAccountConfigs: '{{ i18n "pages.nodes.nodeAccountConfigs" }}',
         limitBytes: '{{ i18n "pages.nodes.limitBytes" }}',
         expiryMs: '{{ i18n "pages.nodes.expiryMs" }}',
         generateToken: '{{ i18n "pages.nodes.generateToken" }}',
@@ -673,7 +709,7 @@
         { title: 'email', dataIndex: 'email', align: 'left', ellipsis: true },
         { title: 'subId', dataIndex: 'subId', align: 'left', width: 110, ellipsis: true },
         { title: '{{ i18n "pages.nodes.nodeAccountInbounds" }}', align: 'left', width: 90, scopedSlots: { customRender: 'accInbounds' } },
-        { title: 'link', align: 'left', ellipsis: true, scopedSlots: { customRender: 'accLink' } },
+        { title: '{{ i18n "pages.nodes.nodeAccountConfig" }}', align: 'left', width: 130, scopedSlots: { customRender: 'accLink' } },
         { title: '', align: 'center', width: 90, scopedSlots: { customRender: 'accAction' } },
       ],
       // The connection modal's read-only inbound list: which inbounds this node
@@ -709,11 +745,16 @@
               subId: row.subId,
               count: 0,
               ids: [],
+              // Keep the rows themselves: the config column has to show one
+              // entry per inbound, and the link/PSK live on the membership, not
+              // on the account.
+              members: [],
             });
           }
           const g = groups.get(key);
           g.count += 1;
           g.ids.push(row.id);
+          g.members.push(row);
         }
         return Array.from(groups.values());
       },
@@ -907,6 +948,18 @@
         if (!text) return;
         navigator.clipboard.writeText(text).then(() => this.$message.success('{{ i18n "copied" }}'))
           .catch(() => this.$message.error('{{ i18n "copyFailed" }}'));
+      },
+      // The paste-ready text for one node membership: the importable link, or
+      // the connection fields the credential VPNs authenticate with.
+      nodeConfigText(m) {
+        if (!m) return '';
+        if (m.link) return m.link;
+        const rows = [];
+        if (m.server) rows.push(m.server + (m.port ? ':' + m.port : ''));
+        if (m.username && !m.hideUserPass) rows.push(m.username);
+        if (m.password && !m.hideUserPass) rows.push(m.password);
+        if (m.psk) rows.push('PSK: ' + m.psk);
+        return rows.join('\n');
       },
       // The node's exit IP: the host the customer's app actually dials, which is
       // the node's public host (its BaseUrl's hostname), not the hub's. Falls

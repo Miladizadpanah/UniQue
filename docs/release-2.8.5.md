@@ -100,6 +100,16 @@ A second inbound renders the starter from the stored account
 ONE uuid, so minting a new one would rotate it and leave every other membership
 serving the old value.
 
+## Node-hosted configs: complete, and the right protocol
+
+| # | Symptom (live) | Cause | Fix |
+|---|---|---|---|
+| 8 | An L2TP account hosted on a node showed a `trojan://` URI as its "config" (`NODE-HOSTED ACCOUNTS` printed the account's email in the link column) | the read model only carried the subscription's quota CARD, and the table cell was wired to `email` | `DescribeNodeAccount` projects server/port/username/password/PSK from the captured inbound snapshot for the credential VPNs (l2tp, pptp, openvpn, openconnect, sstp, ikev2); `Link` is kept only for protocols with a real importable URI. The Nodes page column is now a per-membership config popover, and the Clients page's node memberships render the same credential card a local membership does |
+
+`NodeAccountLink` is unchanged: the subscription still carries the quota card so
+the account's usage reaches client apps. This is the UI read model, not the
+subscription payload.
+
 ## Regression tests added (this pass)
 
 - `web/service/starter_client_test.go` — a new inbound gets exactly one

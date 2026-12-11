@@ -229,8 +229,11 @@
       </div>
 
       <!-- Node-hosted memberships: the same list, one entry per remote account.
-           They have no local inbound record to expand, but the hub already built
-           the importable link server-side, so the row is complete on its own. -->
+           An importable protocol shows its link; the username/password VPNs have
+           no URI a client can import, so they show the same server/user/pass/PSK
+           card a local membership shows. Printing the subscription's quota card
+           (a synthetic trojan:// URI) here named a protocol the account does not
+           speak and hid the fields the customer actually types. -->
       <div class="ai-item ai-item--node" v-for="n in nodeMemberships" :key="'node-' + n.nodeAccountId"
         :class="{ off: !n.enable }">
         <div class="ai-item-h">
@@ -241,10 +244,33 @@
           <span class="ai-chip">[[ n.nodeName ]]</span>
           <span class="ai-item-use">:[[ n.port ]]</span>
         </div>
-        <div class="ai-item-b" v-if="n.link">
-          <div class="ai-link">[[ n.link ]]</div>
-          <div class="ai-btns">
-            <a-button size="small" type="primary" @click="copy(n.link)">{{ i18n "copy" }}</a-button>
+        <div class="ai-item-b">
+          <template v-if="n.link">
+            <div class="ai-link">[[ n.link ]]</div>
+            <div class="ai-btns">
+              <a-button size="small" type="primary" @click="copy(n.link)">{{ i18n "copy" }}</a-button>
+            </div>
+          </template>
+          <div v-else class="ai-creds">
+            <div class="ai-kv" v-if="n.server">
+              <span class="k">{{ i18n "pages.xray.outbound.address" }}</span>
+              <span class="v mono">[[ n.server ]][[ n.port ? ':' + n.port : '' ]]</span>
+            </div>
+            <div class="ai-kv" v-if="n.username && !n.hideUserPass">
+              <span class="k">{{ i18n "username" }}</span>
+              <span class="v mono">[[ n.username ]]</span>
+            </div>
+            <div class="ai-kv" v-if="n.password && !n.hideUserPass">
+              <span class="k">{{ i18n "password" }}</span>
+              <span class="v mono">[[ n.password ]]</span>
+            </div>
+            <div class="ai-kv" v-if="n.psk">
+              <span class="k">PSK</span>
+              <span class="v mono">[[ n.psk ]]</span>
+            </div>
+            <div class="ai-btns" v-if="nodeCredText(n)">
+              <a-button size="small" type="primary" @click="copy(nodeCredText(n))">{{ i18n "copy" }}</a-button>
+            </div>
           </div>
         </div>
       </div>
@@ -459,6 +485,16 @@
         if (card.uuid) rows.push(card.uuid);
         if (card.psk) rows.push('PSK: ' + card.psk);
         if (card.remoteId) rows.push('Remote ID: ' + card.remoteId);
+        return rows.join('\n');
+      },
+      // The same paste-ready block for a node-hosted credential VPN, built from
+      // the read model's already-resolved fields.
+      nodeCredText(n) {
+        const rows = [];
+        if (n.server) rows.push(n.server + (n.port ? ':' + n.port : ''));
+        if (n.username && !n.hideUserPass) rows.push(n.username);
+        if (n.password && !n.hideUserPass) rows.push(n.password);
+        if (n.psk) rows.push('PSK: ' + n.psk);
         return rows.join('\n');
       },
 

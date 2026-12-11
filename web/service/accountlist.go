@@ -99,6 +99,16 @@ type NodeMembershipView struct {
 	Enable    bool   `json:"enable"`
 	ClientId  string `json:"clientId"`
 	Link      string `json:"link"`
+	// Server/Port/Username/Password/PSK describe the connection for the
+	// username/password VPNs, which have no importable link. Link is empty for
+	// exactly those; Linkable says which shape this row carries. See
+	// NodeAccountConnection.
+	Server       string `json:"server,omitempty"`
+	Username     string `json:"username,omitempty"`
+	Password     string `json:"password,omitempty"`
+	PSK          string `json:"psk,omitempty"`
+	HideUserPass bool   `json:"hideUserPass,omitempty"`
+	Linkable     bool   `json:"linkable"`
 }
 
 // AccountRow is one line of the Clients table.
@@ -556,7 +566,19 @@ func (s *AccountService) nodeMembershipViews() (map[string][]NodeMembershipView,
 			// page shows the row dimmed rather than claiming it is live.
 			view.Enable = view.Enable && inb.Enable
 		}
-		if NodeAccountLinker != nil {
+		// One description for every protocol: the importable link where there is
+		// one, and the fields a VPN client actually asks for where there is not.
+		// The subscription still carries the quota card for the credential VPNs;
+		// this is only what the operator and customer read.
+		conn := DescribeNodeAccount(na)
+		view.Server = conn.Server
+		view.Port = conn.Port
+		view.Username = conn.Username
+		view.Password = conn.Password
+		view.PSK = conn.PSK
+		view.HideUserPass = conn.HideUserPass
+		view.Linkable = conn.Linkable
+		if conn.Linkable && NodeAccountLinker != nil {
 			view.Link = NodeAccountLinker(na)
 		}
 		key := accountKey(na.Email)

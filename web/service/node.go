@@ -1109,19 +1109,24 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 		return nil
 	}
 	db := database.GetDB()
-	done := map[int]bool{}
+	// Dedup by (node, remote inbound), not by node: an account may live on
+	// several of one node's inbounds, and each inbound's client list is its own
+	// fetch. Deduping by node alone would sync only the first inbound and leave
+	// every other one's usage stuck at zero.
+	key := func(nodeId, remoteInboundId int) string { return fmt.Sprintf("%d:%d", nodeId, remoteInboundId) }
+	done := map[string]bool{}
 	var firstErr error
 	for i := range accounts {
 		na := &accounts[i]
-		if na.NodeId <= 0 || done[na.NodeId] {
+		if na.NodeId <= 0 || na.RemoteInboundId <= 0 {
 			continue
 		}
-		done[na.NodeId] = true
+		if done[key(na.NodeId, na.RemoteInboundId)] {
+			continue
+		}
+		done[key(na.NodeId, na.RemoteInboundId)] = true
 		node, gerr := s.Get(na.NodeId)
 		if gerr != nil || node == nil || !node.Enable {
-			continue
-		}
-		if na.RemoteInboundId <= 0 {
 			continue
 		}
 		clients, cerr := s.RemoteClients(node, na.RemoteInboundId)

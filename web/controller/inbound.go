@@ -1493,6 +1493,16 @@ func (a *InboundController) saveAccountClient(c *gin.Context) {
 		return
 	}
 
+	// This route is the edit for an account that has no LOCAL inbound — which is
+	// exactly the node-only account. Its whole service is on the node, so the
+	// plan the operator just saved must reach the node that meters it, or the
+	// hub and node would keep disagreeing about the quota. Best-effort per node.
+	if email != "" {
+		if failed := a.nodeService.PropagateAccountEditToNodes(email); len(failed) > 0 {
+			logger.Warning("node sync of the account edit", email, "could not reach:", failed)
+		}
+	}
+
 	jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundClientAddSuccess"), nil)
 
 	// The inbounds it is on now and the ones it just left, exactly as the edit path

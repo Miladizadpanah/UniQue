@@ -1384,12 +1384,35 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 	}
 
 	// Nothing to exclude: this inbound has no row yet, so the whole DB is "other".
+	//
+	// One email in the list may ALREADY name an account this panel has: an
+	// exported-then-imported inbound carries its customers, and the importing
+	// panel already serves them on another inbound. Refusing the whole import
+	// for that ("Duplicate email ... already used by another client, on inbound
+	// TCP-Vless") left the operator with no way to bring the inbound back at
+	// all, and no account to show for it. Instead the inbound is created and
+	// each of those accounts simply GAINS this inbound as a second membership,
+	// which is the state the accounts layer already models: one email, one
+	// quota, N inbounds.
+	//
+	// The memberships are attached AFTER the row exists (the ids are in the
+	// inbound we just saved), and a failure there is reported rather than
+	// silently dropped -- an import that lands half-attached is worse than one
+	// that says why.
+	attachAccounts := s.accountsForEmails(clients)
 	existEmail, err := s.checkEmailsExistExcludingInbound(clients, 0)
 	if err != nil {
 		return inbound, false, err
 	}
 	if existEmail != "" {
-		return inbound, false, duplicateEmailError(existEmail, s.emailHolders(existEmail)...)
+		// An email that names a real account on this panel is the attach case
+		// above, not a conflict: the check only fires for emails with no account,
+		// which are the genuine duplicates the refusal exists for.
+		if _, known := attachAccounts[existEmail]; known {
+			logger.Info("inbound import: attaching existing account", existEmail, "to the new inbound")
+		} else {
+			return inbound, false, duplicateEmailError(existEmail, s.emailHolders(existEmail)...)
+		}
 	}
 
 	// Ensure created_at and updated_at on clients in settings
@@ -1491,6 +1514,14 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 	}
 
 	needRestart := false
+	// Attach every account the import already had, now that the inbound has an
+	// id. The account keeps its own quota, credentials and usage history; the new
+	// inbound is one more membership of it.
+	if len(attachAccounts) > 0 {
+		if aerr := s.attachAccountsToInbound(attachAccounts, inbound.Id); aerr != nil {
+			return inbound, false, aerr
+		}
+	}
 	if inbound.Enable {
 		if hasDerivedXrayInbound(inbound.Protocol) {
 			// Its dokodemo (VPN) or socks inbound (relay) is added by the full restart
@@ -1517,6 +1548,58 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 	}
 
 	return inbound, needRestart, err
+}
+
+// accountsForEmails maps each posted email that ALREADY names an account on
+// this panel to that account's id, for the import path in AddInbound: the
+// inbound is created and those accounts gain it as a membership, instead of the
+// import being refused for a duplicate.
+//
+// Case- and whitespace-insensitive, on the same key the accounts layer compares
+// on (accountKey), so an imported "Dayana" matches a stored "dayana ".
+// Best-effort: a read failure returns an empty map and the caller's own
+// duplicate check then decides, which is exactly what happened before.
+func (s *InboundService) accountsForEmails(clients []model.Client) map[string]int {
+	out := map[string]int{}
+	db := database.GetDB()
+	if db == nil {
+		return out
+	}
+	for i := range clients {
+		key := accountKey(clients[i].Email)
+		if key == "" {
+			continue
+		}
+		if _, seen := out[clients[i].Email]; seen {
+			continue
+		}
+		var account model.Account
+		if err := db.Where("LOWER(TRIM(email)) = ?", key).First(&account).Error; err == nil {
+			out[clients[i].Email] = account.Id
+		}
+	}
+	return out
+}
+
+// attachAccountsToInbound gives each account the new inbound as a membership.
+// It is the accounts layer's own setter, so the projection runs afterwards and
+// every other membership of those accounts is brought back in step.
+func (s *InboundService) attachAccountsToInbound(accounts map[string]int, inboundId int) error {
+	if inboundId <= 0 || len(accounts) == 0 {
+		return nil
+	}
+	var accountService AccountService
+	for email, accountId := range accounts {
+		keep, err := accountService.GetMembershipInboundIds(accountId)
+		if err != nil {
+			return fmt.Errorf("reading %q's memberships: %w", email, err)
+		}
+		wanted := append(append([]int{}, keep...), inboundId)
+		if _, err := accountService.ApplyMembershipsFrom(email, inboundId, wanted, nil, true); err != nil {
+			return fmt.Errorf("attaching %q to inbound %d: %w", email, inboundId, err)
+		}
+	}
+	return nil
 }
 
 // DelInbound deletes an inbound configuration by ID.

@@ -1061,6 +1061,14 @@ type NodeStatus struct {
 	NetDown    uint64  `json:"netDown"`
 	XrayState  string  `json:"xrayState"`
 	XrayError  string  `json:"xrayError"`
+	// XrayApiPort is the port THIS node's own xray core exposes its gRPC API on
+	// (0 when the core is not running or the api is disabled). The hub needs it
+	// for the write path — provisioning an account live, pulling the node's live
+	// traffic — and without it every such call answered "node has no xray api
+	// configured (read-only)" on a node that was perfectly writable. A node
+	// reports it so the hub can learn it during the poll it already makes,
+	// instead of asking the operator to type a port nobody publishes.
+	XrayApiPort int `json:"xrayApiPort"`
 }
 
 // NodeAccount is a hub-owned account hosted on a REMOTE node's inbound: the hub

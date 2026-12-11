@@ -289,6 +289,16 @@ func (s *NodeService) Poll(n *model.Node) (*model.NodeStatus, error) {
 			if n.BaseUrl == "" && status.BaseUrl != "" {
 				updates["base_url"] = status.BaseUrl
 			}
+			// And learn the node's xray API port from the same report. Without it
+			// the write path refused with "node has no xray api configured
+			// (read-only)" on a node that was perfectly writable: provisioning an
+			// account live and pulling the node's live traffic both dial that gRPC
+			// port, and nothing published it for the operator to type. A blank
+			// port is only filled when the node reports one, so an operator's
+			// explicit value is never overwritten either.
+			if n.XrayApiPort <= 0 && status.XrayApiPort > 0 {
+				updates["xray_api_port"] = status.XrayApiPort
+			}
 		}
 		// Fire a webhook alert on the TRANSITION to online. It used to fire on
 		// every successful poll — one POST per node per minute, forever.
@@ -614,6 +624,16 @@ func fillHeartbeatMetrics(st *model.NodeStatus) {
 	var xs XrayService
 	if xs.IsXrayRunning() {
 		st.XrayState = "running"
+		// The port the hub needs for its write path. Reported HERE, on the one
+		// call the hub already makes, so the hub learns it during a poll instead
+		// of the operator typing a port nobody publishes (see XrayApiPort on
+		// NodeStatus). Zero when the core is not up: the hub then keeps whatever
+		// it had rather than unlearning a port it will need again on restart.
+		if p != nil {
+			if port := p.GetAPIPort(); port > 0 {
+				st.XrayApiPort = port
+			}
+		}
 	} else {
 		st.XrayState = "stopped"
 		if err := xs.GetXrayErr(); err != nil {
@@ -1072,8 +1092,16 @@ func (s *NodeService) RemoteCreateClient(n *model.Node, req NodeClientCreate) (*
 	return &res, nil
 }
 
+// stubRemoteDeleteClient replaces the node round trip in tests, so the
+// "inbound no longer exists" branch can be exercised without a live node. Nil
+// in production and in every other test.
+var stubRemoteDeleteClient func(n *model.Node, inboundId int, email string) error
+
 // RemoteDeleteClient removes one account (by email) from a node inbound.
 func (s *NodeService) RemoteDeleteClient(n *model.Node, inboundId int, email string) error {
+	if stubRemoteDeleteClient != nil {
+		return stubRemoteDeleteClient(n, inboundId, email)
+	}
 	body := map[string]any{"inboundId": inboundId, "email": email}
 	return nodeAPIRoundTrip(n, http.MethodPost, nodeDelClientPath, body, nil)
 }
@@ -1977,6 +2005,15 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 // one client email, then forgets the rows. It returns the nodes whose remote
 // delete failed; those rows are KEPT on purpose so a later retry can still name
 // the account, rather than orphaning it on the node.
+//
+// One exception, and it is the whole reason this used to be unusable: an
+// inbound that NO LONGER EXISTS on the node is not a failure. The old code
+// treated "inbound not found" as a failed delete, kept the ownership row, and
+// reported the node — so a client whose node inbound had been deleted could
+// never be deleted from the hub either. The operator saw "Some inbounds still
+// hold this client: NL, NL, NL" forever, with no account on any of those
+// inbounds to delete. A row naming an inbound the node does not have describes
+// an account that cannot exist there, so it is dropped.
 func (s *NodeService) DeleteNodeMembershipsForEmail(email string) []string {
 	email = strings.TrimSpace(email)
 	if email == "" {
@@ -2003,8 +2040,14 @@ func (s *NodeService) DeleteNodeMembershipsForEmail(email string) []string {
 		node, gerr := s.Get(na.NodeId)
 		if gerr == nil {
 			if derr := s.RemoteDeleteClient(node, na.RemoteInboundId, na.Email); derr != nil {
-				failed = append(failed, node.Name)
-				continue
+				// The inbound is gone from the node: there is nothing left to delete,
+				// so this row is bookkeeping that outlived its subject.
+				if !nodeInboundMissing(derr) {
+					failed = append(failed, node.Name)
+					continue
+				}
+				logger.Info("node", node.Name, "no longer has inbound", na.RemoteInboundId,
+					"for", na.Email, "; dropping the ownership row it left behind")
 			}
 		}
 		if derr := s.DelNodeAccount(na.Id); derr != nil {
@@ -2012,4 +2055,21 @@ func (s *NodeService) DeleteNodeMembershipsForEmail(email string) []string {
 		}
 	}
 	return failed
+}
+
+// nodeInboundMissing answers "did the node tell us that inbound does not exist".
+//
+// Both wordings are recognised because the node has grown two: the node API's
+// own "inbound not found" for a deleted id, and the settings-path "the account
+// is not in the inbound's stored settings" which is the same fact from the
+// other side (the inbound exists, the account is not in it) — either way there
+// is no remote object left to delete, and treating that as a failure is what
+// made an un-deletable client.
+func nodeInboundMissing(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "inbound not found") ||
+		strings.Contains(msg, "is not in the inbound's stored settings")
 }

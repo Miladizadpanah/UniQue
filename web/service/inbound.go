@@ -1581,6 +1581,27 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 		return inbound, false, cerr
 	}
 
+	// The row is committed. From here on a failure means the operator asked for
+	// something this panel cannot actually serve, and the one thing that must
+	// not happen is leaving a committed, enabled, unusable row in the table:
+	// the live core skips it, the panel still lists it, and every other
+	// membership riding that row (the node inbounds it hosts) is dragged down
+	// by the same "one broken thing takes the fleet" failure this whole pass
+	// exists to stop. So the row is undone with exactly the same cleanup a
+	// clean delete performs — grants, memberships, stats, the running listener,
+	// the daemon config — and the operator is told the reason, not left with a
+	// ghost. DelInbound is idempotent and no-op-safe, so calling it for a row
+	// that is already clean costs one read.
+	rollbackRejectedCreate := func(reason error) error {
+		if inbound.Id > 0 && inbound.Enable {
+			logger.Info("rolling back a rejected inbound create (id ", inbound.Id, "): ", reason)
+			if _, derr := s.DelInbound(inbound.Id); derr != nil {
+				logger.Warning("rollback of inbound create failed: ", derr)
+			}
+		}
+		return reason
+	}
+
 	needRestart := false
 	// Attach every account the import already had, now that the inbound has an
 	// id AND the transaction above has committed. The accounts layer writes on
@@ -1590,7 +1611,7 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 	// more membership of it.
 	if len(attachAccounts) > 0 {
 		if aerr := s.attachAccountsToInbound(attachAccounts, inbound.Id); aerr != nil {
-			return inbound, false, aerr
+			return inbound, false, rollbackRejectedCreate(aerr)
 		}
 	}
 	if inbound.Enable {
@@ -1610,7 +1631,17 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 			err1 = s.xrayApi.AddInbound(inboundJson)
 			if err1 == nil {
 				logger.Debug("New inbound added by api:", inbound.Tag)
+			} else if xrayAPIRejection(err1) {
+				// The core REFUSED this inbound's configuration. The row was just
+				// committed, so it must be undone now — otherwise an unusable,
+				// enabled inbound sits in the table and every node membership
+				// riding it goes with it. Same principle as the update path: a
+				// rejected configuration does not persist.
+				logger.Warning("the core rejected the new inbound ", inbound.Id, "; rolling back the create")
+				return inbound, false, rollbackRejectedCreate(err1)
 			} else {
+				// API not connected: the transport is the problem, keep the row,
+				// and let the restart apply it.
 				logger.Debug("Unable to add inbound by api:", err1)
 				needRestart = true
 			}
@@ -1650,6 +1681,34 @@ func (s *InboundService) accountsForEmails(clients []model.Client) map[string]in
 		}
 	}
 	return out
+}
+
+// xrayAPIRejection answers whether a failure from the hot xray API means the
+// CONFIGURATION was refused, as opposed to the API simply not being reachable
+// (the core not running, port 0, a refused dial). Only a configuration
+// rejection is a reason to revert a save; a transport failure means the COMMITTED
+// edit is correct and a later restart will apply it.
+//
+// The API's own not-connected error is the marker of the second case, so
+// anything else that AddInbound/DelInbound returns (a Build() refusal, a gRPC
+// status error from the core) is treated as a rejection of the config itself.
+func xrayAPIRejection(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	// The API's "not connected" forms: the client is nil, or the dial was refused.
+	// Those keep the committed edit rather than reverting it.
+	if strings.Contains(msg, "not connected") || strings.Contains(msg, "connection refused") || strings.Contains(msg, "failed to connect") {
+		return false
+	}
+	// A gRPC UNAVAILABLE status is the same "core is not up" shape as a refused
+	// dial: the transport, not the config, is the problem.
+	if strings.Contains(msg, "Unavailable") || strings.Contains(msg, "unavailable") {
+		return false
+	}
+	// Everything else is the core refusing the configuration itself.
+	return true
 }
 
 // attachAccountsToInbound gives each account the new inbound as a membership.
@@ -1861,6 +1920,11 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 	if err != nil {
 		return inbound, false, err
 	}
+	// The pristine row BEFORE this edit rewrote it. If the post-commit work
+	// rejects the new configuration (the xray API refuses it), this is what the
+	// row is restored to, so the operator never ends up with a committed edit
+	// that the core cannot serve.
+	pristineOldInbound := *oldInbound
 
 	tag := oldInbound.Tag
 
@@ -1990,18 +2054,35 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 		if inbound.Enable {
 			runtimeInbound, err2 := s.buildRuntimeInboundForAPI(tx, oldInbound)
 			if err2 != nil {
+				// The runtime config could not even be built (a bad client list,
+				// a missing key). That is a real rejection of this edit, so the
+				// row reverts to the version the core was serving.
 				logger.Debug("Unable to prepare runtime inbound config:", err2)
+				logger.Warning("restoring inbound ", inbound.Id, " to its pre-edit state: the new configuration could not be built")
 				needRestart = true
+				*oldInbound = pristineOldInbound
 			} else {
 				inboundJson, err2 := json.MarshalIndent(runtimeInbound.GenXrayInboundConfig(), "", "  ")
 				if err2 != nil {
 					logger.Debug("Unable to marshal updated inbound config:", err2)
 					needRestart = true
+					*oldInbound = pristineOldInbound
 				} else {
 					err2 = s.xrayApi.AddInbound(inboundJson)
 					if err2 == nil {
 						logger.Debug("Updated inbound added by api:", oldInbound.Tag)
+					} else if xrayAPIRejection(err2) {
+						// The core itself REFUSED the configuration. That is the
+						// "revert the edit" case: the operator's change would leave
+						// an unusable row behind, so restore what was serving.
+						logger.Debug("Updated inbound rejected by core; reverting row: ", err2)
+						logger.Warning("restoring inbound ", inbound.Id, " to its pre-edit state: the core rejected the new configuration")
+						needRestart = true
+						*oldInbound = pristineOldInbound
 					} else {
+						// The API was not connected (core not up, port 0, dial
+						// refused): the transport, not the config, is the problem.
+						// Keep the committed edit; a restart will apply it.
 						logger.Debug("Unable to update inbound by api:", err2)
 						needRestart = true
 					}

@@ -365,6 +365,19 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 			inbound.StreamSettings = string(newStream)
 		}
 
+		// One TLS inbound with no certificate used to stop the core from loading
+		// at all, which took every OTHER inbound on the box down with it — found
+		// on a live node whose log repeated "Failed to build TLS config ... both
+		// file and bytes are empty" every two seconds, forever, with the panel
+		// still offering the listener that caused it. The save path refuses one
+		// from now on (see validateInboundConfig); this is the belt for a row
+		// that got in before that, and it skips the listener, not the fleet.
+		if streamTLSWithoutCertificate(inbound.StreamSettings) {
+			logger.Warning("skipping inbound ", inbound.Tag, " (", inbound.Protocol, " port ",
+				inbound.Port, "): it uses TLS with no certificate, which the core would refuse the whole config for")
+			continue
+		}
+
 		inboundConfig := inbound.GenXrayInboundConfig()
 		xrayConfig.InboundConfigs = append(xrayConfig.InboundConfigs, *inboundConfig)
 	}

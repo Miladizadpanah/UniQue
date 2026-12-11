@@ -1793,6 +1793,8 @@
 "nodeClientDelOk" = "Remote account removed"
 "nodeAccountDelOk" = "Node account record removed"
 "nodeAccountDelConfirm" = "Remove this account record from this panel? The remote account on the node stays."
+"nodeAccountDelAll" = "This is one account served on {n} inbounds of this node; all of them are removed together."
+"nodeAccountInbounds" = "inbounds"
 "ensureInbounds" = "Ensure dedicated inbounds"
 "ensureInboundsOk" = "Dedicated tcp vless + vmess inbounds are ready on the node"
 "baseUrl" = "Base URL"

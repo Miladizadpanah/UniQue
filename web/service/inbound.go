@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -1323,7 +1324,74 @@ func (s *InboundService) validateInboundConfig(inbound *model.Inbound) error {
 	if !validPort(inbound.Port) {
 		return common.NewError("Invalid port (must be 1-65535):", inbound.Port)
 	}
+
+	// The stream layer's own certificate, for every protocol that shares it.
+	//
+	// A TLS listener with nothing to present is not a half-working inbound: the
+	// core refuses the WHOLE config when it meets one, so every other inbound on
+	// the box is down with it — the core never starts, so nothing serves. Found
+	// on a live node whose log repeated "Failed to build TLS config ... both
+	// file and bytes are empty" every two seconds, forever, with no way back
+	// through the UI that created it.
+	//
+	// OpenVPN, SSTP and IKEv2 carry their certificates in settings and are
+	// guarded above; this is the streamSettings block every Xray protocol uses.
+	// REALITY needs no certificate, so only security == "tls" counts.
+	if streamTLSWithoutCertificate(inbound.StreamSettings) {
+		return common.NewError("This inbound uses TLS but no certificate is set: " +
+			"bind the panel's certificate, paste a certificate and key, or generate a " +
+			"self-signed pair before saving")
+	}
 	return nil
+}
+
+// streamTLSWithoutCertificate reports whether a streamSettings blob asks for TLS
+// with no material to present: no readable certificate file and no inline PEM.
+//
+// reality/xtls need no certificate, so anything but security == "tls" is fine,
+// and an unparseable blob is left to the validators that already reject it
+// rather than being refused here for the wrong reason.
+func streamTLSWithoutCertificate(streamSettings string) bool {
+	if strings.TrimSpace(streamSettings) == "" {
+		return false
+	}
+	var stream map[string]any
+	if err := json.Unmarshal([]byte(streamSettings), &stream); err != nil {
+		return false
+	}
+	if security, _ := stream["security"].(string); security != "tls" {
+		return false
+	}
+	settings, _ := stream["tlsSettings"].(map[string]any)
+	if settings == nil {
+		// TLS with no tlsSettings at all is the same fact from the other side.
+		return true
+	}
+	certs, _ := settings["certificates"].([]any)
+	for _, item := range certs {
+		block, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if file, _ := block["certificateFile"].(string); strings.TrimSpace(file) != "" {
+			if _, err := os.Stat(file); err == nil {
+				return false
+			}
+			// A path that does not exist presents nothing, so keep looking.
+		}
+		// The core takes the inline form as either one PEM string or a list.
+		if pem, _ := block["certificate"].(string); strings.TrimSpace(pem) != "" {
+			return false
+		}
+		if list, _ := block["certificate"].([]any); len(list) > 0 {
+			for _, v := range list {
+				if s, _ := v.(string); strings.TrimSpace(s) != "" {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, bool, error) {
@@ -6565,14 +6633,29 @@ type NodeClientInfo struct {
 }
 
 // nodeMintable reports whether the node API can provision accounts on an
-// inbound of this protocol: the protocols whose account credential is
-// server-mintable (a uuid or a password). Everything else needs a local
-// operator decision (wireguard keypairs, ppp username pools, ikev2
-// single-account modes) and stays on the node's own UI.
+// inbound of this protocol.
+//
+// Two families qualify. The Xray-native ones carry a server-mintable credential
+// (a uuid or a password) and take the client over the core's own API. The
+// credential VPNs (l2tp, pptp, openvpn, openconnect, sstp, ikev2, ssh) key their
+// account on a LOGIN NAME and a password, both of which the node can mint too:
+// the login name is the account's email, which is unique panel-wide.
+//
+// The credential VPNs used to be excluded, which meant an inbound an operator
+// created on the node was invisible in the hub's client form — they could build
+// an L2TP inbound on the node and then have no way to give anyone an account on
+// it from the panel they actually work in. "nodeMintable" governs BOTH halves of
+// that: what the form offers and what NodeAddClient accepts.
+//
+// Still excluded, and for real reasons: wireguard and awg need a per-client
+// keypair an operator has to see, the ppp tunnels (gre, wg-c) and mtproto carry
+// their own shapes, and mixed/http/tunnel/tun hold no account at all.
 func nodeMintable(protocol model.Protocol) bool {
 	switch protocol {
 	case model.VMESS, model.VLESS, model.Trojan, model.Shadowsocks,
-		model.Hysteria, model.Hysteria2, model.TUIC, model.ANYTLS, model.NAIVE:
+		model.Hysteria, model.Hysteria2, model.TUIC, model.ANYTLS, model.NAIVE,
+		model.L2TP, model.PPTP, model.OPENVPN, model.OPENCONNECT,
+		model.SSTP, model.IKEV2, model.SSH:
 		return true
 	default:
 		return false
@@ -6648,6 +6731,17 @@ func (s *InboundService) NodeAddClient(req NodeClientCreate) (model.Client, erro
 	// stored clients, is all AddInboundClient expects to splice in.
 	entry := map[string]any{"email": email, "enable": enabled}
 	switch inbound.Protocol {
+	case model.L2TP, model.PPTP, model.OPENVPN, model.OPENCONNECT,
+		model.SSTP, model.IKEV2, model.SSH:
+		// The credential VPNs: the account's identity is a LOGIN NAME, which is
+		// the customer's email (unique panel-wide, so two customers can never
+		// authenticate as each other), and the password is minted here. Both are
+		// what the node's RADIUS server reads, so the account works the moment
+		// the daemon's config is regenerated below.
+		client.ID = email
+		entry["id"] = email
+		client.Password = cred
+		entry["password"] = cred
 	case model.VMESS, model.VLESS:
 		client.ID = cred
 		entry["id"] = cred
@@ -6722,7 +6816,102 @@ func (s *InboundService) NodeAddClient(req NodeClientCreate) (model.Client, erro
 	if needRestart {
 		(&XrayService{}).SetToNeedRestart()
 	}
+	// The credential VPNs are served by their own daemons, which read their
+	// accounts out of the database on their next config pass rather than through
+	// the core's API: the local UI's client-add route runs
+	// InboundController.reconcileForInbounds for exactly this reason, and a
+	// hub-provisioned account that skipped it sat in the DB with nothing able to
+	// authenticate it.
+	s.reconcileNodeClientDaemons(inbound)
 	return client, nil
+}
+
+// reconcileNodeClientDaemons brings the daemon that serves `inbound` in step with
+// the account the node API just wrote.
+//
+// This is the CLIENT-ONLY half of each protocol's hook (the same one
+// InboundController reconciles for after a local add): regenerate the config,
+// reload routing, drop disabled sessions, and leave the daemon running because
+// every one of these authenticates live through the in-binary RADIUS server —
+// so a hub-provisioned account works without restarting anything. The Xray
+// restart is the write's own (NodeAddClient above), and the ppp/tunnel/mtproto
+// families are not provisionable through this path at all.
+//
+// Mirrors InboundController's hooks, which are unreachable from here because the
+// node API is a separate controller on its own router group.
+func (s *InboundService) reconcileNodeClientDaemons(inbound *model.Inbound) {
+	if inbound == nil {
+		return
+	}
+	switch inbound.Protocol {
+	case model.L2TP:
+		l2tp := &L2tpService{}
+		if err := l2tp.GenerateAllConfigs(); err != nil {
+			logger.Warning("L2TP: node-provisioned account's config generation failed:", err)
+		}
+		if err := l2tp.SetupAllTproxy(); err != nil {
+			logger.Warning("L2TP: TPROXY setup failed:", err)
+		}
+		l2tp.KillDisabledSessions()
+	case model.PPTP:
+		pptp := &PptpService{}
+		if err := pptp.GenerateAllConfigs(); err != nil {
+			logger.Warning("PPTP: node-provisioned account's config generation failed:", err)
+		}
+		if err := pptp.SetupAllTproxy(); err != nil {
+			logger.Warning("PPTP: TPROXY setup failed:", err)
+		}
+		pptp.KillDisabledSessions()
+	case model.OPENVPN:
+		openvpn := &OpenVpnService{}
+		// Preserve leases: a client-only change keeps connected devices on
+		// their addresses (see openVpnChanged).
+		if err := openvpn.GenerateAllConfigs(true); err != nil {
+			logger.Warning("OpenVPN: node-provisioned account's config generation failed:", err)
+		}
+		if err := openvpn.SetupRouting(); err != nil {
+			logger.Warning("OpenVPN: routing setup failed:", err)
+		}
+		openvpn.KillDisabledSessions()
+	case model.OPENCONNECT:
+		ocserv := &OcservService{}
+		if err := ocserv.GenerateAllConfigs(); err != nil {
+			logger.Warning("OpenConnect: node-provisioned account's config generation failed:", err)
+		}
+		if err := ocserv.SetupRouting(); err != nil {
+			logger.Warning("OpenConnect: routing setup failed:", err)
+		}
+		ocserv.KillDisabledSessions()
+	case model.SSTP:
+		sstp := &SstpService{}
+		if err := sstp.GenerateAllConfigs(); err != nil {
+			logger.Warning("SSTP: node-provisioned account's config generation failed:", err)
+		}
+		if err := sstp.SetupRouting(); err != nil {
+			logger.Warning("SSTP: routing setup failed:", err)
+		}
+		sstp.KillDisabledSessions()
+	case model.IKEV2:
+		ikev2 := &Ikev2Service{}
+		if err := ikev2.GenerateAllConfigs(); err != nil {
+			logger.Warning("IKEv2: node-provisioned account's config generation failed:", err)
+		}
+		if err := ikev2.SetupRouting(); err != nil {
+			logger.Warning("IKEv2: routing setup failed:", err)
+		}
+		// charon hot-reloads via swanctl --load-all, which never drops a tunnel
+		// and is what makes a new client's conn/pool live immediately.
+		if err := ikev2.RestartServices(); err != nil {
+			logger.Warning("IKEv2: service reload failed:", err)
+		}
+		ikev2.KillDisabledSessions()
+	case model.SSH:
+		ssh := &SshService{}
+		if err := ssh.ReconcileHostKeys(); err != nil {
+			logger.Warning("SSH: host key reconcile failed:", err)
+		}
+		ssh.KillDisabledSessions()
+	}
 }
 
 // updateNodeClientLimits brings an account that is already on this inbound in

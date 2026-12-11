@@ -671,7 +671,14 @@
     async show({ row = null, storedBy = {}, assignable = [], groups = [], nodeOptions = [], onDone = null }) {
       this.assignable = assignable;
       this.groups = groups || [];
+      // The node groups are refetched on EVERY open rather than taken from the
+      // page's copy, because the list is only as fresh as the page: an inbound
+      // created on a node (an L2TP on the destination panel, a re-clone after a
+      // rebuild) does not reach a Clients page that has been sitting open, and
+      // the form then offered no way to put a customer on it. The page copy is
+      // the first paint; this is what the operator actually ticks.
       this.nodeOptions = nodeOptions || [];
+      this.refreshNodeOptions();
       this.nodeMembers = [];
       this.nodeSelected = [];
       this.localSaved = false;
@@ -1267,6 +1274,21 @@
         this.nodePreparing = null;
       }
     },
+    // Re-ask the nodes which inbounds they serve right now, in the background:
+    // a failure leaves the list the form was opened with in place rather than
+    // emptying the picker, which would read as "the node has no inbounds".
+    async refreshNodeOptions() {
+      try {
+        const list = await HttpUtil.get('/panel/api/nodes/nodeOptions');
+        if (list && list.success && Array.isArray(list.obj) && list.obj.length) {
+          this.nodeOptions = list.obj;
+        }
+      } catch (e) {
+        // Offline node, no permission, mid-flight tab close: the first paint
+        // stays and the operator can still work with what it offered.
+      }
+    },
+
     // The account's node-hosted memberships, as "nodeId:remoteInboundId" keys.
     // A 403 (no node permission) or an unreachable answer leaves both empty:
     // the form then offers no groups and removes nothing, which is the safe

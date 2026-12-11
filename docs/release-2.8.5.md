@@ -66,3 +66,24 @@ federation provisioning, and pairing forget on node delete.
    verify version, service state, HTTP 200 on 2053/2096, and the DB columns.
 5. Browser pass: dashboard tiles, subscription quota and Jalali date, node
    provisioning, delete flow.
+
+## Found after 2.8.5 was first cut, fixed before it ships
+
+| # | Symptom (live) | Cause | Fix |
+|---|---|---|---|
+| 1 | Editing a client answered `node NL: /panel/node/clients: Something went wrong (inbound not found: 42)` on every save, forever | The hub's membership row named an inbound the node no longer has (the operator deleted it there, or the node's DB was rebuilt and renumbered its inbounds) | `SyncNodeMemberships` repairs a vanished row instead of failing the save: remapped when the node still serves the snapshot's port+protocol (a rebuilt/re-paired node), dropped when the port is gone (`DeleteNodeMembershipsForEmail`'s existing answer). Same tolerance on the sync's removal half. An unreadable node is neither case: it fails loudly and keeps the row |
+| 2 | Every inbound of a node was down while the log repeated `Failed to build TLS config ... both file and bytes are empty` every two seconds | One inbound's stream settings asked for TLS with nothing to present; the core refuses the WHOLE config for it | `validateInboundConfig` refuses a TLS inbound with no certificate at save time, and `GetXrayConfig` skips one that got in before that — the listener goes, not the fleet |
+| 3 | An L2TP inbound created on the node never appeared in the hub's client form | `nodeMintable` covered only the Xray-native protocols, and it governs both what the form offers and what the node API accepts | It now covers the credential VPNs (l2tp, pptp, openvpn, openconnect, sstp, ikev2, ssh); `NodeAddClient` mints their login name (the customer's email) and password, and reconciles the serving daemon afterwards exactly like a local add does |
+| 4 | A client created on a node while the Clients page had been open a while was not offered | the node groups were read once when the page loaded | the membership form refetches the node's inbounds every time it opens; a failure keeps the first paint |
+| 5 | NODE-HOSTED ACCOUNTS printed the same customer 4 times (one row per inbound, same subId, same link) | the hub tracks one account per node inbound | the table groups by node+email — one row per account, with an inbound count — and Delete removes the whole account |
+
+## Regression tests added
+
+- `web/service/node_sync_repair_test.go` — drops the row for a vanished
+  inbound, remaps it to the re-created inbound on the same port, keeps it when
+  the node merely refuses, keeps it when the node's inbound list is unreadable.
+- `web/service/node_vpn_client_test.go` — `nodeMintable` covers the credential
+  VPNs and still excludes wireguard/awg/gre/mtproto; an l2tp provision mints a
+  login name and a password; a second account on a PSK/EAP-TLS IKEv2 inbound is
+  refused; `validateInboundConfig` rejects TLS with no certificate and accepts
+  reality, plain tcp, an inline cert and a real certificate file.

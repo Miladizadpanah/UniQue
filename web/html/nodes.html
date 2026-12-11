@@ -304,16 +304,20 @@
               </a-button>
             </a-col>
           </a-row>
-          <a-table :columns="accountCols" :row-key="r => r.id" :data-source="nodeAccounts"
+          <a-table :columns="accountCols" :row-key="r => r.key" :data-source="nodeAccountRows"
             :pagination="{ pageSize: 8, size: 'small' }" :loading="loadingAccounts">
             <template slot="accNode" slot-scope="text, row">
               <span>[[ row.node ? row.node.name : ('#' + row.nodeId) ]]</span>
+            </template>
+            <template slot="accInbounds" slot-scope="text, row">
+              <span v-if="row.count > 1">[[ row.count ]] {{ i18n "pages.nodes.nodeAccountInbounds" }}</span>
+              <span v-else>1</span>
             </template>
             <template slot="accLink" slot-scope="text, row">
               <span :style="{ fontFamily: 'monospace', fontSize: '11px' }">[[ row.email ]]</span>
             </template>
             <template slot="accAction" slot-scope="text, row">
-              <a-popconfirm title="{{ i18n "pages.nodes.nodeAccountDelConfirm" }}"
+              <a-popconfirm :title="nodeAccountDelText(row)"
                 ok-text="{{ i18n "confirm" }}" cancel-text="{{ i18n "cancel" }}"
                 @confirm="delNodeAccount(row)">
                 <a style="color: var(--error)">{{ i18n "delete" }}</a>
@@ -668,6 +672,7 @@
         { title: 'node', align: 'left', width: 120, scopedSlots: { customRender: 'accNode' } },
         { title: 'email', dataIndex: 'email', align: 'left', ellipsis: true },
         { title: 'subId', dataIndex: 'subId', align: 'left', width: 110, ellipsis: true },
+        { title: 'inbounds', align: 'left', width: 90, scopedSlots: { customRender: 'accInbounds' } },
         { title: 'link', align: 'left', ellipsis: true, scopedSlots: { customRender: 'accLink' } },
         { title: '', align: 'center', width: 90, scopedSlots: { customRender: 'accAction' } },
       ],
@@ -679,6 +684,39 @@
       ],
     },
     computed: {
+      // Node-hosted accounts, one row per ACCOUNT rather than one per membership.
+      //
+      // The hub tracks an account on a node once per inbound it serves (the
+      // credential each membership carries is its own), and the table used to
+      // print every one of those rows: the same customer, the same subId, the
+      // same link, four or five times — because that is what the store holds.
+      // An operator reading it asks "why is my customer here four times?".
+      //
+      // The subscription is per ACCOUNT: one subId, one link, N inbounds. So the
+      // rows are grouped here and the group is what "Delete" acts on, which is
+      // also what the operator means by it. A still-separate row is available
+      // for each membership on the client's own membership form.
+      nodeAccountRows() {
+        const groups = new Map();
+        for (const row of (this.nodeAccounts || [])) {
+          const key = (row.nodeId || 0) + '|' + (row.email || '');
+          if (!groups.has(key)) {
+            groups.set(key, {
+              key,
+              nodeId: row.nodeId,
+              node: row.node,
+              email: row.email,
+              subId: row.subId,
+              count: 0,
+              ids: [],
+            });
+          }
+          const g = groups.get(key);
+          g.count += 1;
+          g.ids.push(row.id);
+        }
+        return Array.from(groups.values());
+      },
       // This panel first, then the registered remotes, so the dashboard always
       // shows the whole fleet in one view.
       rows() {
@@ -1051,12 +1089,29 @@
         this.loadingAccounts = false;
         if (msg && msg.success) this.nodeAccounts = msg.obj || [];
       },
+      // The confirm text names what the button actually does now: the row is the
+      // whole ACCOUNT, so deleting it takes every node inbound the customer was
+      // served on with it.
+      nodeAccountDelText(row) {
+        const base = '{{ i18n "pages.nodes.nodeAccountDelConfirm" }}';
+        return (row && row.count > 1)
+          ? base + ' ' + '{{ i18n "pages.nodes.nodeAccountDelAll" }}'.replace('{n}', row.count)
+          : base;
+      },
       async delNodeAccount(row) {
-        const msg = await HttpUtil.post(`/panel/api/nodes/nodeAccounts/del/${row.id}`);
-        if (msg && msg.success) {
-          this.$message.success('{{ i18n "pages.nodes.nodeAccountDelOk" }}');
-          this.loadNodeAccounts(this.accountsNode);
+        const ids = (row && row.ids && row.ids.length) ? row.ids : [row.id];
+        let ok = true;
+        for (const id of ids) {
+          // eslint-disable-next-line no-await-in-loop
+          const msg = await HttpUtil.post(`/panel/api/nodes/nodeAccounts/del/${id}`);
+          if (!msg || !msg.success) ok = false;
         }
+        if (ok) {
+          this.$message.success('{{ i18n "pages.nodes.nodeAccountDelOk" }}');
+        } else {
+          this.$message.error('{{ i18n "somethingWentWrong" }}');
+        }
+        this.loadNodeAccounts(this.accountsNode);
       },
       // --- pairing handshake ------------------------------------------------
       async loadPairings() {

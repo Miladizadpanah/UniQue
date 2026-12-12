@@ -24,8 +24,10 @@
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/Miladizadpanah/UniQue/main/install.sh | sudo bash
-#   sudo ./install.sh                    # from a checkout
-#   VPNUI_REF=v2.9.7 sudo ./install.sh   # pin a release
+#   ... | sudo bash 2.8.6      # pin a release (installs v2.8.6)
+#   ... | sudo bash 2.8.4      # pin an older release (installs v2.8.4)
+#   sudo ./install.sh                    # from a checkout, latest release
+#   VPNUI_REF=v2.9.7 sudo ./install.sh   # pin a git ref instead
 set -euo pipefail
 
 REPO="${VPNUI_REPO:-Miladizadpanah/UniQue}"

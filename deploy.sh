@@ -12,6 +12,10 @@ set -euo pipefail
 # binary from UniQue releases.
 REPO="${VPNUI_REPO:-Miladizadpanah/UniQue}"
 ASSET="vpn-ui-amd64"
+# Optional first argument pins a release: `deploy.sh 2.8.6` downloads the
+# v2.8.6 release asset, while `deploy.sh` (no arg) takes the latest release.
+# The same value is what install.sh forwards when called as `install.sh 2.8.6`.
+VERSION="${1:-}"
 DEST_DIR="/opt/vpn-ui"
 DEST="$DEST_DIR/$ASSET"
 # The DEFAULT systemd unit name, and ONLY a fallback. The operator can rename the
@@ -26,6 +30,11 @@ UNIT_FALLBACK="vpn-ui"
 # a menu from a different release than the binary it drives.
 MENU="/usr/bin/vpn-ui"
 DL_URL="https://github.com/$REPO/releases/latest/download/$ASSET"
+if [[ -n "$VERSION" ]]; then
+    # Strip a leading 'v' if the caller supplied one, then download the pinned tag.
+    v="${VERSION#v}"
+    DL_URL="https://github.com/$REPO/releases/download/v$v/$ASSET"
+fi
 # The panel keeps its SQLite DB next to the binary (exe dir). Backups go beside it.
 DB="$DEST_DIR/vpn-ui.db"
 BACKUP_DIR="$DEST_DIR/backups"
@@ -123,18 +132,24 @@ if   command -v curl >/dev/null 2>&1; then DL="curl"
 elif command -v wget >/dev/null 2>&1; then DL="wget"
 else die "need 'curl' or 'wget' to download the release."; fi
 
-# Resolve + download the latest release asset
-msg "Fetching latest release of $REPO"
+# Resolve + download the release asset.
+msg "Fetching release of $REPO"
 
 # Best-effort: read the release tag from the /releases/latest redirect (display only).
 ver=""
-if [[ "$DL" == "curl" ]]; then
-    ver="$(curl -sILo /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null \
-           | grep -oE 'tag/[^/[:space:]]+$' | sed 's#tag/##' || true)"
+if [[ -z "$VERSION" ]]; then
+    if [[ "$DL" == "curl" ]]; then
+        ver="$(curl -sILo /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null \
+               | grep -oE 'tag/[^/[:space:]]+$' | sed 's#tag/##' || true)"
+    fi
+    [[ -n "$ver" ]] && act "latest release: ${GREEN}${ver}${R}" || act "asset: ${GREEN}${ASSET}${R}"
+else
+    act "pinned release: ${GREEN}v${VERSION}${R}  (${DL_URL})"
 fi
-[[ -n "$ver" ]] && act "latest release: ${GREEN}${ver}${R}" || act "asset: ${GREEN}${ASSET}${R}"
+VER_DISPLAY="${ver:-latest}"
+if [[ -n "$VERSION" ]]; then VER_DISPLAY="v$VERSION"; fi
 if [[ "$MODE" == "update" ]]; then
-    act "mode:   ${YELLOW}update${R} (${OLD_VER:-unknown} -> ${ver:-latest})"
+    act "mode:   ${YELLOW}update${R} (${OLD_VER:-unknown} -> ${VER_DISPLAY})"
 else
     act "mode:   ${GREEN}fresh install${R}"
 fi
@@ -567,7 +582,7 @@ if [[ "$MODE" == "install" ]]; then
         act "panel serves ${GREEN}HTTPS${R} with a self-signed cert — the browser warns once; accept it to continue"
     fi
 else
-    act "updated to ${GREEN}${ver:-latest}${R} — your existing port / login / web path are unchanged"
+    act "updated to ${GREEN}${VER_DISPLAY}${R} — your existing port / login / web path are unchanged"
     # `[[ … ]] && act …` would return 1 when there was no backup, and under set -e
     # that ends the script right here, swallowing the status/logs lines below on
     # any update that found no DB to snapshot.

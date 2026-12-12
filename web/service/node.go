@@ -666,6 +666,15 @@ func SetLastNodeHeartbeat(st *model.NodeStatus) {
 
 // fetchNodeStatus does the HTTP round trip. It authenticates with the node's
 // token on the X-Node-Token header and decodes the NodeStatus body.
+//
+// The status endpoint answers with the panel's standard envelope
+// ({"success":true,"msg":"","obj":{...}}), NOT a bare NodeStatus. Decoding the
+// envelope straight into NodeStatus "succeeds" while leaving every field at its
+// zero value, which is how the hub ended up storing xray_api_port=0 and
+// version='' for a healthy node — and then refused its own writes with "has no
+// xray api configured (read-only)". The envelope's obj is what carries the
+// snapshot, so it is unwrapped here; a bare body is still accepted for
+// compatibility with a node that predates the envelope.
 func fetchNodeStatus(n *model.Node) (*model.NodeStatus, error) {
 	client := &http.Client{Timeout: nodePollTimeout}
 	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(n.BaseUrl, "/")+nodeStatusPath, nil)
@@ -686,6 +695,19 @@ func fetchNodeStatus(n *model.Node) (*model.NodeStatus, error) {
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return nil, err
+	}
+	// Envelope first: obj present (and not null) means the panel answered the
+	// standard way. A refusal carries why, so the caller can show it verbatim.
+	var env nodeAPIResponse
+	if json.Unmarshal(body, &env) == nil && len(env.Obj) > 0 && string(env.Obj) != "null" {
+		if !env.Success {
+			return nil, fmt.Errorf("status endpoint refused: %s", env.Msg)
+		}
+		var st model.NodeStatus
+		if err := json.Unmarshal(env.Obj, &st); err != nil {
+			return nil, fmt.Errorf("decoding status: %w", err)
+		}
+		return &st, nil
 	}
 	var st model.NodeStatus
 	if err := json.Unmarshal(body, &st); err != nil {
@@ -1038,22 +1060,22 @@ func cloneInboundBlobs(inboundId int) (protocol, streamSettings, settings string
 	return string(ib.Protocol), ib.StreamSettings, ib.Settings, nil
 }
 
-// EnsureFedInbounds guarantees BOTH dedicated inbounds exist on the node and
-// are enabled — a tcp vless and a tcp vmess: what the hub provisions into and
-// what the customer's links dial. Reading happens first; creating only what is
-// missing. Existing inbounds are never duplicated or touched.
+// EnsureFedInbounds guarantees the dedicated federation inbound exists on the
+// node and is enabled — ONE plain tcp vmess. Pairing creates a bare empty VMess
+// inbound for the hub to provision into, not a VLESS/TLS sibling: the operator
+// asked for exactly that ("a node gets a VMess inbound, not VLESS tls"), and a
+// plain vmess needs no TLS credentials to stay dialable. Reading happens first;
+// creating only what is missing. Existing inbounds are never duplicated or
+// touched.
 func (s *NodeService) EnsureFedInbounds(n *model.Node) ([]model.Inbound, error) {
 	inbounds, err := s.RemoteInbounds(n)
 	if err != nil {
 		return nil, err
 	}
-	for _, protocol := range []string{string(model.VLESS), string(model.VMESS)} {
-		if hasEnabledInbound(inbounds, protocol) {
-			continue
-		}
-		created, err := s.RemoteCreateInbound(n, protocol)
-		if err != nil {
-			return nil, err
+	if !hasEnabledInbound(inbounds, string(model.VMESS)) {
+		created, cerr := s.RemoteCreateInbound(n, string(model.VMESS))
+		if cerr != nil {
+			return nil, cerr
 		}
 		inbounds = append(inbounds, *created)
 	}
@@ -1165,6 +1187,18 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 				}).Error; cerr != nil && firstErr == nil {
 					firstErr = cerr
 				}
+			}
+			// The ownership row carries the same counters for THIS remote inbound.
+			// client_traffics above is account-wide (one row per email), so it
+			// cannot tell one node membership's usage from another's; the
+			// Clients page and the account card render each membership's own
+			// bytes and need that split. Matched on (node, inbound, email) so a
+			// second node hosting the same customer keeps its own number.
+			if uerr := db.Model(&model.NodeAccount{}).
+				Where("node_id = ? AND remote_inbound_id = ? AND LOWER(TRIM(email)) = ?",
+					na.NodeId, na.RemoteInboundId, key).
+				Updates(map[string]any{"up": c.Uplink, "down": c.Downlink}).Error; uerr != nil && firstErr == nil {
+				firstErr = uerr
 			}
 		}
 	}
@@ -2311,11 +2345,17 @@ func (s *NodeService) repairVanishedNodeInbound(na *model.NodeAccount, node *mod
 // other side (the inbound exists, the account is not in it) — either way there
 // is no remote object left to delete, and treating that as a failure is what
 // made an un-deletable client.
+//
+// A node that still answers "no client <email> on inbound <id>" (an older build
+// whose delete was not idempotent) reports the same fact: the account is absent,
+// so there is nothing left to remove. Recognising it keeps the hub from
+// resurrecting the stale ownership row on every retry.
 func nodeInboundMissing(err error) bool {
 	if err == nil {
 		return false
 	}
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "inbound not found") ||
-		strings.Contains(msg, "is not in the inbound's stored settings")
+		strings.Contains(msg, "is not in the inbound's stored settings") ||
+		strings.Contains(msg, "no client")
 }

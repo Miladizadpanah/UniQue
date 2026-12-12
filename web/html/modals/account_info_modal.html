@@ -228,49 +228,89 @@
         </div>
       </div>
 
-      <!-- Node-hosted memberships: the same list, one entry per remote account.
-           An importable protocol shows its link; the username/password VPNs have
-           no URI a client can import, so they show the same server/user/pass/PSK
-           card a local membership shows. Printing the subscription's quota card
-           (a synthetic trojan:// URI) here named a protocol the account does not
-           speak and hid the fields the customer actually types. -->
+      <!-- Node-hosted memberships: the same collapsible row a local membership
+           has. The remote inbound's protocol, address, transport and THIS
+           membership's own bytes are reported exactly as the local block does;
+           the link (or the credential-VPN fields) drives the same QR/copy card,
+           and the per-row TXT/PDF pair exports just this membership. -->
       <div class="ai-item ai-item--node" v-for="n in nodeMemberships" :key="'node-' + n.nodeAccountId"
-        :class="{ off: !n.enable }">
-        <div class="ai-item-h">
+        :class="{ open: accountInfoModal.openNode === n.nodeAccountId, off: !n.enable }">
+        <div class="ai-item-h" @click="toggleNode(n.nodeAccountId)">
+          <span class="ai-lamp" :class="n.enable ? 'on' : 'off'"></span>
           <span class="ai-chip">{{ i18n "pages.nodes.node" }}</span>
           <span class="ai-item-nm">[[ n.remark || ('#' + n.inboundId) ]]</span>
           <span class="ai-item-pr">[[ ProtocolLabels[n.protocol] || n.protocol ]]</span>
           <span class="ai-item-sp"></span>
+          <span class="ai-chip err" v-if="!n.enable">{{ i18n "disabled" }}</span>
           <span class="ai-chip">[[ n.nodeName ]]</span>
-          <span class="ai-item-use">:[[ n.port ]]</span>
+          <span class="ai-item-use">[[ nodeUsed(n) ]]</span>
+          <span class="ai-item-exp" @click.stop>
+            <a-tooltip>
+              <template slot="title">{{ i18n "pages.inbounds.exportTxt" }}</template>
+              <a-button size="small" icon="file-text" @click="exportNode('txt', n)"></a-button>
+            </a-tooltip>
+            <a-tooltip>
+              <template slot="title">{{ i18n "pages.inbounds.exportPdf" }}</template>
+              <a-button size="small" icon="file-pdf" @click="exportNode('pdf', n)"></a-button>
+            </a-tooltip>
+          </span>
+          <a-icon class="ai-chev" :type="accountInfoModal.openNode === n.nodeAccountId ? 'down' : 'right'"></a-icon>
         </div>
-        <div class="ai-item-b">
-          <template v-if="n.link">
-            <div class="ai-link">[[ n.link ]]</div>
-            <div class="ai-btns">
-              <a-button size="small" type="primary" @click="copy(n.link)">{{ i18n "copy" }}</a-button>
+        <div class="ai-item-b" v-if="accountInfoModal.openNode === n.nodeAccountId">
+          <div class="ai-card" v-for="(card, ci) in nodeCards(n)" :key="ci">
+            <div class="ai-art" v-if="card.qr">
+              <canvas :id="'ai-node-qr-' + n.nodeAccountId" class="ai-art-qr ai-zoomable"
+                @click="openZoom(card.qr, n.remark || ('#' + n.inboundId))"></canvas>
+              <div class="ai-art-body">
+                <div class="ai-link">[[ card.link ]]</div>
+                <div class="ai-btns">
+                  <a-button size="small" type="primary" @click="copy(card.link)">{{ i18n "copy" }}</a-button>
+                </div>
+              </div>
             </div>
-          </template>
-          <div v-else class="ai-creds">
-            <div class="ai-kv" v-if="n.server">
-              <span class="k">{{ i18n "pages.xray.outbound.address" }}</span>
-              <span class="v mono">[[ n.server ]][[ n.port ? ':' + n.port : '' ]]</span>
+            <div v-else class="ai-creds">
+              <div class="ai-kv" v-if="card.server">
+                <span class="k">{{ i18n "pages.xray.outbound.address" }}</span>
+                <span class="v mono">[[ card.server ]][[ card.port ? ':' + card.port : '' ]]</span>
+              </div>
+              <div class="ai-kv" v-if="card.username && !card.hideUserPass">
+                <span class="k">{{ i18n "username" }}</span>
+                <span class="v mono">[[ card.username ]]</span>
+              </div>
+              <div class="ai-kv" v-if="card.password && !card.hideUserPass">
+                <span class="k">{{ i18n "password" }}</span>
+                <span class="v mono">[[ card.password ]]</span>
+              </div>
+              <div class="ai-kv" v-if="card.psk">
+                <span class="k">PSK</span>
+                <span class="v mono">[[ card.psk ]]</span>
+              </div>
+              <div class="ai-btns" v-if="nodeCredText(n)">
+                <a-button size="small" type="primary" @click="copy(nodeCredText(n))">{{ i18n "copy" }}</a-button>
+              </div>
             </div>
-            <div class="ai-kv" v-if="n.username && !n.hideUserPass">
-              <span class="k">{{ i18n "username" }}</span>
-              <span class="v mono">[[ n.username ]]</span>
-            </div>
-            <div class="ai-kv" v-if="n.password && !n.hideUserPass">
-              <span class="k">{{ i18n "password" }}</span>
-              <span class="v mono">[[ n.password ]]</span>
-            </div>
-            <div class="ai-kv" v-if="n.psk">
-              <span class="k">PSK</span>
-              <span class="v mono">[[ n.psk ]]</span>
-            </div>
-            <div class="ai-btns" v-if="nodeCredText(n)">
-              <a-button size="small" type="primary" @click="copy(nodeCredText(n))">{{ i18n "copy" }}</a-button>
-            </div>
+          </div>
+
+          <div class="ai-lbl ai-more">{{ i18n "info" }}</div>
+          <div class="ai-kv">
+            <span class="k">{{ i18n "pages.inbounds.protocol" }}</span>
+            <span class="v">[[ ProtocolLabels[n.protocol] || n.protocol ]]</span>
+          </div>
+          <div class="ai-kv">
+            <span class="k">{{ i18n "pages.xray.outbound.address" }}</span>
+            <span class="v mono">[[ n.server ]][[ n.port ? ':' + n.port : '' ]]</span>
+          </div>
+          <div class="ai-kv" v-if="n.network">
+            <span class="k">{{ i18n "transmission" }}</span>
+            <span class="v">[[ n.network ]]</span>
+          </div>
+          <div class="ai-kv">
+            <span class="k">{{ i18n "pages.clients.summaryUsed" }}</span>
+            <span class="v">[[ nodeUsed(n) ]]</span>
+          </div>
+          <div class="ai-kv">
+            <span class="k">{{ i18n "pages.nodes.node" }}</span>
+            <span class="v">[[ n.nodeName ]] <span class="mono">:[[ n.port ]]</span></span>
           </div>
         </div>
       </div>
@@ -302,6 +342,10 @@
     row: null,
     // Which membership is expanded, by inbound id. One at a time.
     open: null,
+    // The expanded NODE membership, by nodeAccountId. Kept apart from `open`
+    // because the two id spaces are unrelated: a remote inbound's id can equal
+    // a local inbound's id and expanding one must not expand the other.
+    openNode: null,
     // inboundId -> cards[]. Written by REPLACING the object: $set on a key that is
     // already present does not make it reactive, and these keys arrive over time.
     cards: {},
@@ -312,6 +356,7 @@
     show(row) {
       this.row = row;
       this.open = null;
+      this.openNode = null;
       this.cards = {};
       this.loading = {};
       this.zoom = { visible: false, value: '', title: '' };
@@ -443,6 +488,21 @@
         }
         this.accountInfoModal.open = id;
         if (!this.accountInfoModal.cards[id]) this.loadCards(id);
+      },
+
+      // Node memberships need no fetch: the read model already carries the link
+      // and counters, so the card is built synchronously when the row expands.
+      toggleNode(id) {
+        this.accountInfoModal.openNode = this.accountInfoModal.openNode === id ? null : id;
+        this.$nextTick(() => this.renderQrs());
+      },
+      nodeCards(n) { return AccountExport.nodeCards(n); },
+      nodeUsed(n) { return SizeFormatter.sizeFormat(((n && n.up) || 0) + ((n && n.down) || 0)); },
+      exportNode(kind, n) {
+        const cards = this.nodeCards(n);
+        if (!cards.length) return;
+        if (kind === 'txt') AccountExport.txt(cards, this.row ? this.row.email : 'node');
+        else AccountExport.pdf(cards, this.row ? this.row.email : 'node');
       },
 
       // One membership's artifacts, from the same builder the exports use. Fetched

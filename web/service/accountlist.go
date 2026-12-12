@@ -109,6 +109,19 @@ type NodeMembershipView struct {
 	PSK          string `json:"psk,omitempty"`
 	HideUserPass bool   `json:"hideUserPass,omitempty"`
 	Linkable     bool   `json:"linkable"`
+	// Network is the transport half of the protocol label ("ws/TLS",
+	// "tcp/Reality", ...), read out of the inbound snapshot. The local rows
+	// print it inside their INFO block, and a node row that omitted it looked
+	// like a different, poorer card for the same account.
+	Network string `json:"network,omitempty"`
+	// Up/Down/TotalGB/ExpiryTime are this membership's own counters and the
+	// plan the hub provisioned it with. The Clients page prints per-membership
+	// usage beside each local row; node rows need the same figures to match,
+	// and the export card needs the quota to fill its Traffic line.
+	Up         int64 `json:"up"`
+	Down       int64 `json:"down"`
+	TotalGB    int64 `json:"totalGB"`
+	ExpiryTime int64 `json:"expiryTime"`
 }
 
 // AccountRow is one line of the Clients table.
@@ -503,6 +516,35 @@ func (s *AccountService) membershipViews() (map[int][]AccountMembershipView, err
 	return out, nil
 }
 
+// inboundSnapshotNetwork renders the transport label a local membership prints
+// in its INFO block ("ws/TLS", "tcp/Reality", ...) from the node's captured
+// inbound snapshot. Plain transports carry no security suffix; an empty or
+// non-JSON blob answers "" so the row simply omits the line, exactly as a local
+// row without stream settings does.
+func inboundSnapshotNetwork(inb *model.Inbound) string {
+	if inb == nil || strings.TrimSpace(inb.StreamSettings) == "" {
+		return ""
+	}
+	var ss struct {
+		Network  string `json:"network"`
+		Security string `json:"security"`
+	}
+	if json.Unmarshal([]byte(inb.StreamSettings), &ss) != nil {
+		return ""
+	}
+	parts := make([]string, 0, 2)
+	if net := strings.TrimSpace(ss.Network); net != "" {
+		parts = append(parts, net)
+	}
+	switch strings.ToLower(strings.TrimSpace(ss.Security)) {
+	case "tls":
+		parts = append(parts, "TLS")
+	case "reality":
+		parts = append(parts, "Reality")
+	}
+	return strings.Join(parts, "/")
+}
+
 // nodeMembershipViews maps every account email to the node-hosted accounts the
 // hub owns for it. The remote inbound's own details (protocol, remark, port)
 // come from InboundSnapshot — the full inbound row captured when the account was
@@ -562,10 +604,15 @@ func (s *AccountService) nodeMembershipViews() (map[string][]NodeMembershipView,
 			view.Protocol = string(inb.Protocol)
 			view.Remark = inb.Remark
 			view.Port = inb.Port
+			view.Network = inboundSnapshotNetwork(&inb)
 			// A disabled node or a disabled remote inbound serves nobody; the
 			// page shows the row dimmed rather than claiming it is live.
 			view.Enable = view.Enable && inb.Enable
 		}
+		view.Up = na.Up
+		view.Down = na.Down
+		view.TotalGB = na.TotalGB
+		view.ExpiryTime = na.ExpiryTime
 		// One description for every protocol: the importable link where there is
 		// one, and the fields a VPN client actually asks for where there is not.
 		// The subscription still carries the quota card for the credential VPNs;

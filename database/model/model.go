@@ -1101,6 +1101,14 @@ type NodeAccount struct {
 	// Zero means unlimited, exactly as it does on the account row.
 	TotalGB         int64  `json:"totalGB"`
 	ExpiryTime      int64  `json:"expiryTime"`
+	// Up/Down are this membership's own counters on ITS remote inbound, pulled
+	// from the node's meter by SyncNodeUsageToHub. They are not a second source
+	// of truth for the account's quota: client_traffics is still what enforces
+	// it. They exist so a node-hosted membership can show the same per-row
+	// usage a local membership does, which is what "the two sides look
+	// identical" means on the Clients page and the account info card.
+	Up              int64  `json:"up"`
+	Down            int64  `json:"down"`
 	InboundSnapshot string `json:"-" gorm:"type:text"`
 	CreatedAt       int64  `json:"createdAt"`
 }

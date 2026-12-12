@@ -276,6 +276,49 @@ const AccountExport = {
     return cards;
   },
 
+  // nodeCards turns one node-hosted membership (the NodeMembershipView the
+  // Clients read model reports) into the same card shape buildCards produces
+  // for a local membership. Everything is already resolved server-side — the
+  // link, the node's server address, the counters — so this is synchronous and
+  // needs no round trip. Without it, a node-only account's per-row TXT/PDF
+  // buttons had nothing to build from and the card simply did not exist.
+  nodeCards(n) {
+    if (!n) return [];
+    const proto = String(n.protocol || '').toLowerCase();
+    const vpnUserPass = (proto === Protocols.L2TP || proto === Protocols.PPTP
+      || proto === Protocols.OPENVPN || proto === Protocols.OPENCONNECT
+      || proto === Protocols.SSTP || proto === Protocols.IKEV2
+      || proto === Protocols.SSH);
+    const label = (typeof ProtocolLabels !== 'undefined' && ProtocolLabels[proto])
+      ? ProtocolLabels[proto] : String(n.protocol || '').toUpperCase();
+    const used = SizeFormatter.sizeFormat((n.up || 0) + (n.down || 0));
+    const total = n.totalGB > 0 ? SizeFormatter.sizeFormat(n.totalGB) : '∞';
+    return [{
+      remark: (n.remark || ('#' + n.inboundId)) + (n.nodeName ? ' — ' + n.nodeName : ''),
+      protocol: label,
+      network: n.network || '',
+      server: n.server || '',
+      port: n.port ? String(n.port) : '',
+      // A credential VPN authenticates with this pair; an xray membership's
+      // credential is inside the link, so the pair stays empty rather than
+      // printing the account email as if it were a login.
+      username: vpnUserPass ? (n.username || '') : '',
+      password: vpnUserPass ? (n.password || '') : '',
+      uuid: '',
+      psk: n.psk || '',
+      pskLabel: 'PSK',
+      remoteId: '',
+      hideUserPass: !!n.hideUserPass,
+      expiry: AccountExport._expiryText(n.expiryTime),
+      used: used,
+      total: total,
+      enable: !!n.enable,
+      link: n.link || '',
+      qr: n.link || '',
+      configText: '',
+    }];
+  },
+
   // _fetchConfigs pulls a protocol's server-rendered client configs for one account
   // (WireGuard-C .conf devices, or SSH endpoints with their ssh:// link).
   async _fetchConfigs(inboundId, email, endpoint) {

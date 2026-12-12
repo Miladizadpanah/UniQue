@@ -7335,7 +7335,13 @@ func (s *InboundService) NodeDelClientByEmail(inboundId int, email string) error
 		}
 	}
 	if target == nil {
-		return common.NewError("no client ", email, " on inbound ", inboundId)
+		// Delete is idempotent: an account that is not on this inbound is
+		// already deleted as far as the hub is concerned. Reporting "no client"
+		// here made a stale hub ownership row un-deletable — the node answered
+		// failure for an account that no longer existed, the hub kept the row
+		// and the operator saw "Some inbounds still hold this client". The end
+		// state (absent) is exactly what the caller asked for.
+		return nil
 	}
 	_, err = s.DelInboundClient(inboundId, clientIdentity(inbound.Protocol, *target))
 	return err

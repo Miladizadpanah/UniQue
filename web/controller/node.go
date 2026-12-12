@@ -106,11 +106,6 @@ func (a *NodeController) initRouter(g *gin.RouterGroup) {
 	nodes.POST("/:id/requestPairing", a.requestPairing)
 	nodes.GET("/pairings", a.listPairings)
 	nodes.POST("/pairings/decide/:id", a.decidePairing)
-	// The client form's remote groups: the inbounds an approved node serves,
-	// and the attach/detach of one client's node-hosted accounts.
-	nodes.GET("/nodeOptions", a.nodeOptions)
-	nodes.GET("/nodeMemberships", a.listNodeMemberships)
-	nodes.POST("/nodeMemberships", a.syncNodeMemberships)
 	// Mint a fresh random token for THIS panel's node API, replacing the old one.
 	nodes.POST("/token/generate", a.generateToken)
 	// Scoped API tokens: the operator's granular node-API credentials, one
@@ -138,6 +133,18 @@ func (a *NodeController) initRouter(g *gin.RouterGroup) {
 	// Prune stale gauge samples. The retention window keeps the table bounded;
 	// the 60s node poll already walks the table, so this is a cheap extra tick.
 	nodes.POST("/metrics/prune", a.pruneNodeMetrics)
+
+	// Client-facing node endpoints: the client-creation / client-edit / bulk
+	// forms attach accounts to node inbounds through these. They are gated on
+	// PermCreateClient, which resellers hold (see database/model/permission.go
+	// resellerPerms), so a reseller can provision an account on a node just as
+	// an admin provisions one on a local inbound — instead of only on this
+	// panel's own inbounds.
+	clientNodes := g.Group("/panel/api/nodes")
+	clientNodes.Use(requirePerm(model.PermCreateClient))
+	clientNodes.GET("/nodeOptions", a.nodeOptions)
+	clientNodes.GET("/nodeMemberships", a.listNodeMemberships)
+	clientNodes.POST("/nodeMemberships", a.syncNodeMemberships)
 }
 
 // nodeStatus is the remote node's side: report this panel's own snapshot, gated
@@ -483,12 +490,12 @@ func (a *NodeController) nodeInbounds(c *gin.Context) {
 	jsonObj(c, inbounds, err)
 }
 
-// ensureInbounds guarantees the node's dedicated federation inbounds — a tcp
-// vless and a tcp vmess — exist on the NODE and are enabled, creating the
-// missing ones there through its token-gated API (free port, tcp, no TLS,
-// hot-applied). It returns the full inbound list so the UI's provision form
-// can dial one immediately. Reading stays first: existing inbounds are used,
-// never duplicated.
+// ensureInbounds guarantees the node's dedicated federation inbound — ONE plain
+// tcp vmess — exists on the NODE and is enabled, creating it there through its
+// token-gated API (free port, tcp, no TLS, hot-applied) when absent. It returns
+// the full inbound list so the UI's provision form can dial it immediately.
+// Reading stays first: an existing inbound is used, never duplicated, and no
+// VLESS/TLS sibling is created here.
 func (a *NodeController) ensureInbounds(c *gin.Context) {
 	node, ok := a.requireApproved(c)
 	if !ok {
@@ -807,7 +814,7 @@ func (a *NodeController) listPairings(c *gin.Context) {
 }
 
 // decidePairing is the node operator's call: approve (the two panels become a
-// federation — the two dedicated inbounds are made present HERE, created when
+// federation — the dedicated VMess inbound is made present HERE, created when
 // absent, so the hub can provision the moment it hears back) or decline.
 func (a *NodeController) decidePairing(c *gin.Context) {
 	id, perr := strconv.Atoi(c.Param("id"))
@@ -827,10 +834,12 @@ func (a *NodeController) decidePairing(c *gin.Context) {
 		return
 	}
 	if body.Approve {
-		for _, protocol := range []string{string(model.VLESS), string(model.VMESS)} {
-			if _, ferr := a.inboundService.CreateNodeFedInbound(protocol); ferr != nil {
-				logger.Warning("pairing approval: fed inbound", protocol, "not ready:", ferr)
-			}
+		// One plain empty VMess inbound, not a VLESS/TLS sibling. That is what
+		// "a node gets a VMess inbound" means: the hub provisions accounts into
+		// the bare vmess, and no TLS material has to be agreed between the two
+		// panels for the pairing to be usable.
+		if _, ferr := a.inboundService.CreateNodeFedInbound(string(model.VMESS)); ferr != nil {
+			logger.Warning("pairing approval: fed vmess inbound not ready:", ferr)
 		}
 	}
 	jsonMsg(c, I18nWeb(c, "pages.nodes.pairingDecided"), nil)

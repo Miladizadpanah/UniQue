@@ -17,12 +17,14 @@ package service
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/database/model"
-	"github.com/mhsanaei/3x-ui/v2/logger"
 )
 
 // nodeHubReportPath is the hub's side of the push: POST the NodeStatus JSON,
@@ -82,7 +84,23 @@ func PushHeartbeatToHub(hubBase, hubToken string) error {
 	if resp.StatusCode != http.StatusOK {
 		return &hubReportStatusError{What: "hub heartbeat push", Status: resp.StatusCode}
 	}
-	_ = json.NewDecoder(resp.Body).Decode(&struct{}{}) // drain; the hub returns a plain ok
+	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return err
+	}
+	env, err := decodeNodeAPIEnvelope(responseBody, hubToken)
+	if err != nil {
+		// Keep the decoder's typed error in the chain. The warning throttle
+		// uses that type to keep the message stable when a proxy page changes
+		// its body from one heartbeat to the next. The context prefix also
+		// identifies the opposite wire direction without changing the common
+		// "node answered with a non-JSON response" wording used by all remote
+		// response decoders.
+		return fmt.Errorf("hub heartbeat push: %w", err)
+	}
+	if !env.Success {
+		return fmt.Errorf("hub refused the heartbeat: %s", env.Msg)
+	}
 	return nil
 }
 
@@ -118,6 +136,25 @@ func RunNodeHeartbeatJobTick(hubBase, hubToken string) {
 		return // no push target: local rendering only
 	}
 	if err := PushHeartbeatToHub(hubBase, hubToken); err != nil {
-		logger.Warning("node heartbeat push to", hubBase, "failed:", err)
+		logFederationRemoteWarning(
+			"hub:"+hubBase,
+			"node heartbeat push to "+heartbeatHubLabel(hubBase),
+			"",
+			err,
+		)
 	}
+}
+
+// heartbeatHubLabel strips credentials and query parameters from the hub URL
+// before it is logged. The URL is useful for identifying the target, while a
+// token embedded in it must never reach the log.
+func heartbeatHubLabel(hubBase string) string {
+	u, err := url.Parse(strings.TrimSpace(hubBase))
+	if err != nil || u.Host == "" {
+		return "configured hub"
+	}
+	u.User = nil
+	u.RawQuery = ""
+	u.Fragment = ""
+	return u.String()
 }

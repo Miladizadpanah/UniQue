@@ -7,7 +7,6 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
-	"github.com/mhsanaei/3x-ui/v2/logger"
 )
 
 // NodeClientUpdate is the hub's "apply this account's current plan on the node"
@@ -130,7 +129,7 @@ func (s *NodeService) PropagateTrafficEditToNodes(email string, up, down int64) 
 			continue
 		}
 		if err := s.RemoteSetClientTraffic(node, email, up, down); err != nil {
-			logger.Warning("propagating the traffic edit of", email, "to node", node.Name, ":", err)
+			logNodeRemoteWarning(node, "traffic propagation", err)
 			failed = append(failed, node.Name)
 		}
 	}
@@ -324,7 +323,7 @@ func (s *NodeService) PropagateAccountEditToNodesFrom(email, renameOldEmail stri
 			Plan:           accountPlan(account),
 			RenameOldEmail: renameOldEmail,
 		}); err != nil {
-			logger.Warning("propagating the account edit of", email, "to node", node.Name, ":", err)
+			logNodeRemoteWarning(node, "account propagation", err)
 			failed = append(failed, node.Name)
 		}
 	}
@@ -359,7 +358,7 @@ func (s *NodeService) PropagateAccountDeleteToNodes(email string) []string {
 			continue
 		}
 		if err := s.RemoteDeleteClient(node, na.RemoteInboundId, na.Email); err != nil {
-			logger.Warning("propagating the account delete of", email, "to node", node.Name, ":", err)
+			logNodeRemoteWarning(node, "account deletion", err)
 			failed = append(failed, node.Name)
 		}
 	}

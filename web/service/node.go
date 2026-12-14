@@ -210,6 +210,7 @@ func (s *NodeService) Delete(id int) error {
 		// must not inherit the old one's failure history (which could take it
 		// offline immediately).
 		forgetNodeHealth(id)
+		forgetNodeWarnings(&model.Node{Id: id})
 	}
 	return err
 }
@@ -258,7 +259,7 @@ func (s *NodeService) Poll(n *model.Node) (*model.NodeStatus, error) {
 			}
 		}
 		if len(err.Error()) > 0 {
-			logger.Warning("node poll", n.Name, "failed:", err)
+			logNodeRemoteWarning(n, "poll", err)
 		}
 	} else {
 		// A successful poll is also a gauge beat: record the sample against
@@ -389,9 +390,7 @@ func (s *NodeService) PollAll() error {
 		if _, perr := s.Poll(&nodes[i]); perr != nil {
 			// A poll's transport error is already logged and reflected in the row's
 			// online flag; the update itself only errors on a DB failure.
-			if perr != nil {
-				logger.Warning("polling node", nodes[i].Name, ":", perr)
-			}
+			logNodeRemoteWarning(&nodes[i], "poll", perr)
 		}
 	}
 	return nil
@@ -671,7 +670,7 @@ func SetLastNodeHeartbeat(st *model.NodeStatus) {
 // ({"success":true,"msg":"","obj":{...}}), NOT a bare NodeStatus. Decoding the
 // envelope straight into NodeStatus "succeeds" while leaving every field at its
 // zero value, which is how the hub ended up storing xray_api_port=0 and
-// version='' for a healthy node — and then refused its own writes with "has no
+// version=<empty> for a healthy node — and then refused its own writes with "has no
 // xray api configured (read-only)". The envelope's obj is what carries the
 // snapshot, so it is unwrapped here; a bare body is still accepted for
 // compatibility with a node that predates the envelope.
@@ -690,30 +689,17 @@ func fetchNodeStatus(n *model.Node) (*model.NodeStatus, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("status endpoint returned %d", resp.StatusCode)
+		return nil, &nodeHTTPStatusError{What: "status endpoint", Status: resp.StatusCode}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return nil, err
 	}
-	// Envelope first: obj present (and not null) means the panel answered the
-	// standard way. A refusal carries why, so the caller can show it verbatim.
-	var env nodeAPIResponse
-	if json.Unmarshal(body, &env) == nil && len(env.Obj) > 0 && string(env.Obj) != "null" {
-		if !env.Success {
-			return nil, fmt.Errorf("status endpoint refused: %s", env.Msg)
-		}
-		var st model.NodeStatus
-		if err := json.Unmarshal(env.Obj, &st); err != nil {
-			return nil, fmt.Errorf("decoding status: %w", err)
-		}
-		return &st, nil
+	status, err := decodeNodeStatusBody(body, n.Token)
+	if err != nil {
+		return nil, err
 	}
-	var st model.NodeStatus
-	if err := json.Unmarshal(body, &st); err != nil {
-		return nil, fmt.Errorf("decoding status: %w", err)
-	}
-	return &st, nil
+	return status, nil
 }
 
 // isHttpUrl accepts a scheme-qualified http/https base url and rejects anything
@@ -885,22 +871,6 @@ type NodeClientResult struct {
 	Inbound model.Inbound `json:"inbound"`
 }
 
-// NodeApiError is the error a node API call returns when the node answered but
-// the call failed (a 4xx/5xx envelope), carrying the node's message when it
-// gave one.
-type NodeApiError struct {
-	What    string
-	Status  int
-	Message string
-}
-
-func (e *NodeApiError) Error() string {
-	if e.Message != "" {
-		return e.What + ": " + e.Message
-	}
-	return fmt.Sprintf("%s failed with status %d", e.What, e.Status)
-}
-
 const (
 	nodeInboundsPath     = "/panel/node/inbounds"
 	nodeInboundClonePath = "/panel/node/inbounds/clone"
@@ -909,14 +879,6 @@ const (
 	nodeResetClientPath  = "/panel/node/resetClient"
 	nodePurgePath        = "/panel/node/purge"
 )
-
-// nodeAPIResponse is the panel's standard JSON envelope every endpoint answers
-// with; obj is kept raw so each caller decodes its own shape.
-type nodeAPIResponse struct {
-	Success bool            `json:"success"`
-	Msg     string          `json:"msg"`
-	Obj     json.RawMessage `json:"obj"`
-}
 
 // nodeAPIRoundTrip calls one of a node's token-gated endpoints: GET/POST with
 // an optional JSON body, the shared node token on X-Node-Token, and the
@@ -950,19 +912,23 @@ func nodeAPIRoundTrip(n *model.Node, method, path string, body any, out any) err
 		return err
 	}
 	defer resp.Body.Close()
-	env := new(nodeAPIResponse)
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(env); err != nil {
+	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return err
+	}
+	env, err := decodeNodeAPIEnvelope(responseBody, n.Token)
+	if err != nil {
 		if resp.StatusCode != http.StatusOK {
 			return &NodeApiError{What: path, Status: resp.StatusCode}
 		}
-		return fmt.Errorf("decoding node response: %w", err)
+		return err
 	}
 	if resp.StatusCode != http.StatusOK || !env.Success {
 		return &NodeApiError{What: path, Status: resp.StatusCode, Message: env.Msg}
 	}
-	if out != nil && len(env.Obj) > 0 && string(env.Obj) != "null" {
-		if err := json.Unmarshal(env.Obj, out); err != nil {
-			return fmt.Errorf("decoding node response body: %w", err)
+	if out != nil {
+		if err := decodeNodeAPIEnvelopeObject(env, n.Token, out); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -1153,10 +1119,11 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 		}
 		clients, cerr := s.RemoteClients(node, na.RemoteInboundId)
 		if cerr != nil {
-			if firstErr == nil {
-				firstErr = cerr
-			}
-			logger.Warning("node usage sync: reading node", node.Name, "inbound", na.RemoteInboundId, ":", cerr)
+			// A remote read is best effort: the node's last known counters stay
+			// in place and the next sweep retries. Log the recurring failure
+			// through the per-node throttle; returning it here would make the
+			// background job print the same node error again on every tick.
+			logNodeRemoteWarning(node, "usage sync", cerr)
 			continue
 		}
 		for j := range clients {
@@ -1911,6 +1878,14 @@ func (s *NodeService) NodeInboundOptions() []NodeOption {
 	out := make([]NodeOption, 0, len(options))
 	for _, opt := range options {
 		if opt != nil {
+			// SECURITY: this answer reaches every caller who may create a client,
+			// which includes resellers. The embedded model.Node carries the node's
+			// admin-level API token and its pinned CA — credentials the fleet
+			// owner keeps, not the reseller selling a config. The client form uses
+			// only name/baseUrl/state and the inbound list, so the secrets are
+			// cleared on the way out.
+			opt.Node.Token = ""
+			opt.Node.ApiCaPem = ""
 			out = append(out, *opt)
 		}
 	}
@@ -2179,7 +2154,7 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 		if node, gerr := s.Get(na.NodeId); gerr == nil {
 			derr := s.RemoteDeleteClient(node, na.RemoteInboundId, na.Email)
 			if derr != nil && !nodeInboundMissing(derr) {
-				logger.Warning("node client delete on node", node.Name, ":", derr)
+				logNodeRemoteWarning(node, "client delete", derr)
 				failedNodes = append(failedNodes, node.Name)
 				continue
 			}

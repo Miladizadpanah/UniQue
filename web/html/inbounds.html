@@ -2204,7 +2204,7 @@
       usagePercent(dbInbound) {
         if (!(dbInbound.total > 0)) return 0;
         const used = dbInbound.up + dbInbound.down;
-        return Math.min(100, Math.max(0, (used / dbInbound.total) * 100));
+        return Math.min(100, Math.max(0, Math.round((used / dbInbound.total) * 100)));
       },
       // Same three thresholds ColorUtils.usageColor used on the tag this
       // replaced, so a row does not change its mind about being nearly out.

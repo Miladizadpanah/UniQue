@@ -499,13 +499,13 @@
           <div :style="{ fontSize: '11px', color: 'var(--text-3)', marginBottom: '4px' }">
             [[ labels.cpu ]] (%)
           </div>
-          <a-progress :percent="lastMetric(manageModal.metrics).cpuPct" :stroke-color="'var(--accent)'"></a-progress>
+          <a-progress :percent="pctOf(lastMetric(manageModal.metrics).cpuPct)" :stroke-color="'var(--accent)'"></a-progress>
         </div>
         <div :style="{ flex: '1 1 180px' }">
           <div :style="{ fontSize: '11px', color: 'var(--text-3)', marginBottom: '4px' }">
             [[ labels.mem ]] (%)
           </div>
-          <a-progress :percent="lastMetric(manageModal.metrics).memPct" :stroke-color="'var(--ok)'"></a-progress>
+          <a-progress :percent="pctOf(lastMetric(manageModal.metrics).memPct)" :stroke-color="'var(--ok)'"></a-progress>
         </div>
       </div>
       <div :style="{ marginTop: '8px' }">
@@ -1210,9 +1210,22 @@
         const i = Math.min(units.length - 1, Math.floor(Math.log(b) / Math.log(1024)));
         return (b / Math.pow(1024, i)).toFixed(2) + ' ' + units[i];
       },
+      // pctOf is the same whole-number conversion fmtPct does, for a-progress:
+      // Ant's Progress takes a 0..100 number and renders it verbatim, so a raw
+      // float from the heartbeat leaks "51.202142%" into the bar label. Clamped
+      // because a malformed sample above 100 would otherwise overflow the track.
+      pctOf(v) {
+        const n = Number(v);
+        if (!Number.isFinite(n)) return 0;
+        return Math.max(0, Math.min(100, Math.round(n)));
+      },
+      // Whole numbers only, matching the overview. Node CPU/RAM arrive as raw
+      // floats from the heartbeat, and "51.2%" in a table cell reads as noise.
       fmtPct(v) {
         if (!v && v !== 0) return '—';
-        return Number(v).toFixed(1) + '%';
+        const n = Number(v);
+        if (!Number.isFinite(n)) return '—';
+        return Math.round(n) + '%';
       },
       // netRate returns the node's live aggregate net speed in bytes/sec,
       // derived from the absolute counters pushed on the last heartbeat.

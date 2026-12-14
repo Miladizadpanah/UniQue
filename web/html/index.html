@@ -1415,11 +1415,20 @@
       this.total = total;
     }
 
+    // Whole numbers only: the overview prints this with a "%" and nothing
+    // else, so a fractional value read as "51.202142%" — noise the operator
+    // cannot act on. The colour threshold below and the history chart both use
+    // the same rounded figure the page shows, so the ring, the label and the
+    // chart can never disagree by a fraction of a point.
     get percent() {
       if (this.total === 0) {
         return 0;
       }
-      return NumberFormatter.toFixed(this.current / this.total * 100, 2);
+      const pct = this.current / this.total * 100;
+      if (!Number.isFinite(pct)) {
+        return 0;
+      }
+      return Math.max(0, Math.min(100, Math.round(pct)));
     }
 
     get color() {

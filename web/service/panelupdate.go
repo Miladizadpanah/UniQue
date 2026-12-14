@@ -272,8 +272,12 @@ func fetchLatestReleaseFromRedirect(repo string) (*Release, error) {
 	}, nil
 }
 
-// releaseTagFromURL pulls the tag out of a release URL's last path segment
+// releaseTagFromURL pulls the tag out of a release URL
 // ("/owner/repo/releases/tag/v2.8.7" -> "v2.8.7").
+//
+// The tag is the segment AFTER "releases/tag", not the last segment of the
+// whole string. A URL with no release path at all ("https://github.com/") has
+// no tag, and reading the host as one would report a version of "github.com".
 func releaseTagFromURL(location string) string {
 	location = strings.TrimSpace(location)
 	if location == "" {
@@ -283,10 +287,25 @@ func releaseTagFromURL(location string) string {
 		location = location[:i]
 	}
 	location = strings.TrimSuffix(location, "/")
-	if i := strings.LastIndex(location, "/"); i >= 0 {
-		location = location[i+1:]
+
+	// Drop the scheme and the host: only the path carries the tag.
+	if i := strings.Index(location, "://"); i >= 0 {
+		rest := location[i+3:]
+		j := strings.IndexByte(rest, '/')
+		if j < 0 {
+			return ""
+		}
+		location = rest[j:]
 	}
-	return strings.TrimSpace(location)
+
+	const marker = "/releases/tag/"
+	if i := strings.LastIndex(location, marker); i >= 0 {
+		return strings.TrimSpace(location[i+len(marker):])
+	}
+	// No release path: there is no tag. A repo URL
+	// ("https://github.com/owner/repo") is not a release URL, and reading its
+	// last segment as a version would report "repo" as the latest release.
+	return ""
 }
 
 // panelAssetReady reports whether the release really carries the binary the

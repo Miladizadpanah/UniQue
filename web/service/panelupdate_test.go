@@ -142,18 +142,24 @@ func TestCancelPanelUpdateGating(t *testing.T) {
 	})
 }
 
-// The release tag lives in the last path segment of the "latest" redirect's
-// Location header. Getting this wrong makes the fallback report a version of
-// "" and the panel claim it is up to date while an update exists.
+// The release tag lives in the PATH of the "latest" redirect's Location
+// header, after "releases/tag". Getting this wrong makes the fallback report
+// a version of "" — and the panel claim it is up to date while an update
+// exists — or report the host as the version.
 func TestReleaseTagFromURL(t *testing.T) {
 	cases := map[string]string{
-		"/Miladizadpanah/UniQue/releases/tag/v2.8.7":                   "v2.8.7",
+		// The shape GitHub actually answers with, absolute and relative.
 		"https://github.com/Miladizadpanah/UniQue/releases/tag/v2.8.7": "v2.8.7",
+		"/Miladizadpanah/UniQue/releases/tag/v2.8.7":                   "v2.8.7",
 		"/owner/repo/releases/tag/v2.8.7/":                             "v2.8.7",
 		"/owner/repo/releases/tag/v2.8.7?foo=bar":                      "v2.8.7",
-		"":                    "",
-		"   ":                 "",
-		"https://github.com/": "",
+		// A URL with no release path carries no tag. Reading the host as one
+		// would report a version of "github.com".
+		"https://github.com/":                      "",
+		"https://github.com":                       "",
+		"https://github.com/Miladizadpanah/UniQue": "",
+		"":    "",
+		"   ": "",
 	}
 	for location, want := range cases {
 		if got := releaseTagFromURL(location); got != want {

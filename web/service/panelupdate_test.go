@@ -141,3 +141,86 @@ func TestCancelPanelUpdateGating(t *testing.T) {
 		}
 	})
 }
+
+// The release tag lives in the last path segment of the "latest" redirect's
+// Location header. Getting this wrong makes the fallback report a version of
+// "" and the panel claim it is up to date while an update exists.
+func TestReleaseTagFromURL(t *testing.T) {
+	cases := map[string]string{
+		"/Miladizadpanah/UniQue/releases/tag/v2.8.7":                   "v2.8.7",
+		"https://github.com/Miladizadpanah/UniQue/releases/tag/v2.8.7": "v2.8.7",
+		"/owner/repo/releases/tag/v2.8.7/":                             "v2.8.7",
+		"/owner/repo/releases/tag/v2.8.7?foo=bar":                      "v2.8.7",
+		"":                    "",
+		"   ":                 "",
+		"https://github.com/": "",
+	}
+	for location, want := range cases {
+		if got := releaseTagFromURL(location); got != want {
+			t.Errorf("releaseTagFromURL(%q) = %q, want %q", location, got, want)
+		}
+	}
+}
+
+// The update button must not offer an update the panel cannot perform: a
+// release with no binary attached downloads a 404 page, fails the ELF check and
+// reports "not a Linux binary", which says nothing about the real cause.
+func TestPanelAssetReady(t *testing.T) {
+	t.Run("the asset is attached", func(t *testing.T) {
+		rel := &Release{
+			TagName: "v2.8.7",
+			Assets:  []ReleaseAsset{{Name: PanelAsset, Size: 359824736, State: "uploaded"}},
+		}
+		if err := panelAssetReady(rel, true); err != nil {
+			t.Fatalf("panelAssetReady: %v", err)
+		}
+	})
+
+	t.Run("the release has no files", func(t *testing.T) {
+		rel := &Release{TagName: "v2.8.7"}
+		err := panelAssetReady(rel, true)
+		if err == nil {
+			t.Fatal("a release with no files was accepted")
+		}
+		if !strings.Contains(err.Error(), "no files attached") {
+			t.Errorf("error = %q, want it to say the release has no files", err)
+		}
+	})
+
+	t.Run("the release has other files only", func(t *testing.T) {
+		rel := &Release{
+			TagName: "v2.8.7",
+			Assets:  []ReleaseAsset{{Name: "source.tar.gz", State: "uploaded"}},
+		}
+		err := panelAssetReady(rel, true)
+		if err == nil {
+			t.Fatal("a release without the panel's asset was accepted")
+		}
+		if !strings.Contains(err.Error(), PanelAsset) {
+			t.Errorf("error = %q, want it to name the missing asset", err)
+		}
+	})
+
+	t.Run("the asset is still uploading", func(t *testing.T) {
+		rel := &Release{
+			TagName: "v2.8.7",
+			Assets:  []ReleaseAsset{{Name: PanelAsset, State: "new"}},
+		}
+		err := panelAssetReady(rel, true)
+		if err == nil {
+			t.Fatal("a half-uploaded asset was accepted")
+		}
+		if !strings.Contains(err.Error(), "uploading") {
+			t.Errorf("error = %q, want it to say the upload is still running", err)
+		}
+	})
+}
+
+// The release asset is around 360MB. A five-minute client timeout aborted the
+// transfer on any link slower than about 1.2MB/s, which is most VPS links, and
+// the operator saw a timeout instead of an update.
+func TestPanelDownloadTimeoutCoversALargeAsset(t *testing.T) {
+	if panelDownloadTimeout < 30*time.Minute {
+		t.Errorf("download timeout = %s; a 360MB asset needs more than 30 minutes on a slow link", panelDownloadTimeout)
+	}
+}

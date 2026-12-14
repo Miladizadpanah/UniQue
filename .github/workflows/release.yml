@@ -262,10 +262,45 @@ jobs:
           # tag has to keep the v the rest of the project uses. Refuse anything else
           # rather than publish a release the panel cannot parse.
           [[ "$tag" =~ ^v[0-9] ]] || { echo "::error::tag '$tag' must look like v1.0.0"; exit 1; }
-          gh release view "$tag" >/dev/null 2>&1 || \
-            gh release create "$tag" --title "$tag" --generate-notes
+          # The release must be PUBLISHED (not a draft) and marked LATEST, because
+          # both the in-panel updater and deploy.sh resolve
+          # releases/latest/download/<asset>. A draft is invisible to that URL, so
+          # a draft release looks exactly like "no release at all" to every
+          # operator — which is what the 2.8.7 update button reported.
+          #
+          # A release that already exists (a moved tag, a re-run of this workflow)
+          # is edited rather than created: it must end up published and latest too,
+          # or the updater keeps offering the PREVIOUS version.
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --title "$tag" --generate-notes --draft=false --latest \
+              || gh release create "$tag" --title "$tag" --generate-notes --draft=false
+          else
+            gh release edit "$tag" --draft=false --latest \
+              || gh release edit "$tag" --draft=false
+          fi
           gh release upload "$tag" build/out/vpn-ui-amd64 --clobber
-          echo "published: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
+
+          # The API is the authority on "latest", and the write is spelled out
+          # here because the CLI's --latest flag is recent: a release that is
+          # published but NOT the latest one still serves the PREVIOUS asset
+          # from releases/latest/download, which is the same invisible failure
+          # a draft causes.
+          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .id)"
+          # -F sends a real boolean for draft; -f sends the string the API wants
+          # for make_latest ("true", not true).
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
+            -F draft=false -f make_latest=true >/dev/null
+
+          # Verify the way the updater actually resolves the asset: the "latest"
+          # release must be THIS one, published, and carry the binary.
+          latest_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
+            --jq '{tag: .tag_name, draft: .draft, prerelease: .prerelease, assets: [.assets[].name]}'
+          if [ "$latest_tag" != "$tag" ]; then
+            echo "::error::the latest release is '$latest_tag', not '$tag'; the updater would keep serving the old binary"
+            exit 1
+          fi
+          echo "published and latest: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
 
       - name: Keep the binary as a workflow artifact (manual builds)
         if: github.event_name == 'workflow_dispatch'

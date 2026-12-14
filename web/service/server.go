@@ -171,6 +171,23 @@ type Release struct {
 	Body        string `json:"body"`
 	PublishedAt string `json:"published_at"`
 	HTMLURL     string `json:"html_url"`
+	// Assets are the files attached to the release. The panel's updater checks
+	// that its OWN asset is among them before it offers an update: a release
+	// whose build failed exists with no binary attached, and clicking update
+	// then downloads a 404 page and refuses to install it.
+	Assets []ReleaseAsset `json:"assets"`
+}
+
+// ReleaseAsset is one file attached to a GitHub release.
+type ReleaseAsset struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+	// State is "uploaded" for a usable asset. A release that is still uploading
+	// its binary carries a different state, and downloading it now would fetch a
+	// partial file.
+	State string `json:"state"`
+	// BrowserDownloadURL is the direct download link.
+	BrowserDownloadURL string `json:"browser_download_url"`
 }
 
 // ServerService provides business logic for server monitoring and management.

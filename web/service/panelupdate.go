@@ -72,10 +72,14 @@ var (
 // download exactly this file.
 const PanelAsset = "vpn-ui-amd64"
 
+// defaultPanelRepo is the repository the updater falls back to when nothing
+// says otherwise: the build-time stamp, then VPNUI_REPO, then this.
+const defaultPanelRepo = "Miladizadpanah/UniQue"
+
 // releaseDownloadURL builds the latest-release asset URL for one repo.
 func releaseDownloadURL(repo string) string {
 	if repo == "" {
-		repo = "Miladizadpanah/UniQue"
+		repo = defaultPanelRepo
 	}
 	return "https://github.com/" + repo + "/releases/latest/download/" + PanelAsset
 }
@@ -86,7 +90,7 @@ var panelLatestAPI = latestReleaseAPI(panelRepoDefault)
 
 func latestReleaseAPI(repo string) string {
 	if repo == "" {
-		repo = "Miladizadpanah/UniQue"
+		repo = defaultPanelRepo
 	}
 	return "https://api.github.com/repos/" + repo + "/releases/latest"
 }
@@ -129,40 +133,25 @@ const panelNotesLimit = 16 << 10
 // CheckPanelUpdate queries GitHub for the latest release tag and compares it to
 // the running version. Best-effort and short-timeout: it runs on every overview
 // load, so a slow/unreachable GitHub must not hang the dashboard.
+//
+// It also refuses to advertise an update the panel cannot actually perform: a
+// release whose build failed exists with NO binary attached, and clicking
+// update on it downloads a 404 page, fails the ELF check and reports "downloaded
+// file is not a Linux binary" — which says nothing about the real cause.
 func (s *ServerService) CheckPanelUpdate() (*PanelUpdateInfo, error) {
 	cur := config.GetVersion()
 	info := &PanelUpdateInfo{Current: cur, Latest: cur}
 
-	client := &http.Client{Timeout: 10 * time.Second}
-	req, err := http.NewRequest(http.MethodGet, panelLatestAPI, nil)
+	rel, fromAPI, err := fetchLatestPanelRelease(PanelRepo)
 	if err != nil {
-		return info, err
-	}
-	req.Header.Set("User-Agent", "vpn-ui") // GitHub API rejects requests without a UA
-	req.Header.Set("Accept", "application/vnd.github+json")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return info, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return info, fmt.Errorf("GitHub API returned status %d", resp.StatusCode)
-	}
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return info, err
-	}
-	var rel Release
-	if err := json.Unmarshal(body, &rel); err != nil {
 		return info, err
 	}
 
 	latest := strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
-	if latest != "" {
-		info.Latest = latest
+	if latest == "" {
+		return info, fmt.Errorf("GitHub reported a release without a version tag")
 	}
+	info.Latest = latest
 	info.Available = versionNewer(latest, cur)
 
 	notes := strings.TrimSpace(rel.Body)
@@ -172,7 +161,190 @@ func (s *ServerService) CheckPanelUpdate() (*PanelUpdateInfo, error) {
 	info.Notes = notes
 	info.PublishedAt = rel.PublishedAt
 	info.URL = rel.HTMLURL
+
+	if err := panelAssetReady(rel, fromAPI); err != nil {
+		return info, err
+	}
 	return info, nil
+}
+
+// fetchLatestPanelRelease asks GitHub which release is the newest one.
+//
+// Two sources, in order:
+//
+//   - the REST API, which carries the release notes and the asset list;
+//   - the releases/latest REDIRECT, which answers with the tag and is not rate
+//     limited.
+//
+// The API's failure modes are all transient — a 403 from the 60-requests-an-hour
+// unauthenticated limit (which a panel on a shared or datacenter address hits
+// routinely), a 5xx, a DNS hiccup — and every one of them used to surface as
+// "the update button is broken" while the release itself was perfectly
+// reachable. The redirect is the same GitHub, served from the web front end,
+// with no quota behind it.
+//
+// fromAPI says which source answered: only the API carries the asset list, so
+// the caller knows whether it can trust the asset check or has to probe.
+func fetchLatestPanelRelease(repo string) (*Release, bool, error) {
+	rel, err := fetchLatestReleaseFromAPI(repo)
+	if err == nil {
+		return rel, true, nil
+	}
+	apiErr := err
+	rel, redirectErr := fetchLatestReleaseFromRedirect(repo)
+	if redirectErr == nil {
+		return rel, false, nil
+	}
+	return nil, false, fmt.Errorf("%w (and the fallback failed too: %v)", apiErr, redirectErr)
+}
+
+// fetchLatestReleaseFromAPI reads the newest published release from the REST API.
+func fetchLatestReleaseFromAPI(repo string) (*Release, error) {
+	client := &http.Client{Timeout: 10 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, latestReleaseAPI(repo), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "vpn-ui") // GitHub API rejects requests without a UA
+	req.Header.Set("Accept", "application/vnd.github+json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
+		return nil, fmt.Errorf("GitHub API returned status %d: %s",
+			resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	var rel Release
+	if err := json.Unmarshal(body, &rel); err != nil {
+		return nil, err
+	}
+	return &rel, nil
+}
+
+// fetchLatestReleaseFromRedirect reads the newest published release from the
+// web front end's own "latest" redirect.
+//
+// The redirect is not followed: its Location header IS the answer, and
+// following it would fetch the whole release page for a tag.
+func fetchLatestReleaseFromRedirect(repo string) (*Release, error) {
+	if strings.TrimSpace(repo) == "" {
+		repo = defaultPanelRepo
+	}
+	url := "https://github.com/" + repo + "/releases/latest"
+	client := &http.Client{
+		Timeout: 15 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "vpn-ui")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	switch resp.StatusCode {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusTemporaryRedirect:
+	default:
+		return nil, fmt.Errorf("GitHub returned status %d for %s", resp.StatusCode, url)
+	}
+	tag := releaseTagFromURL(resp.Header.Get("Location"))
+	if tag == "" {
+		return nil, fmt.Errorf("could not read the release tag from %q", resp.Header.Get("Location"))
+	}
+	return &Release{
+		TagName: tag,
+		HTMLURL: "https://github.com/" + repo + "/releases/tag/" + tag,
+	}, nil
+}
+
+// releaseTagFromURL pulls the tag out of a release URL's last path segment
+// ("/owner/repo/releases/tag/v2.8.7" -> "v2.8.7").
+func releaseTagFromURL(location string) string {
+	location = strings.TrimSpace(location)
+	if location == "" {
+		return ""
+	}
+	if i := strings.IndexAny(location, "?#"); i >= 0 {
+		location = location[:i]
+	}
+	location = strings.TrimSuffix(location, "/")
+	if i := strings.LastIndex(location, "/"); i >= 0 {
+		location = location[i+1:]
+	}
+	return strings.TrimSpace(location)
+}
+
+// panelAssetReady reports whether the release really carries the binary the
+// updater downloads.
+//
+// The API's asset list answers it exactly. The redirect fallback has no list,
+// so it probes the download URL instead: a 404 there means the same thing (no
+// asset) and anything else means the asset is there.
+func panelAssetReady(rel *Release, fromAPI bool) error {
+	if rel == nil {
+		return fmt.Errorf("no release information")
+	}
+	if fromAPI {
+		if len(rel.Assets) == 0 {
+			return fmt.Errorf("the release %s has no files attached yet", rel.TagName)
+		}
+		for _, asset := range rel.Assets {
+			if asset.Name != PanelAsset {
+				continue
+			}
+			if asset.State != "" && asset.State != "uploaded" {
+				return fmt.Errorf("the release %s is still uploading %s (state %q); try again in a minute",
+					rel.TagName, PanelAsset, asset.State)
+			}
+			return nil
+		}
+		return fmt.Errorf("the release %s has no %s file attached yet", rel.TagName, PanelAsset)
+	}
+	return panelAssetDownloadable(releaseDownloadURL(PanelRepo))
+}
+
+// panelAssetDownloadable probes the release asset URL for existence.
+func panelAssetDownloadable(url string) error {
+	client := &http.Client{
+		Timeout: 20 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	req, err := http.NewRequest(http.MethodHead, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "vpn-ui")
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8<<10))
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusMovedPermanently, http.StatusFound, http.StatusTemporaryRedirect:
+		return nil
+	case http.StatusNotFound:
+		return fmt.Errorf("the latest release has no %s file attached yet", PanelAsset)
+	default:
+		return fmt.Errorf("GitHub returned status %d for the release asset", resp.StatusCode)
+	}
 }
 
 // Self-update phases, as polled by the overview.
@@ -508,9 +680,19 @@ func (s *ServerService) CancelPanelUpdate() error {
 	return nil
 }
 
+// panelDownloadTimeout bounds the whole download, headers and body.
+//
+// The release asset is around 360MB. At 1 MB/s — an ordinary 8 Mbps VPS — it
+// takes six MINUTES, so the old five-minute client timeout aborted the transfer
+// on exactly the servers that needed it most, and the operator saw
+// "Client.Timeout exceeded" instead of a panel update. Ninety minutes covers a
+// 70KB/s link, and the operator still has the cancel button for a stall that is
+// not slowness.
+const panelDownloadTimeout = 90 * time.Minute
+
 // DownloadPanelBinary streams url into dst (0755), aborting if ctx is cancelled.
 func DownloadPanelBinary(ctx context.Context, dst, url string) error {
-	client := &http.Client{Timeout: 5 * time.Minute}
+	client := &http.Client{Timeout: panelDownloadTimeout}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
@@ -522,6 +704,12 @@ func DownloadPanelBinary(ctx context.Context, dst, url string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode == http.StatusNotFound {
+			// The release exists but the binary is not attached to it (the build
+			// job failed, or the release was published by hand). Saying so is the
+			// difference between "the panel is broken" and "wait for the build".
+			return fmt.Errorf("the latest release has no %s file to download (HTTP 404 from %s)", PanelAsset, url)
+		}
 		return fmt.Errorf("download failed: HTTP %d from %s", resp.StatusCode, url)
 	}
 	f, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)

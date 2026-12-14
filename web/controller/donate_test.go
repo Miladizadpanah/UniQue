@@ -76,3 +76,23 @@ func TestDonateAddressesAreWellFormed(t *testing.T) {
 		}
 	}
 }
+
+// TestDonateAddressesAcceptOnlyUSDT pins the payment policy itself: every
+// address shown by the donate dialog must be a USDT address on an explicitly
+// named network. A native-network label (for example TRON) would invite the
+// donor to send a different asset even though it points at the same wallet.
+func TestDonateAddressesAcceptOnlyUSDT(t *testing.T) {
+	for _, e := range donateAddresses {
+		asset, network, ok := strings.Cut(e.Chain, "-")
+		if !ok {
+			t.Errorf("donate entry %q does not name a USDT network", e.Chain)
+			continue
+		}
+		if asset != "USDT" {
+			t.Errorf("donate entry %q accepts %s, want USDT only", e.Chain, asset)
+		}
+		if strings.TrimSpace(network) == "" {
+			t.Errorf("donate entry %q does not name a network", e.Chain)
+		}
+	}
+}

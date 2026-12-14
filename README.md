@@ -39,4 +39,3 @@ If the project helps you, consider supporting its development:
 🔹USDT-BEP20: `0xC26dbBB64eA5AD8BfF1cFa6063eEC2660bD8167d`
 🔹USDT-TRC20: `TPdzJd2N13ziufwsYtroD5GsWPJ5ca65bC`
 🔹USDT-ERC20: `0xC26dbBB64eA5AD8BfF1cFa6063eEC2660bD8167d`
-🔹TRON: `TPdzJd2N13ziufwsYtroD5GsWPJ5ca65bC`

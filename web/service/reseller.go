@@ -584,6 +584,129 @@ func (s *ResellerService) PrepareClientCreate(user *model.User, data *model.Inbo
 	return ticket, nil
 }
 
+// PrepareAccountUpsert prices a write to an account that no LOCAL inbound
+// addresses: the node-only account, saved through /panel/api/inbounds/saveAccount.
+//
+// PrepareClientCreate and PrepareClientUpdate are both keyed on a LOCAL inbound
+// (one has the inbound's :id, the other its settings blob). This route has
+// neither: it exists precisely for the account that is on nothing here and lives
+// on a node. So it is keyed on the ACCOUNT, and it decides create-vs-update from
+// the ledger and the accounts table.
+//
+// Same money rules as the other two, because it is the same money: the balance is
+// reserved BEFORE the write and rolled back if the write fails. A reseller who
+// can put an account on a node but not pay for it has found the cheapest way to
+// sell free traffic there.
+func (s *ResellerService) PrepareAccountUpsert(user *model.User, data *model.Inbound) (ChargeTicket, error) {
+	if user == nil || !user.IsReseller {
+		return ChargeTicket{}, nil
+	}
+	profile, err := s.ProfileFor(user.Id)
+	if err != nil {
+		return ChargeTicket{}, err
+	}
+	cm, settings, clients, err := postedClient(data)
+	if err != nil {
+		return ChargeTicket{}, err
+	}
+	email, _ := cm["email"].(string)
+	if email == "" {
+		return ChargeTicket{}, errors.New("client email is required")
+	}
+	key := emailKey(email)
+
+	owner, err := s.ClientOwner(email)
+	if err != nil {
+		return ChargeTicket{}, err
+	}
+	if owner != nil && owner.UserId != user.Id {
+		return ChargeTicket{}, ErrClientNotOwned
+	}
+
+	ct := &xray.ClientTraffic{}
+	trafficErr := database.GetDB().Model(&xray.ClientTraffic{}).
+		Where("LOWER(TRIM(email)) = ?", key).First(ct).Error
+	if trafficErr != nil && !errors.Is(trafficErr, gorm.ErrRecordNotFound) {
+		return ChargeTicket{}, trafficErr
+	}
+	hasTraffic := trafficErr == nil
+
+	var accountService AccountService
+	account, err := accountService.GetAccountByEmail(email)
+	if err != nil {
+		return ChargeTicket{}, err
+	}
+
+	if owner == nil {
+		if account != nil {
+			// The house owns it. A reseller may not rewrite an admin's account
+			// through the route that has no inbound to point the ownership check
+			// at, so the answer is the same as for an account they never made.
+			return ChargeTicket{}, ErrClientNotOwned
+		}
+		// CREATE. Refuse an email that is already spoken for by a counter row
+		// (an account written straight into an inbound's settings) BEFORE the
+		// reservation, so a refused create never leaves a ledger row behind.
+		if hasTraffic {
+			return ChargeTicket{}, common.NewErrorf("the email %q is already in use", email)
+		}
+		q, err := Quote(QuoteInput{
+			Profile:   *profile,
+			Create:    true,
+			NewTotal:  jsonInt64(cm["totalGB"]),
+			NowMillis: time.Now().UnixMilli(),
+		})
+		if err != nil {
+			return ChargeTicket{}, err
+		}
+		if err := applyToSettings(data, profile, q, cm, settings, clients); err != nil {
+			return ChargeTicket{}, err
+		}
+		ticket := ChargeTicket{
+			Active: true, UserId: user.Id, Email: email,
+			InboundId: data.Id, Quote: q, Create: true,
+		}
+		if err := s.reserve(ticket); err != nil {
+			return ChargeTicket{}, err
+		}
+		return ticket, nil
+	}
+
+	// UPDATE: an account this reseller already owns. Priced exactly like
+	// PrepareClientUpdate prices an edit on a local inbound.
+	in := QuoteInput{
+		Profile:       *profile,
+		NewTotal:      jsonInt64(cm["totalGB"]),
+		OldTotal:      ct.Total,
+		OldCharged:    owner.ChargedBytes,
+		CurrentExpiry: ct.ExpiryTime,
+		NowMillis:     time.Now().UnixMilli(),
+	}
+	if consumed := ct.AllTime - owner.AllTimeBase; consumed > 0 {
+		in.Consumed = consumed
+	}
+	q, err := Quote(in)
+	if err != nil {
+		return ChargeTicket{}, err
+	}
+	// A depleted account must not be switched back on without paying for the
+	// traffic that would let it run. Same rule as PrepareClientUpdate.
+	if enable, _ := cm["enable"].(bool); enable && depletedAfter(ct, in.NewTotal) {
+		cm["enable"] = false
+	}
+	if err := applyToSettings(data, profile, q, cm, settings, clients); err != nil {
+		return ChargeTicket{}, err
+	}
+	ticket := ChargeTicket{
+		Active: true, UserId: user.Id, Email: email, InboundId: data.Id,
+		Quote: q, Create: false, PrevCharged: owner.ChargedBytes,
+	}
+	if err := s.reserve(ticket); err != nil {
+		return ChargeTicket{}, err
+	}
+	return ticket, nil
+}
+
 // PrepareClientUpdate prices an edit of an existing account.
 //
 // Keyed on clientId, the route's path parameter, NOT on the posted email: the

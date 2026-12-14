@@ -1429,7 +1429,8 @@ func (a *InboundController) addInboundClient(c *gin.Context) {
 func (a *InboundController) saveAccountClient(c *gin.Context) {
 	if !a.callerMayLeaveAccountUnserved(c) {
 		// Not only about the empty set: this route's other job is editing an account
-		// that is ALREADY on nothing, which is an account only a super admin can see.
+		// that is ALREADY on nothing, which is an account only a super admin (or the
+		// reseller who owns it) can see.
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), errNoInboundNotYours)
 		return
 	}
@@ -1455,13 +1456,48 @@ func (a *InboundController) saveAccountClient(c *gin.Context) {
 		}
 	}
 
+	// MONEY: a reseller's account is priced and the balance reserved BEFORE the
+	// write, exactly as it is on the inbound-addressed create path. This route is
+	// the one a reseller uses for the account that lives on a NODE (no local
+	// inbound addresses it), and it used to write that account for free: the
+	// balance was never touched, so the reseller could sell node-hosted configs
+	// of any size and the panel carried the traffic.
+	//
+	// The pricing also decides WHICH write this is (create or edit) from the
+	// ledger, and it refuses an account the reseller does not own — the check
+	// this route could not make itself, because with no inbound there is no
+	// grant to point at.
+	ticket, err := resellerService.PrepareAccountUpsert(session.GetLoginUser(c), data)
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	rollbackCharge := func() {
+		if rerr := resellerService.Rollback(ticket); rerr != nil {
+			logger.Warning("rolling back a reseller reservation after a failed write: ", rerr)
+		}
+	}
+	if ticket.Active {
+		// The priced decisions (quota, expiry, forced enable) were written back
+		// into the posted blob, so the entry is read again: the one parsed above
+		// is the one the reseller POSTED, not the one that is about to be written.
+		entry, err = singlePostedClientEntry(data.Settings)
+		if err != nil {
+			rollbackCharge()
+			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+			return
+		}
+	}
+
 	// Target 0: nothing addressed this write, so the set is exactly what was posted.
 	membershipIds, _ := postedMembershipIds(c, 0)
 	if !a.callerOwnsInbounds(c, membershipIds) {
+		rollbackCharge()
 		jsonMsg(c, I18nWeb(c, "pages.inbounds.notFound"), errNotOwned)
 		return
 	}
 	if err := a.validateMembershipSet(membershipIds); err != nil {
+		rollbackCharge()
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
@@ -1471,12 +1507,14 @@ func (a *InboundController) saveAccountClient(c *gin.Context) {
 	// writer hands out the next slot whether or not the pool has an address behind it.
 	for _, id := range membershipIds {
 		if refused := a.inboundService.AdmitAccount(id, email); refused != nil {
+			rollbackCharge()
 			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), refused)
 			return
 		}
 	}
 
 	if _, err := accountService.SaveAccountWithoutInbound(entry); err != nil {
+		rollbackCharge()
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
@@ -1489,6 +1527,9 @@ func (a *InboundController) saveAccountClient(c *gin.Context) {
 	}
 	projected, merr := accountService.ApplyMembershipsFrom(email, 0, membershipIds, previous, true)
 	if merr != nil {
+		// The account itself EXISTS now, so the reservation is NOT rolled back: the
+		// reseller owns a real account and still owes for it. Rolling back here
+		// would hand out a free account with a failed membership.
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), merr)
 		return
 	}
@@ -1525,6 +1566,21 @@ func (a *InboundController) delAccountClient(c *gin.Context) {
 		return
 	}
 	email := c.Param("email")
+	// A reseller may only delete an account their ledger says they own. The route
+	// has no inbound to point the grant check at — it is the route for the account
+	// that is on none — so the ownership question is asked here, and it fails
+	// closed: an account that cannot be resolved to an owner is not theirs.
+	if user := session.GetLoginUser(c); user != nil && user.IsReseller {
+		owns, oerr := resellerService.OwnsClientEmail(email, user.Id)
+		if oerr != nil || !owns {
+			jsonMsg(c, I18nWeb(c, "pages.inbounds.notFound"), errNotOwned)
+			return
+		}
+	}
+	// Read while the traffic row still exists: the delete destroys it, and a
+	// refund priced afterwards would see no consumption and return the whole
+	// charge.
+	used, usedKnown := a.usageBeforeDelete(email)
 	if err := accountService.DeleteAccountWithoutInbound(email); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
@@ -1535,6 +1591,9 @@ func (a *InboundController) delAccountClient(c *gin.Context) {
 	if failed := a.nodeService.PropagateAccountDeleteToNodes(email); len(failed) > 0 {
 		logger.Warning("node sync of the account delete", email, "could not reach:", failed)
 	}
+	// MONEY: the unused part of the charge goes back to the reseller who sold
+	// it. The account is gone, so this is the only chance to hand it back.
+	a.refundDeletedClient(email, used, usedKnown)
 	jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundClientDeleteSuccess"), nil)
 }
 
@@ -3765,21 +3824,31 @@ func (a *InboundController) callerOwnsInbounds(c *gin.Context, inboundIds []int)
 // errNoInboundNotYours refuses to leave an account on no inbound at all, for a
 // caller who would then never see it again.
 var errNoInboundNotYours = fmt.Errorf(
-	"only a super admin can leave an account on no inbound: an account with no membership " +
-		"sits outside every inbound grant, so it would disappear from your own Clients list " +
-		"with no way to reach it again")
+	"only a super admin or the reseller who owns the account can leave an account on no inbound: " +
+		"an account with no membership sits outside every inbound grant, so it would disappear " +
+		"from your own Clients list with no way to reach it again")
 
 // callerMayLeaveAccountUnserved answers whether this caller may leave an account
 // with no inbound at all.
 //
-// Super admins only, and the reason is the Clients list rather than the write. An
-// ordinary admin sees the accounts with at least one membership on an inbound they
-// hold (AccountService.visibilityFilter), and a reseller sees the ones their ledger
-// says they own. Zero memberships is outside the first of those two questions
-// entirely: the account is real, listed for the super admin, and invisible to the
-// admin who just made it. Refusing says so; allowing it would look like the save
-// deleted the customer.
+// Super admins, and resellers who own the account. The reason is the Clients list
+// rather than the write. An ordinary admin sees the accounts with at least one
+// membership on an inbound they hold (AccountService.visibilityFilter), and a
+// reseller sees the ones their ledger says they own. Zero memberships is outside
+// the first of those two questions entirely: the account is real, listed for the
+// super admin, and invisible to the admin who just made it. Refusing says so;
+// allowing it would look like the save deleted the customer.
+//
+// A reseller is different: their ledger row (ResellerClient) is what makes the
+// account visible in their own Clients list, so a node-only account — one that
+// lives entirely on a remote node and has no local inbound at all — is visible to
+// them and must be creatable. The ownership half of the question is answered by
+// ResellerService.PrepareAccountUpsert, which prices the write and refuses an
+// account they do not own.
 func (a *InboundController) callerMayLeaveAccountUnserved(c *gin.Context) bool {
 	user := session.GetLoginUser(c)
-	return user != nil && user.IsSuperAdmin
+	if user == nil {
+		return false
+	}
+	return user.IsSuperAdmin || user.IsReseller
 }

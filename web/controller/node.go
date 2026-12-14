@@ -18,6 +18,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/util/common"
 	"github.com/mhsanaei/3x-ui/v2/web/service"
+	"github.com/mhsanaei/3x-ui/v2/web/session"
 )
 
 // NodeController owns the multi-node surface: the token-gated public status
@@ -900,10 +901,43 @@ func (a *NodeController) nodeOptions(c *gin.Context) {
 	jsonObj(c, a.nodeService.NodeInboundOptions(), nil)
 }
 
+// callerMayTouchNodeMembershipClient decides whether the caller may read or
+// rewrite the node memberships of the client named by email.
+//
+// Super admins pass by role. An ordinary admin passes as well: the local client
+// write that precedes a membership sync is already gated by that admin's inbound
+// grants, so it cannot be used to escape their client scope. A reseller is
+// different: their assigned inbound is shared with the house and with other
+// resellers, so a grant says nothing about which client they created. Their
+// ResellerClient ledger row is the authority, and the check fails closed when it
+// cannot be read.
+func (a *NodeController) callerMayTouchNodeMembershipClient(c *gin.Context, email string) bool {
+	user := session.GetLoginUser(c)
+	if user == nil {
+		return false
+	}
+	if user.IsSuperAdmin {
+		return true
+	}
+	if !user.IsReseller {
+		return true
+	}
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return false
+	}
+	owns, err := resellerService.OwnsClientEmail(email, user.Id)
+	return err == nil && owns
+}
+
 // listNodeMemberships is one client's current node-hosted memberships, as the
 // form's "nodeId:remoteInboundId" keys — what the checkboxes pre-check.
 func (a *NodeController) listNodeMemberships(c *gin.Context) {
 	email := strings.TrimSpace(c.Query("email"))
+	if !a.callerMayTouchNodeMembershipClient(c, email) {
+		jsonMsg(c, I18nWeb(c, "pages.inbounds.notFound"), errNotOwned)
+		return
+	}
 	if email == "" {
 		jsonObj(c, []string{}, nil)
 		return
@@ -993,6 +1027,11 @@ func (a *NodeController) syncNodeMemberships(c *gin.Context) {
 	var body nodeMembershipSyncBody
 	if err := c.ShouldBind(&body); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	body.Email = strings.TrimSpace(body.Email)
+	if !a.callerMayTouchNodeMembershipClient(c, body.Email) {
+		jsonMsg(c, I18nWeb(c, "pages.inbounds.notFound"), errNotOwned)
 		return
 	}
 	refs, err := body.membershipRefs(c.Request.PostForm)

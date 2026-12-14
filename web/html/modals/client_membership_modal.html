@@ -216,7 +216,15 @@
 
       <!-- Inbounds -->
       <template v-if="clientMembershipModal.tab === 'inbounds'">
-        <div :style="{ marginBottom: '8px' }">
+        <!-- Local and node memberships are two independent lists. Both headings
+             stay visible so an empty list is visibly empty rather than looking
+             like the other kind was never rendered. -->
+        <div :style="{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }">
+          <a-icon type="inbox"></a-icon>
+          <b>{{ i18n "pages.clients.inbounds" }}</b>
+        </div>
+
+        <div v-if="clientMembershipModal.assignable.length" :style="{ marginBottom: '8px' }">
           <a-checkbox
             :checked="clientMembershipModal.allChecked"
             :indeterminate="clientMembershipModal.someChecked"
@@ -234,7 +242,8 @@
             <a-icon type="folder"></a-icon> [[ g.name ]] ([[ clientMembershipModal.groupMemberIds(g).length ]])
           </a-button>
         </div>
-        <a-checkbox-group v-model="clientMembershipModal.selected" :style="{ width: '100%' }">
+        <a-checkbox-group v-if="clientMembershipModal.assignable.length"
+          v-model="clientMembershipModal.selected" :style="{ width: '100%' }">
           <div class="bo-cf-ib" v-for="ib in clientMembershipModal.assignable" :key="ib.inboundId"
             :class="{ on: clientMembershipModal.selected.includes(ib.inboundId) }">
             <a-checkbox :value="ib.inboundId">
@@ -244,6 +253,11 @@
             </a-checkbox>
           </div>
         </a-checkbox-group>
+        <!-- The local list can be empty while node memberships are available.
+             Say which list is empty instead of suppressing the message. -->
+        <a-alert v-if="!clientMembershipModal.assignable.length"
+          type="info" show-icon :style="{ marginTop: '12px' }"
+          message='{{ i18n "pages.clients.noInboundsExist" }}'></a-alert>
         <!-- Refused by the server, so saying so here saves a round trip that comes
              back as an opaque failure. l2tp, pptp and ikev2 authenticate through a
              shared daemon that does not name the inbound, so an account on two of
@@ -256,15 +270,8 @@
              one is a decision: the account keeps everything and serves nobody.
              Node groups below count as a selection, so the warning only shows
              when BOTH are empty. -->
-        <!-- Two different empty states, said differently because the fix is
-             different. "Nothing exists yet" is about the panel and means go make
-             an inbound; "nothing ticked" is about this account and is a legal
-             choice. The old single warning used the first sentence for both, so a
-             form holding three inbounds still said there were none. -->
-        <a-alert v-if="!clientMembershipModal.assignable.length && !clientMembershipModal.nodeOptions.length"
-          type="info" show-icon :style="{ marginTop: '12px' }"
-          message='{{ i18n "pages.clients.noInboundsExist" }}'></a-alert>
-        <a-alert v-else-if="!clientMembershipModal.selected.length && !clientMembershipModal.nodeSelected.length"
+        <a-alert v-if="(clientMembershipModal.assignable.length || clientMembershipModal.nodeOptions.length)
+            && !clientMembershipModal.selected.length && !clientMembershipModal.nodeSelected.length"
           type="warning" show-icon :style="{ marginTop: '12px' }"
           message='{{ i18n "pages.clients.noInbounds" }}'
           description='{{ i18n "pages.clients.noInboundsHint" }}'></a-alert>
@@ -278,61 +285,63 @@
              just added is missing here" a support question: a hidden node looks
              exactly like a node that was never added, and the fix for each is
              different. -->
-        <div v-if="clientMembershipModal.nodeOptions.length" :style="{ marginTop: '14px' }">
+        <div :style="{ marginTop: '14px' }">
           <div :style="{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }">
             <a-icon type="deployment-unit"></a-icon>
             <b>{{ i18n "pages.clients.nodesSection" }}</b>
           </div>
-          <div v-for="opt in clientMembershipModal.nodeOptions" :key="opt.node.id"
-            class="bo-cf-node" :class="{ 'bo-cf-node-off': opt.state !== 'ready' }">
-            <div class="bo-cf-node-head">
-              <a-icon type="global"></a-icon>
-              <b>{{ i18n "pages.clients.nodeLabel" }}: [[ opt.node.name ]]</b>
-              <span class="bo-dim" v-if="clientMembershipModal.nodeHost(opt.node)">
-                [[ clientMembershipModal.nodeHost(opt.node) ]]
-              </span>
-              <a-tag :color="clientMembershipModal.nodeStateColor(opt)">
-                [[ clientMembershipModal.nodeStateText(opt) ]]
-              </a-tag>
-            </div>
-            <!-- Ready: the node's inbounds, each tickable.
-                 NOT an a-checkbox-group per node: every node block would bind the
-                 same array, and a group emits only the values of ITS OWN
-                 children, so ticking a box on one node silently discarded the
-                 ticks on every other. One checkbox with an explicit add/remove
-                 keeps a single cross-node selection list. -->
-            <div v-if="opt.state === 'ready'" :style="{ width: '100%' }">
-              <div class="bo-cf-ib" v-for="ib in opt.inbounds" :key="opt.node.id + '-' + ib.id"
-                :class="{ on: clientMembershipModal.nodeSelected.includes(opt.node.id + ':' + ib.id) }">
-                <a-checkbox :checked="clientMembershipModal.nodeSelected.includes(opt.node.id + ':' + ib.id)"
-                  @change="e => clientMembershipModal.toggleNodeRef(opt.node.id + ':' + ib.id, e.target.checked)">
-                  [[ ib.remark || ib.tag || ('#' + ib.id) ]]
-                  <a-tag>[[ ib.protocol ]]</a-tag>
-                  <span class="bo-dim">:[[ ib.port ]]</span>
-                </a-checkbox>
+          <template v-if="clientMembershipModal.nodeOptions.length">
+            <div v-for="opt in clientMembershipModal.nodeOptions" :key="opt.node.id"
+              class="bo-cf-node" :class="{ 'bo-cf-node-off': opt.state !== 'ready' }">
+              <div class="bo-cf-node-head">
+                <a-icon type="global"></a-icon>
+                <b>{{ i18n "pages.clients.nodeLabel" }}: [[ opt.node.name ]]</b>
+                <span class="bo-dim" v-if="clientMembershipModal.nodeHost(opt.node)">
+                  [[ clientMembershipModal.nodeHost(opt.node) ]]
+                </span>
+                <a-tag :color="clientMembershipModal.nodeStateColor(opt)">
+                  [[ clientMembershipModal.nodeStateText(opt) ]]
+                </a-tag>
+              </div>
+              <!-- Ready: the node's inbounds, each tickable.
+                   NOT an a-checkbox-group per node: every node block would bind the
+                   same array, and a group emits only the values of ITS OWN
+                   children, so ticking a box on one node silently discarded the
+                   ticks on every other. One checkbox with an explicit add/remove
+                   keeps a single cross-node selection list. -->
+              <div v-if="opt.state === 'ready'" :style="{ width: '100%' }">
+                <div class="bo-cf-ib" v-for="ib in opt.inbounds" :key="opt.node.id + '-' + ib.id"
+                  :class="{ on: clientMembershipModal.nodeSelected.includes(opt.node.id + ':' + ib.id) }">
+                  <a-checkbox :checked="clientMembershipModal.nodeSelected.includes(opt.node.id + ':' + ib.id)"
+                    @change="e => clientMembershipModal.toggleNodeRef(opt.node.id + ':' + ib.id, e.target.checked)">
+                    [[ ib.remark || ib.tag || ('#' + ib.id) ]]
+                    <a-tag>[[ ib.protocol ]]</a-tag>
+                    <span class="bo-dim">:[[ ib.port ]]</span>
+                  </a-checkbox>
+                </div>
+              </div>
+              <!-- Empty: reachable, but nothing on it can hold an account yet. One
+                   click asks the node to create its federation inbounds and then
+                   reloads this list, so the node becomes tickable in place. -->
+              <div v-else-if="opt.state === 'empty'" class="bo-cf-node-note">
+                <span>{{ i18n "pages.clients.nodeEmptyHint" }}</span>
+                <a-button size="small" type="primary" ghost
+                  :loading="clientMembershipModal.nodePreparing === opt.node.id"
+                  @click="clientMembershipModal.prepareNode(opt)">
+                  {{ i18n "pages.clients.nodePrepare" }}
+                </a-button>
+              </div>
+              <!-- Offline / approval / disabled: the reason, in the node's own
+                   words where it gave one. -->
+              <div v-else class="bo-cf-node-note">
+                <span class="bo-dim">
+                  [[ opt.error || clientMembershipModal.nodeStateText(opt) ]]
+                </span>
               </div>
             </div>
-            <!-- Empty: reachable, but nothing on it can hold an account yet. One
-                 click asks the node to create its federation inbounds and then
-                 reloads this list, so the node becomes tickable in place. -->
-            <div v-else-if="opt.state === 'empty'" class="bo-cf-node-note">
-              <span>{{ i18n "pages.clients.nodeEmptyHint" }}</span>
-              <a-button size="small" type="primary" ghost
-                :loading="clientMembershipModal.nodePreparing === opt.node.id"
-                @click="clientMembershipModal.prepareNode(opt)">
-                {{ i18n "pages.clients.nodePrepare" }}
-              </a-button>
-            </div>
-            <!-- Offline / approval / disabled: the reason, in the node's own
-                 words where it gave one. -->
-            <div v-else class="bo-cf-node-note">
-              <span class="bo-dim">
-                [[ opt.error || clientMembershipModal.nodeStateText(opt) ]]
-              </span>
-            </div>
-          </div>
-          <a-alert type="info" show-icon :style="{ marginTop: '10px' }"
-            message='{{ i18n "pages.clients.nodeMemberHint" }}'></a-alert>
+            <a-alert type="info" show-icon :style="{ marginTop: '10px' }"
+              message='{{ i18n "pages.clients.nodeMemberHint" }}'></a-alert>
+          </template>
         </div>
 
         <!-- The local part saved but the node part failed: say so in place and
@@ -503,6 +512,9 @@
     title: '',
     okText: '',
     assignable: [],
+    // Identifies the newest assignable-list request. A slower answer from an
+    // earlier open must not replace the list fetched for the current one.
+    assignableRefreshId: 0,
     // The group folders handed in by the page; empty for a role that cannot
     // read them, in which case no chips render and the checklist is unchanged.
     groups: [],
@@ -670,6 +682,11 @@
 
     async show({ row = null, storedBy = {}, assignable = [], groups = [], nodeOptions = [], onDone = null }) {
       this.assignable = assignable;
+      // The local assignable list is refetched on EVERY open for the same
+      // reason the node groups are: an inbound created on THIS server after the
+      // Clients page loaded was otherwise missing from the form. The page copy
+      // stays as the instant first paint; the fresh answer replaces it below.
+      this.refreshAssignable();
       this.groups = groups || [];
       // The node groups are refetched on EVERY open rather than taken from the
       // page's copy, because the list is only as fresh as the page: an inbound
@@ -1274,6 +1291,27 @@
         this.nodePreparing = null;
       }
     },
+    // Re-ask the server which local inbounds this operator may assign right
+    // now, in the background. The page copy remains visible until the answer
+    // arrives. A successful EMPTY list is real and replaces the stale copy;
+    // only a failed request leaves that copy in place.
+    //
+    // The operator's ticks are deliberately untouched. `selected` contains
+    // inbound ids, so keeping it intact across the refresh preserves every
+    // choice already made while the new list was loading.
+    async refreshAssignable() {
+      const requestId = ++this.assignableRefreshId;
+      try {
+        const list = await HttpUtil.get('/panel/api/clients/assignable');
+        if (requestId !== this.assignableRefreshId) return;
+        if (list && list.success && Array.isArray(list.obj)) {
+          this.assignable = list.obj;
+        }
+      } catch (e) {
+        // The page copy stays as the first paint and remains usable.
+      }
+    },
+
     // Re-ask the nodes which inbounds they serve right now, in the background:
     // a failure leaves the list the form was opened with in place rather than
     // emptying the picker, which would read as "the node has no inbounds".

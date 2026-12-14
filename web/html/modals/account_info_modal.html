@@ -120,44 +120,47 @@
         {{ i18n "pages.clients.noInbounds" }}
       </div>
 
-      <div class="ai-item" v-for="m in memberships" :key="m.record.id"
-        :class="{ open: accountInfoModal.open === m.record.id, off: !m.enabled }">
-        <div class="ai-item-h" @click="toggle(m.record.id)">
+      <!-- Local and node memberships share one row and one details renderer.
+           The descriptor keeps their different sources behind it, so the fields
+           and actions below cannot drift apart again. -->
+      <div class="ai-item" :class="{ 'ai-item--node': m.kind === 'node', open: isOpen(m), off: !m.enabled }"
+        v-for="m in membershipViews" :key="m.key">
+        <div class="ai-item-h" @click="toggleMembership(m)">
           <span class="ai-lamp" :class="m.lamp"></span>
-          <span class="ai-item-nm">[[ m.record.remark || ('#' + m.record.id) ]]</span>
-          <span class="ai-item-pr">[[ ProtocolLabels[m.record.protocol] || m.record.protocol ]]</span>
+          <span class="ai-chip" v-if="m.kind === 'node'">{{ i18n "pages.nodes.node" }}</span>
+          <span class="ai-item-nm">[[ m.name ]]</span>
+          <span class="ai-item-pr">[[ ProtocolLabels[m.protocol] || m.protocol ]]</span>
           <span class="ai-item-sp"></span>
           <span class="ai-chip err" v-if="!m.enabled">{{ i18n "disabled" }}</span>
+          <span class="ai-chip" v-if="m.kind === 'node'">[[ m.node.nodeName ]]</span>
           <span class="ai-item-use">[[ m.used ]]</span>
           <!-- This membership only. The pair on the left is the whole account. -->
           <span class="ai-item-exp" @click.stop>
             <a-tooltip>
               <template slot="title">{{ i18n "pages.inbounds.exportTxt" }}</template>
-              <a-button size="small" icon="file-text"
-                @click="app.exportClientTxt(m.record, m.client)"></a-button>
+              <a-button size="small" icon="file-text" @click="exportMembership('txt', m)"></a-button>
             </a-tooltip>
             <a-tooltip>
               <template slot="title">{{ i18n "pages.inbounds.exportPdf" }}</template>
-              <a-button size="small" icon="file-pdf"
-                @click="app.exportClientPdf(m.record, m.client)"></a-button>
+              <a-button size="small" icon="file-pdf" @click="exportMembership('pdf', m)"></a-button>
             </a-tooltip>
           </span>
-          <a-icon class="ai-chev" :type="accountInfoModal.open === m.record.id ? 'down' : 'right'"></a-icon>
+          <a-icon class="ai-chev" :type="isOpen(m) ? 'down' : 'right'"></a-icon>
         </div>
 
-        <div class="ai-item-b" v-if="accountInfoModal.open === m.record.id">
-          <a-spin :spinning="!!accountInfoModal.loading[m.record.id]">
-            <div v-if="cardsFor(m.record.id).length === 0 && !accountInfoModal.loading[m.record.id]"
+        <div class="ai-item-b" v-if="isOpen(m)">
+          <a-spin :spinning="m.loading">
+            <div v-if="m.cards.length === 0 && !m.loading"
               class="ai-none">{{ i18n "pages.clients.nothingToHandOver" }}</div>
 
-            <div class="ai-card" v-for="(card, ci) in cardsFor(m.record.id)" :key="ci">
-              <div class="ai-card-t" v-if="cardsFor(m.record.id).length > 1">[[ card.remark ]]</div>
+            <div class="ai-card" v-for="(card, ci) in m.cards" :key="ci">
+              <div class="ai-card-t" v-if="m.cards.length > 1">[[ card.remark ]]</div>
 
               <!-- A scannable payload: a share link, or a WireGuard/AmneziaWG .conf.
                    The QR carries whichever it is, exactly as the PDF draws it. -->
               <div class="ai-art" v-if="card.qr">
-                <canvas :id="'ai-qr-' + m.record.id + '-' + ci" class="ai-art-qr ai-zoomable"
-                  @click="openZoom(card.qr, m.record.remark || ('#' + m.record.id))"></canvas>
+                <canvas :id="m.qrPrefix + '-' + ci" class="ai-art-qr ai-zoomable"
+                  @click="openZoom(card.qr, m.name)"></canvas>
                 <div class="ai-art-body">
                   <a-textarea v-if="card.configText" :value="card.configText" read-only
                     :auto-size="{ minRows: 5, maxRows: 12 }"
@@ -210,108 +213,21 @@
             <div class="ai-lbl ai-more">{{ i18n "info" }}</div>
             <div class="ai-kv">
               <span class="k">{{ i18n "pages.inbounds.protocol" }}</span>
-              <span class="v">[[ ProtocolLabels[m.record.protocol] || m.record.protocol ]]</span>
+              <span class="v">[[ ProtocolLabels[m.protocol] || m.protocol ]]</span>
             </div>
             <div class="ai-kv">
               <span class="k">{{ i18n "pages.xray.outbound.address" }}</span>
-              <span class="v mono">[[ m.record.address ]]:[[ m.record.port ]]</span>
+              <span class="v mono">[[ m.address ]]</span>
             </div>
-            <div class="ai-kv" v-if="firstCard(m.record.id) && firstCard(m.record.id).network">
+            <div class="ai-kv" v-if="m.network">
               <span class="k">{{ i18n "transmission" }}</span>
-              <span class="v">[[ firstCard(m.record.id).network ]]</span>
+              <span class="v">[[ m.network ]]</span>
             </div>
             <div class="ai-kv">
               <span class="k">{{ i18n "pages.clients.summaryUsed" }}</span>
               <span class="v">[[ m.used ]]</span>
             </div>
           </a-spin>
-        </div>
-      </div>
-
-      <!-- Node-hosted memberships: the same collapsible row a local membership
-           has. The remote inbound's protocol, address, transport and THIS
-           membership's own bytes are reported exactly as the local block does;
-           the link (or the credential-VPN fields) drives the same QR/copy card,
-           and the per-row TXT/PDF pair exports just this membership. -->
-      <div class="ai-item ai-item--node" v-for="n in nodeMemberships" :key="'node-' + n.nodeAccountId"
-        :class="{ open: accountInfoModal.openNode === n.nodeAccountId, off: !n.enable }">
-        <div class="ai-item-h" @click="toggleNode(n.nodeAccountId)">
-          <span class="ai-lamp" :class="n.enable ? 'on' : 'off'"></span>
-          <span class="ai-chip">{{ i18n "pages.nodes.node" }}</span>
-          <span class="ai-item-nm">[[ n.remark || ('#' + n.inboundId) ]]</span>
-          <span class="ai-item-pr">[[ ProtocolLabels[n.protocol] || n.protocol ]]</span>
-          <span class="ai-item-sp"></span>
-          <span class="ai-chip err" v-if="!n.enable">{{ i18n "disabled" }}</span>
-          <span class="ai-chip">[[ n.nodeName ]]</span>
-          <span class="ai-item-use">[[ nodeUsed(n) ]]</span>
-          <span class="ai-item-exp" @click.stop>
-            <a-tooltip>
-              <template slot="title">{{ i18n "pages.inbounds.exportTxt" }}</template>
-              <a-button size="small" icon="file-text" @click="exportNode('txt', n)"></a-button>
-            </a-tooltip>
-            <a-tooltip>
-              <template slot="title">{{ i18n "pages.inbounds.exportPdf" }}</template>
-              <a-button size="small" icon="file-pdf" @click="exportNode('pdf', n)"></a-button>
-            </a-tooltip>
-          </span>
-          <a-icon class="ai-chev" :type="accountInfoModal.openNode === n.nodeAccountId ? 'down' : 'right'"></a-icon>
-        </div>
-        <div class="ai-item-b" v-if="accountInfoModal.openNode === n.nodeAccountId">
-          <div class="ai-card" v-for="(card, ci) in nodeCards(n)" :key="ci">
-            <div class="ai-art" v-if="card.qr">
-              <canvas :id="'ai-node-qr-' + n.nodeAccountId" class="ai-art-qr ai-zoomable"
-                @click="openZoom(card.qr, n.remark || ('#' + n.inboundId))"></canvas>
-              <div class="ai-art-body">
-                <div class="ai-link">[[ card.link ]]</div>
-                <div class="ai-btns">
-                  <a-button size="small" type="primary" @click="copy(card.link)">{{ i18n "copy" }}</a-button>
-                </div>
-              </div>
-            </div>
-            <div v-else class="ai-creds">
-              <div class="ai-kv" v-if="card.server">
-                <span class="k">{{ i18n "pages.xray.outbound.address" }}</span>
-                <span class="v mono">[[ card.server ]][[ card.port ? ':' + card.port : '' ]]</span>
-              </div>
-              <div class="ai-kv" v-if="card.username && !card.hideUserPass">
-                <span class="k">{{ i18n "username" }}</span>
-                <span class="v mono">[[ card.username ]]</span>
-              </div>
-              <div class="ai-kv" v-if="card.password && !card.hideUserPass">
-                <span class="k">{{ i18n "password" }}</span>
-                <span class="v mono">[[ card.password ]]</span>
-              </div>
-              <div class="ai-kv" v-if="card.psk">
-                <span class="k">PSK</span>
-                <span class="v mono">[[ card.psk ]]</span>
-              </div>
-              <div class="ai-btns" v-if="nodeCredText(n)">
-                <a-button size="small" type="primary" @click="copy(nodeCredText(n))">{{ i18n "copy" }}</a-button>
-              </div>
-            </div>
-          </div>
-
-          <div class="ai-lbl ai-more">{{ i18n "info" }}</div>
-          <div class="ai-kv">
-            <span class="k">{{ i18n "pages.inbounds.protocol" }}</span>
-            <span class="v">[[ ProtocolLabels[n.protocol] || n.protocol ]]</span>
-          </div>
-          <div class="ai-kv">
-            <span class="k">{{ i18n "pages.xray.outbound.address" }}</span>
-            <span class="v mono">[[ n.server ]][[ n.port ? ':' + n.port : '' ]]</span>
-          </div>
-          <div class="ai-kv" v-if="n.network">
-            <span class="k">{{ i18n "transmission" }}</span>
-            <span class="v">[[ n.network ]]</span>
-          </div>
-          <div class="ai-kv">
-            <span class="k">{{ i18n "pages.clients.summaryUsed" }}</span>
-            <span class="v">[[ nodeUsed(n) ]]</span>
-          </div>
-          <div class="ai-kv">
-            <span class="k">{{ i18n "pages.nodes.node" }}</span>
-            <span class="v">[[ n.nodeName ]] <span class="mono">:[[ n.port ]]</span></span>
-          </div>
         </div>
       </div>
     </div>
@@ -340,12 +256,10 @@
   const accountInfoModal = {
     visible: false,
     row: null,
-    // Which membership is expanded, by inbound id. One at a time.
+    // Which membership is expanded, by the normalized descriptor key. One at
+    // a time. The key includes the membership kind, so a local inbound id and
+    // a node account id can never collide.
     open: null,
-    // The expanded NODE membership, by nodeAccountId. Kept apart from `open`
-    // because the two id spaces are unrelated: a remote inbound's id can equal
-    // a local inbound's id and expanding one must not expand the other.
-    openNode: null,
     // inboundId -> cards[]. Written by REPLACING the object: $set on a key that is
     // already present does not make it reactive, and these keys arrive over time.
     cards: {},
@@ -353,14 +267,19 @@
     // The enlarged QR. Declared up front so it is reactive from the start.
     zoom: { visible: false, value: '', title: '' },
 
-    show(row) {
+    show(row, openKey = null) {
       this.row = row;
-      this.open = null;
-      this.openNode = null;
+      this.open = openKey;
       this.cards = {};
       this.loading = {};
       this.zoom = { visible: false, value: '', title: '' };
       this.visible = true;
+      // An Info action can open this modal directly on one membership. Local
+      // cards need a round trip, so start that fetch here as well as when the
+      // membership row is clicked; node cards are already resolved.
+      if (openKey && typeof accountInfoModalApp !== 'undefined') {
+        accountInfoModalApp.loadOpenMembership(openKey);
+      }
     },
     close() {
       this.visible = false;
@@ -418,8 +337,53 @@
       nodeMemberships() {
         return (this.row && this.row.nodeMemberships) || [];
       },
+      // One descriptor for every membership. Local and node rows then use the
+      // same template, while the source-specific details stay behind this
+      // boundary.
+      membershipViews() {
+        const local = this.memberships.map(m => {
+          const cards = this.cardsFor(m.record.id);
+          return {
+            key: 'local-' + m.record.id + '-' + m.client.email,
+            kind: 'local',
+            id: m.record.id,
+            record: m.record,
+            client: m.client,
+            node: null,
+            name: m.record.remark || ('#' + m.record.id),
+            protocol: m.record.protocol,
+            enabled: m.enabled,
+            lamp: m.lamp,
+            used: m.used,
+            address: (m.record.address || '') + (m.record.port ? ':' + m.record.port : ''),
+            network: cards.length ? (cards[0].network || '') : '',
+            cards: cards,
+            loading: !!this.accountInfoModal.loading[m.record.id],
+            qrPrefix: 'ai-qr-' + m.record.id,
+          };
+        });
+        const node = this.nodeMemberships.map(n => ({
+          key: 'node-' + n.nodeAccountId,
+          kind: 'node',
+          id: n.nodeAccountId,
+          record: null,
+          client: null,
+          node: n,
+          name: n.remark || ('#' + n.inboundId),
+          protocol: n.protocol,
+          enabled: !!n.enable,
+          lamp: n.enable ? 'on' : 'off',
+          used: SizeFormatter.sizeFormat((n.up || 0) + (n.down || 0)),
+          address: (n.server || '') + (n.port ? ':' + n.port : ''),
+          network: n.network || '',
+          cards: this.nodeCards(n),
+          loading: false,
+          qrPrefix: 'ai-node-qr-' + n.nodeAccountId,
+        }));
+        return local.concat(node);
+      },
       servingCount() {
-        return this.memberships.length + this.nodeMemberships.length;
+        return this.membershipViews.length;
       },
       // The export builds its cards from the LOCAL memberships only: a
       // node-hosted account has no local inbound to render a config from, and
@@ -479,30 +443,48 @@
     },
     methods: {
       cardsFor(id) { return this.accountInfoModal.cards[id] || []; },
-      firstCard(id) { return this.cardsFor(id)[0] || null; },
-
-      toggle(id) {
-        if (this.accountInfoModal.open === id) {
+      isOpen(membership) {
+        return !!membership && this.accountInfoModal.open === membership.key;
+      },
+      toggleMembership(membership) {
+        if (!membership) return;
+        if (this.isOpen(membership)) {
           this.accountInfoModal.open = null;
           return;
         }
-        this.accountInfoModal.open = id;
-        if (!this.accountInfoModal.cards[id]) this.loadCards(id);
-      },
-
-      // Node memberships need no fetch: the read model already carries the link
-      // and counters, so the card is built synchronously when the row expands.
-      toggleNode(id) {
-        this.accountInfoModal.openNode = this.accountInfoModal.openNode === id ? null : id;
+        this.accountInfoModal.open = membership.key;
+        // Local cards can need a round trip; node cards are already resolved by
+        // the read model and are built synchronously.
+        if (membership.kind === 'local' && !this.accountInfoModal.cards[membership.id]) {
+          this.loadCards(membership.id);
+        }
         this.$nextTick(() => this.renderQrs());
       },
       nodeCards(n) { return AccountExport.nodeCards(n); },
-      nodeUsed(n) { return SizeFormatter.sizeFormat(((n && n.up) || 0) + ((n && n.down) || 0)); },
-      exportNode(kind, n) {
-        const cards = this.nodeCards(n);
+      exportMembership(kind, membership) {
+        if (!membership) return;
+        if (membership.kind === 'local') {
+          if (!this.app) return;
+          if (kind === 'txt') this.app.exportClientTxt(membership.record, membership.client);
+          else this.app.exportClientPdf(membership.record, membership.client);
+          return;
+        }
+        const cards = this.nodeCards(membership.node);
         if (!cards.length) return;
-        if (kind === 'txt') AccountExport.txt(cards, this.row ? this.row.email : 'node');
-        else AccountExport.pdf(cards, this.row ? this.row.email : 'node');
+        const filename = this.row ? this.row.email : 'node';
+        if (kind === 'txt') AccountExport.txt(cards, filename);
+        else AccountExport.pdf(cards, filename);
+      },
+
+      // The membership selected when the modal was opened directly, if any.
+      // Local artifacts are fetched lazily, so the direct-open path needs the
+      // same kickoff as clicking the membership row.
+      loadOpenMembership(openKey) {
+        const membership = this.membershipViews.find(m => m.key === openKey);
+        if (!membership || membership.kind !== 'local') return;
+        if (!this.accountInfoModal.cards[membership.id]) {
+          this.loadCards(membership.id);
+        }
       },
 
       // One membership's artifacts, from the same builder the exports use. Fetched
@@ -547,17 +529,6 @@
         if (card.remoteId) rows.push('Remote ID: ' + card.remoteId);
         return rows.join('\n');
       },
-      // The same paste-ready block for a node-hosted credential VPN, built from
-      // the read model's already-resolved fields.
-      nodeCredText(n) {
-        const rows = [];
-        if (n.server) rows.push(n.server + (n.port ? ':' + n.port : ''));
-        if (n.username && !n.hideUserPass) rows.push(n.username);
-        if (n.password && !n.hideUserPass) rows.push(n.password);
-        if (n.psk) rows.push('PSK: ' + n.psk);
-        return rows.join('\n');
-      },
-
       // Delegated rather than reimplemented: the page's copyText already owns the
       // execCommand fallback (the panel is often served over plain http, where
       // navigator.clipboard does not exist) and the success toast.
@@ -604,10 +575,11 @@
           this.qr('#ai-zoom-qr', this.accountInfoModal.zoom.value, 620);
         }
         this.qr('#ai-sub-qr', this.subLink, 300);
-        const id = this.accountInfoModal.open;
-        if (id == null) return;
-        this.cardsFor(id).forEach((card, ci) => {
-          if (card.qr) this.qr('#ai-qr-' + id + '-' + ci, card.qr, 300);
+        this.membershipViews.forEach(membership => {
+          if (!this.isOpen(membership)) return;
+          membership.cards.forEach((card, ci) => {
+            if (card.qr) this.qr('#' + membership.qrPrefix + '-' + ci, card.qr, 300);
+          });
         });
       },
     },

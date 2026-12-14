@@ -354,145 +354,101 @@
                     </div>
                   </template>
 
-                  <!-- One block per inbound serving the account. Each carries only
-                       what actually differs between them: the protocol, the
-                       credential the customer installs and the bytes that inbound
-                       moved. The quota, the expiry and the enable state are the
-                       ACCOUNT's, shown once on the row above rather than repeated
-                       here for every membership.
-                       The v-for alias is called `record` because clientActionIcons
-                       reads `record` as the inbound its client belongs to. -->
+                  <!-- One normalized row per membership. Local and node
+                       memberships therefore use the same usage popover and the
+                       same action component; only the actions the backend can
+                       actually perform are enabled. -->
                   <template slot="expandedRowRender" slot-scope="row">
                     <div class="bo-mb-list">
-                      <template v-for="record in accountInbounds(row)">
-                        <div class="bo-mb" :key="record.id"
-                          :class="{ off: !membershipEnabled(row, record) }"
-                          v-for="client in accountClientIn(row, record)">
-                          <div class="bo-mb-id">
-                            <!-- Live ON THIS INBOUND, not "this account is live
-                                 somewhere". The lamp above the expander answers the
-                                 account-wide question; repeating that answer here lit
-                                 every membership of a customer connected over one of
-                                 them. A hollow lamp means this inbound saw no traffic
-                                 last tick; a ringed one means it did. -->
-                            <a-tooltip>
-                              <template slot="title">
-                                [[ membershipOnlineText(record, client.email) ]]
-                              </template>
-                              <span class="bo-mb-lamp"
-                                :class="membershipLampClass(record, client.email)"></span>
-                            </a-tooltip>
-                            <a-tag :style="{ margin: '0' }" class="bo-proto"
-                              :class="'bo-proto--' + protocolFamily(record.protocol)">
-                              [[ ProtocolLabels[record.protocol] || record.protocol ]]
-                            </a-tag>
-                            <span class="bo-mb-name">[[ record.remark || ('#' + record.id) ]]</span>
-                            <span class="bo-mb-port">:[[ record.port ]]</span>
-                          </div>
+                      <template v-for="membership in membershipRows(row)">
+                    <div class="bo-mb" :class="{ 'bo-mb--node': membership.kind === 'node', off: !membership.enabled }"
+                      :key="membership.key">
+                      <div class="bo-mb-id">
+                        <!-- Live ON THIS INBOUND, not "this account is live
+                             somewhere". The lamp above the expander answers the
+                             account-wide question; repeating that answer here lit
+                             every membership of a customer connected over one of
+                             them. A hollow lamp means this inbound saw no traffic
+                             last tick; a ringed one means it did. -->
+                        <a-tooltip v-if="membership.kind === 'local'">
+                          <template slot="title">
+                            [[ membership.onlineText ]]
+                          </template>
+                          <span class="bo-mb-lamp" :class="membership.lamp"></span>
+                        </a-tooltip>
+                        <a-tag :style="{ margin: '0' }" class="bo-proto"
+                          :class="'bo-proto--' + protocolFamily(membership.protocol)">
+                          <a-icon v-if="membership.kind === 'node'" type="cloud-server" style="margin-right: 3px"></a-icon>
+                          [[ ProtocolLabels[membership.protocol] || membership.protocol ]]
+                        </a-tag>
+                        <span class="bo-mb-name">[[ membership.name ]]</span>
+                        <span class="bo-mb-port">:[[ membership.port ]]</span>
+                        <a-tag v-if="membership.kind === 'node'" :style="{ marginLeft: '6px' }" color="blue">
+                          [[ membership.node.nodeName ]]
+                        </a-tag>
+                      </div>
 
-                          <!-- What the operator hands the customer FOR THIS INBOUND,
-                               which is a different artifact per protocol family: the
-                               share link a client imports, or the login pair a
-                               dial-in protocol authenticates with. Both are
-                               per-inbound, which is why neither can be shown once on
-                               the account row above. -->
-                          <div class="bo-mb-cred" v-if="membershipCredentials(record, client).length">
-                            <a-tooltip v-for="cred in membershipCredentials(record, client)" :key="cred.key">
-                              <template slot="title">
-                                [[ cred.label ]] &middot; {{ i18n "copy" }}
-                                <div class="bo-mb-cred-full">[[ cred.value ]]</div>
-                              </template>
-                              <span class="bo-mb-cred-one" @click="copyText(cred.value)">
-                                <span class="bo-mb-cred-k">[[ cred.short ]]</span>
-                                <span class="bo-mb-cred-v">[[ cred.value ]]</span>
-                                <a-icon type="copy"></a-icon>
-                              </span>
-                            </a-tooltip>
-                          </div>
-                          <span v-else class="bo-mb-cred"></span>
+                      <!-- What the operator hands the customer FOR THIS
+                           MEMBERSHIP, which is a different artifact per
+                           protocol family. -->
+                      <div class="bo-mb-cred" v-if="membership.credentials.length">
+                        <a-tooltip v-for="cred in membership.credentials" :key="cred.key">
+                          <template slot="title">
+                            [[ cred.label ]] &middot; {{ i18n "copy" }}
+                            <div class="bo-mb-cred-full">[[ cred.value ]]</div>
+                          </template>
+                          <span class="bo-mb-cred-one" @click="copyText(cred.value)">
+                            <span class="bo-mb-cred-k">[[ cred.short ]]</span>
+                            <span class="bo-mb-cred-v">[[ cred.value ]]</span>
+                            <a-icon type="copy"></a-icon>
+                          </span>
+                        </a-tooltip>
+                      </div>
+                      <span v-else class="bo-mb-cred"></span>
 
-                          <!-- This inbound's own bytes, except where the core cannot
-                               say. Xray counts per ACCOUNT with no inbound in the
-                               stat name, so for a vmess/vless/trojan/... membership
-                               the figure is the account's unattributed remainder,
-                               shared with every other Xray inbound serving it. That
-                               is marked rather than hidden: the alternative was a
-                               zero, which reads as "never used" and is false. -->
-                          <a-popover :overlay-class-name="themeSwitcher.currentTheme">
-                            <template slot="content">
-                              <table cellpadding="2">
-                                <tr>
-                                  <td>&uarr; [[ sizeFormat(getInboundUpStats(record, client.email)) ]]</td>
-                                  <td>&darr; [[ sizeFormat(getInboundDownStats(record, client.email)) ]]</td>
-                                </tr>
-                                <tr>
-                                  <td>{{ i18n "pages.inbounds.allTimeTraffic" }}</td>
-                                  <td>[[ sizeFormat(getInboundAllTime(record, client.email)) ]]</td>
-                                </tr>
-                                <tr v-if="isSharedStats(record, client.email)">
-                                  <td colspan="2" class="bo-mb-shared-note">
-                                    {{ i18n "pages.clients.sharedUsageHint" }}
-                                  </td>
-                                </tr>
-                              </table>
-                            </template>
-                            <div class="bo-mb-use">
-                              <b>[[ sizeFormat(getInboundSumStats(record, client.email)) ]]</b>
-                              <span v-if="isSharedStats(record, client.email)"
-                                class="bo-mb-shared">{{ i18n "pages.clients.sharedUsage" }}</span>
-                            </div>
-                          </a-popover>
-
-                          <div class="bo-mb-actions">
-                            <a-space :size="10">
-                              <!-- Per-inbound, unlike the row above: it takes the
-                                   account off ONE inbound and leaves the rest
-                                   serving it. -->
-                              <a-tooltip>
-                                <template slot="title">{{ i18n "pages.inbounds.enable" }}</template>
-                                <a-switch size="small" :checked="!!client.enable"
-                                  @change="v => switchEnableClient(record.id, client, v)"></a-switch>
-                              </a-tooltip>
-                              {{template "component/clientActionIcons"}}
-                            </a-space>
-                          </div>
+                      <!-- The membership's own bytes. Node memberships report
+                           the same up/down pair as local memberships. The local
+                           all-time counter is omitted for a node instead of
+                           being replaced by a made-up zero. -->
+                      <a-popover :overlay-class-name="themeSwitcher.currentTheme">
+                        <template slot="content">
+                          <table cellpadding="2">
+                            <tr>
+                              <td>&uarr; [[ sizeFormat(membership.up) ]]</td>
+                              <td>&darr; [[ sizeFormat(membership.down) ]]</td>
+                            </tr>
+                            <tr v-if="membership.allTime !== null">
+                              <td>{{ i18n "pages.inbounds.allTimeTraffic" }}</td>
+                              <td>[[ sizeFormat(membership.allTime) ]]</td>
+                            </tr>
+                            <tr v-if="membership.shared">
+                              <td colspan="2" class="bo-mb-shared-note">
+                                {{ i18n "pages.clients.sharedUsageHint" }}
+                              </td>
+                            </tr>
+                          </table>
+                        </template>
+                        <div class="bo-mb-use">
+                          <b>[[ sizeFormat(membership.used) ]]</b>
+                          <span v-if="membership.shared"
+                            class="bo-mb-shared">{{ i18n "pages.clients.sharedUsage" }}</span>
                         </div>
-                      </template>
-                      <!-- Node-hosted memberships: the account's remote half. The
-                           link is built server-side from the snapshot the hub took
-                           when it provisioned the account, so a client that lives
-                           ONLY on a node still gets a working config here instead
-                           of "not on any inbound". The remote inbound's bytes are
-                           counted on the node; the row above carries the account's
-                           quota and usage as the hub knows it. -->
-                      <template v-for="m in (row.nodeMemberships || [])">
-                        <div class="bo-mb bo-mb--node" :key="'n' + m.nodeAccountId"
-                          :class="{ off: !m.enable }">
-                          <div class="bo-mb-id">
-                            <a-tag :style="{ margin: '0' }" class="bo-proto"
-                              :class="'bo-proto--' + protocolFamily(m.protocol)">
-                              <a-icon type="cloud-server" style="margin-right: 3px"></a-icon>
-                              [[ ProtocolLabels[m.protocol] || m.protocol ]]
-                            </a-tag>
-                            <span class="bo-mb-name">[[ m.remark || ('#' + m.inboundId) ]]</span>
-                            <span class="bo-mb-port">:[[ m.port ]]</span>
-                            <a-tag :style="{ marginLeft: '6px' }" color="blue">[[ m.nodeName ]]</a-tag>
-                          </div>
-                          <div class="bo-mb-cred" v-if="m.link">
-                            <a-tooltip>
-                              <template slot="title">
-                                {{ i18n "pages.clients.shareLink" }} &middot; {{ i18n "copy" }}
-                                <div class="bo-mb-cred-full">[[ m.link ]]</div>
-                              </template>
-                              <span class="bo-mb-cred-one" @click="copyText(m.link)">
-                                <span class="bo-mb-cred-k">{{ i18n "pages.clients.shareLinkShort" }}</span>
-                                <span class="bo-mb-cred-v">[[ m.link ]]</span>
-                                <a-icon type="copy"></a-icon>
-                              </span>
-                            </a-tooltip>
-                          </div>
-                          <span v-else class="bo-mb-cred"></span>
-                        </div>
+                      </a-popover>
+
+                      <div class="bo-mb-actions">
+                        <a-space :size="10">
+                          <!-- Per-membership enable is supported only for a local
+                               inbound. There is no equivalent node-membership
+                               route, so no inert switch is shown for a node. -->
+                          <a-tooltip v-if="membership.kind === 'local'">
+                            <template slot="title">{{ i18n "pages.inbounds.enable" }}</template>
+                            <a-switch size="small" :checked="!!membership.client.enable"
+                              @change="v => switchEnableClient(membership.record.id, membership.client, v)"></a-switch>
+                          </a-tooltip>
+                          {{template "component/clientActionIcons"}}
+                        </a-space>
+                      </div>
+                    </div>
                       </template>
                     </div>
                   </template>
@@ -1196,12 +1152,90 @@
           .map(m => this.dbInbounds.find(r => r.id === m.inboundId))
           .filter(Boolean);
       },
-      // A one-element list, not the client itself: it is consumed by a v-for, which
-      // is what puts BOTH `record` and `client` in scope for clientActionIcons
-      // without a wrapper component to pass them through.
+      // A one-element list, not the client itself: it is consumed by a v-for,
+      // which keeps the local membership objects available to the descriptor
+      // builder without inventing a wrapper component.
       accountClientIn(row, dbInbound) {
         const client = (this.getInboundClients(dbInbound) || []).find(c => c.email === row.email);
         return client ? [client] : [];
+      },
+      // One descriptor for every membership in the expanded account row.
+      // Local and node memberships then share the same usage and action
+      // rendering; their unavailable backend operations are simply absent.
+      membershipRows(row) {
+        const out = [];
+        this.accountInbounds(row).forEach(record => {
+          this.accountClientIn(row, record).forEach(client => {
+            const up = this.getInboundUpStats(record, client.email);
+            const down = this.getInboundDownStats(record, client.email);
+            out.push({
+              key: 'local-' + record.id + '-' + client.email,
+              kind: 'local',
+              row: row,
+              record: record,
+              client: client,
+              node: null,
+              name: record.remark || ('#' + record.id),
+              protocol: record.protocol,
+              port: record.port,
+              enabled: this.membershipEnabled(row, record),
+              lamp: this.membershipLampClass(record, client.email),
+              onlineText: this.membershipOnlineText(record, client.email),
+              credentials: this.membershipCredentials(record, client),
+              up: up,
+              down: down,
+              used: up + down,
+              allTime: this.getInboundAllTime(record, client.email),
+              shared: this.isSharedStats(record, client.email),
+              canQr: record.hasLink(),
+              canWgc: record.protocol === Protocols.WGC,
+              canWgxray: record.protocol === Protocols.WIREGUARD,
+              canAwg: record.protocol === Protocols.AWG,
+              canGre: record.protocol === Protocols.GRE,
+              canSsh: record.protocol === Protocols.SSH,
+              canRemove: this.isRemovable(record.id),
+            });
+          });
+        });
+        (row.nodeMemberships || []).forEach(node => {
+          const up = Number(node.up) || 0;
+          const down = Number(node.down) || 0;
+          out.push({
+            key: 'node-' + node.nodeAccountId,
+            kind: 'node',
+            row: row,
+            record: null,
+            client: null,
+            node: node,
+            name: node.remark || ('#' + node.inboundId),
+            protocol: node.protocol,
+            port: node.port,
+            enabled: !!node.enable,
+            lamp: node.enable ? 'on' : 'off',
+            onlineText: '',
+            credentials: node.link ? [{
+              label: '{{ i18n "pages.clients.shareLink" }}',
+              short: '{{ i18n "pages.clients.shareLinkShort" }}',
+              value: String(node.link),
+              key: 'link',
+            }] : [],
+            up: up,
+            down: down,
+            used: up + down,
+            // The node read model has no all-time counter. Leave the row out
+            // instead of displaying a made-up zero.
+            allTime: null,
+            shared: false,
+            canQr: !!node.link,
+            canWgc: false,
+            canWgxray: false,
+            canAwg: false,
+            canGre: false,
+            canSsh: false,
+            canRemove: false,
+          });
+        });
+        return out;
       },
       // Enabled ON THIS INBOUND. Normally the same as the account's own flag, since
       // a write projects onto every membership, but the per-membership switch below
@@ -1380,6 +1414,42 @@
       // case the icon is hidden for.
       showAccountSub(row) {
         qrModal.showSub(row.email, { subId: row.subId });
+      },
+      // Membership actions use the same descriptor for local and node rows.
+      showMembershipQr(membership) {
+        if (!membership) return;
+        if (membership.kind === 'local') {
+          this.showQrcode(membership.record.id, membership.client);
+          return;
+        }
+        if (membership.node && membership.node.link) {
+          qrModal.showLink('{{ i18n "qrCode" }}', membership.node.link, membership.name);
+        }
+      },
+      showMembershipInfo(membership) {
+        if (!membership || typeof accountInfoModal === 'undefined') return;
+        // Local and node memberships use the same account-info panel and open
+        // the same normalized membership row. The source-specific details stay
+        // behind the descriptor, so the Info action cannot present two
+        // different field sets.
+        accountInfoModalApp.app = this;
+        accountInfoModal.show(membership.row, membership.key);
+      },
+      exportMembership(membership, kind) {
+        if (!membership) return;
+        if (membership.kind === 'local') {
+          if (kind === 'txt') this.exportClientTxt(membership.record, membership.client);
+          else this.exportClientPdf(membership.record, membership.client);
+          return;
+        }
+        const cards = AccountExport.nodeCards(membership.node);
+        if (!cards.length) {
+          this.$message.warning('{{ i18n "pages.inbounds.exportNoneSelected" }}');
+          return;
+        }
+        const filename = (membership.row && membership.row.email) || membership.name || 'node';
+        if (kind === 'txt') AccountExport.txt(cards, filename);
+        else AccountExport.pdf(cards, filename);
       },
       // The account panel. It reads everything through this page (inbounds, stats,
       // exports), so it is handed the page rather than a copy of its state: a

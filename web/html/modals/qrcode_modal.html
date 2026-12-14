@@ -4,12 +4,13 @@
   <template #title>
     <a-space direction="horizontal">
       <span>[[ qrModal.title ]]</span>
-      <a-popover :overlay-class-name="themeSwitcher.currentTheme" trigger="click" placement="bottom">
+      <a-popover v-if="hasIPv4Options"
+        :overlay-class-name="themeSwitcher.currentTheme" trigger="click" placement="bottom">
         <template slot="content">
           <a-space direction="vertical">
             <template v-for="(row, index) in qrModal.qrcodes">
-              <b>[[ row.remark ]]</b>
-              <a-space direction="horizontal">
+              <b v-if="row.canUseIPv4">[[ row.remark ]]</b>
+              <a-space v-if="row.canUseIPv4" direction="horizontal">
                 <a-switch size="small" :checked="row.useIPv4" @click="toggleIPv4(index)"></a-switch>
                 <span>{{ i18n "useIPv4ForHost" }}</span>
               </a-space>
@@ -120,6 +121,7 @@
             remark: "Peer " + (index + 1),
             link: l,
             useIPv4: false,
+            canUseIPv4: true,
             originalLink: l
           });
         });
@@ -134,10 +136,31 @@
             remark: l.remark,
             link: l.link,
             useIPv4: false,
+            canUseIPv4: true,
             originalLink: l.link
           });
         });
       }
+      this.visible = true;
+    },
+    // A link that is already resolved elsewhere, such as a node membership's
+    // server-side share link. The modal still owns the QR rendering, but the
+    // IPv4 switch is opt-in: replacing a remote node's host with the hub's
+    // public address would produce a link for the wrong machine.
+    showLink: function (title = '', link = '', remark = '', canUseIPv4 = false) {
+      this.title = title;
+      this.dbInbound = new DBInbound();
+      this.inbound = { protocol: '' };
+      this.client = null;
+      this.subId = '';
+      this.qrcodes = link ? [{
+        remark: remark || title,
+        link: link,
+        useIPv4: false,
+        canUseIPv4: !!canUseIPv4,
+        originalLink: link,
+      }] : [];
+      if (qrModalApp) qrModalApp.statusFetched = false;
       this.visible = true;
     },
     // The ACCOUNT's subscription, rather than one inbound's share links.
@@ -167,6 +190,11 @@
       serverStatus: null,
       statusFetched: false,
     },
+    computed: {
+      hasIPv4Options() {
+        return qrModal.qrcodes.some(row => row.canUseIPv4);
+      },
+    },
     methods: {
       async getStatus() {
         try {
@@ -186,6 +214,7 @@
       },
       updateLink(index) {
         const row = qrModal.qrcodes[index];
+        if (!row || !row.canUseIPv4) return;
         if (!this.serverStatus || !this.serverStatus.publicIP) {
           return;
         }

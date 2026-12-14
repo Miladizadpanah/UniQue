@@ -772,7 +772,20 @@ func settingsHoldClients(protocol model.Protocol, settings string) bool {
 	if err := json.Unmarshal([]byte(settings), &root); err != nil || root == nil {
 		return false
 	}
-	_, ok := root["clients"].([]any)
+	raw, ok := root["clients"]
+	if !ok {
+		return false
+	}
+	// `"clients": null` is an empty client list, not the absence of one: the panel's
+	// own JSON encoder writes null for a nil slice, and an inbound created with an
+	// empty client list therefore looked like a protocol that cannot hold accounts
+	// at all. It was dropped from the picker, so a server-side inbound the operator
+	// had just made was missing from the client form while the node groups below it
+	// were listed — the exact "my own inbounds do not show up" report.
+	if raw == nil {
+		return true
+	}
+	_, ok = raw.([]any)
 	return ok
 }
 

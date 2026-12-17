@@ -853,10 +853,13 @@ func (a *NodeController) decidePairing(c *gin.Context) {
 // the nodes' next heartbeats.
 func (a *NodeController) updatePanels(c *gin.Context) {
 	var body struct {
-		Ids []int `json:"ids"`
-		Dev bool  `json:"dev"`
+		Ids []int `json:"ids" form:"ids"`
+		Dev bool  `json:"dev" form:"dev"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil {
+	// ShouldBind, not ShouldBindJSON: the Nodes page posts this url-encoded
+	// (ids arrives as repeated keys), so a JSON-only bind read "ids=1&..." as
+	// a JSON literal and the whole button answered a parse error.
+	if err := c.ShouldBind(&body); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}

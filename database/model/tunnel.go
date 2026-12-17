@@ -319,51 +319,51 @@ func (p TunnelPortMap) String() string {
 
 // TunnelPair is one panel-managed point-to-point tunnel.
 type TunnelPair struct {
-	Id     int `json:"id" gorm:"primaryKey;autoIncrement"`
+	Id     int `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
 	// Name is the operator label, e.g. "nl-1 reverse". Unique per panel.
-	Name   string `json:"name" gorm:"not null;uniqueIndex"`
-	Remark string `json:"remark" gorm:"default:''"`
+	Name   string `json:"name" form:"name" gorm:"not null;uniqueIndex"`
+	Remark string `json:"remark" form:"remark" gorm:"default:''"`
 
 	// Role is which end THIS panel plays. A complete tunnel needs two panels
 	// running opposite roles with the same token; this row is one half.
-	Role TunnelRole `json:"role" gorm:"default:'client'"`
+	Role TunnelRole `json:"role" form:"role" gorm:"default:'client'"`
 	// Direction: "reverse" (the client dials the server; the default, matches
 	// the Iran⇄abroad case where the abroad box initiates) — the only mode in
 	// this phase. Kept as a field so "direct" (Iran dials) can be added later.
-	Direction string `json:"direction" gorm:"default:'reverse'"`
+	Direction string `json:"direction" form:"direction" gorm:"default:'reverse'"`
 	// Transport is the active wire carrier.
-	Transport TunnelTransport `json:"transport" gorm:"default:'tcp'"`
+	Transport TunnelTransport `json:"transport" form:"transport" gorm:"default:'tcp'"`
 	// FallbackTransports is an ordered JSON array of transports tried in order
 	// when the active one stops settling (a wedge, a filtered path).
-	FallbackTransports string `json:"fallbackTransports" gorm:"default:'[]'"`
+	FallbackTransports string `json:"fallbackTransports" form:"fallbackTransports" gorm:"default:'[]'"`
 
 	// ServerAddr is where the server ROLE listens (or, on a client row, where
 	// to dial). Port: the tunnel's own control port.
-	ServerAddr TunnelAddr `json:"serverAddr" gorm:"type:json"`
+	ServerAddr TunnelAddr `json:"serverAddr" form:"serverAddr" gorm:"type:json"`
 	// ForwardedPorts is the JSON array of TunnelPortMap rows this tunnel
 	// exposes/uses.
-	ForwardedPorts string `json:"forwardedPorts" gorm:"default:'[]'"`
+	ForwardedPorts string `json:"forwardedPorts" form:"forwardedPorts" gorm:"default:'[]'"`
 
 	// Token is the shared pre-shared key, 64 hex chars, that both ends must
 	// hold for the handshake to complete. The server ROLE's operator mints it
 	// and hands it to the client ROLE's operator (or both panels are in the
 	// same operator's hands, which is the normal case).
-	Token string `json:"token" gorm:"default:''"`
+	Token string `json:"token" form:"token" gorm:"default:''"`
 	// TLSFingerprint is the SNI/ALPN the client presents on -tls carriers;
 	// blank = none. A real site name (e.g. "www.microsoft.com") on a
 	// CDN-fronted WSS tunnel is what makes the traffic look like ordinary
 	// HTTPS browsing.
-	TLSFingerprint string `json:"tlsFingerprint" gorm:"default:''"`
+	TLSFingerprint string `json:"tlsFingerprint" form:"tlsFingerprint" gorm:"default:''"`
 	// Tuning: "balance" | "turbo" | "throughput" — queue sizes and read
 	// batching. balance is the default; the preset map is in the service.
-	Tuning string `json:"tuning" gorm:"default:'balance'"`
+	Tuning string `json:"tuning" form:"tuning" gorm:"default:'balance'"`
 
 	// ProxyProtoV2 stamps the tunnel's PROXY-protocol v2 header on accepted
 	// connections so a service behind the tunnel (xray, sshd...) sees the
 	// real client address instead of the tunnel's own.
-	ProxyProtoV2 bool `json:"proxyProtoV2" gorm:"default:0"`
+	ProxyProtoV2 bool `json:"proxyProtoV2" form:"proxyProtoV2" gorm:"default:0"`
 
-	Enable bool `json:"enable" gorm:"default:1"`
+	Enable bool `json:"enable" form:"enable" gorm:"default:1"`
 	// Status is the engine's last report. The row's LastError carries the
 	// reason when Status is error.
 	Status    TunnelStatus `json:"status" gorm:"default:'down'"`

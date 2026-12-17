@@ -2827,14 +2827,16 @@ func (a *InboundController) updateClientTraffic(c *gin.Context) {
 	}
 	email := c.Param("email")
 
-	// Define the request structure for traffic update
+	// Define the request structure for traffic update. ShouldBind, not
+	// ShouldBindJSON: the inbound page posts url-encoded (axios-init.js), so a
+	// JSON-only bind answered a parse error instead of saving the numbers.
 	type TrafficUpdateRequest struct {
-		Upload   int64 `json:"upload"`
-		Download int64 `json:"download"`
+		Upload   int64 `json:"upload" form:"upload"`
+		Download int64 `json:"download" form:"download"`
 	}
 
 	var request TrafficUpdateRequest
-	err := c.ShouldBindJSON(&request)
+	err := c.ShouldBind(&request)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.inboundUpdateSuccess"), err)
 		return

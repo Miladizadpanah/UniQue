@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -66,11 +67,28 @@ func (a *TunnelController) list(c *gin.Context) {
 }
 
 // save creates (on /add) or updates (on /update/:id) one tunnel.
+//
+// The bind is ShouldBind, not ShouldBindJSON: the browser posts every form
+// url-encoded (axios-init.js), and a JSON-only bind read the body "name=..."
+// as a JSON literal — the scanner takes the leading 'n' for a null and reports
+// "invalid character 'a' in literal null (expecting 'u')", which is what the
+// wizard's Save button answered on every click.
 func (a *TunnelController) save(c *gin.Context) {
 	var t model.TunnelPair
-	if err := c.ShouldBindJSON(&t); err != nil {
+	if err := c.ShouldBind(&t); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
+	}
+	// An url-encoded body cannot carry the nested serverAddr object (the form
+	// binder does not read the serverAddr[host] bracket keys), so the wizard
+	// also sends the peer address as the two flat fields it edits. A JSON
+	// caller keeps sending the object; the flat fields only fill in what the
+	// object left empty.
+	if t.ServerAddr == (model.TunnelAddr{}) {
+		if h := strings.TrimSpace(c.PostForm("host")); h != "" {
+			p, _ := strconv.Atoi(c.PostForm("port"))
+			t.ServerAddr = model.TunnelAddr{Host: h, Port: p}
+		}
 	}
 	if idText := c.Param("id"); idText != "" {
 		id, perr := strconv.Atoi(idText)
@@ -112,7 +130,7 @@ func (a *TunnelController) enable(c *gin.Context) {
 	var body struct {
 		Enable bool `json:"enable" form:"enable"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil {
+	if err := c.ShouldBind(&body); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
@@ -131,7 +149,9 @@ func (a *TunnelController) linkTest(c *gin.Context) {
 		Host string `json:"host" form:"host"`
 		Port int    `json:"port" form:"port"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil {
+	// ShouldBind, not ShouldBindJSON: the wizard posts this url-encoded too
+	// (same axios-init.js default as every other form on the panel).
+	if err := c.ShouldBind(&body); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}

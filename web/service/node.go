@@ -802,8 +802,24 @@ func baseHostOf(base string) string {
 }
 
 // ErrNodeNoRemoteApi is returned by the write-path methods when a node has no
-// xray API configured; the caller should surface it as "node is read-only".
+// xray api configured; the caller should surface it as "node is read-only".
 var ErrNodeNoRemoteApi = errors.New("node has no xray api configured (read-only)")
+
+// remoteApiUnreachableError explains WHY a node's core api dial cannot work
+// before the panel burns a connection attempt on it. The node's own xray core
+// binds its api inbound to 127.0.0.1 (see the panel-generated config), so the
+// hub's guess "the node's base-url host, api port" can only answer
+// "connection refused" — the raw gRPC text an operator cannot act on. The
+// honest answer names the field to fill and what it must point at.
+func remoteApiUnreachableError(n *model.Node) error {
+	return common.NewError(
+		"node ", n.Name,
+		": its xray core api (port ", strconv.Itoa(n.XrayApiPort),
+		") listens on 127.0.0.1 on the node, so this panel cannot dial it directly.",
+		" Set the node's \"xray api host\" field in the node's edit form to an address",
+		" reachable from this panel (and expose that port on the node), or use the",
+		" node's panel-api actions (test / inbounds / add client) which ride the node's own https api.")
+}
 
 // OpenRemote dials a node's xray core API and returns a ready-to-use client. The
 // connection is closed by the caller (defer c.Close()). This is the hub acting
@@ -811,6 +827,12 @@ var ErrNodeNoRemoteApi = errors.New("node has no xray api configured (read-only)
 func (s *NodeService) OpenRemote(n *model.Node) (*xray.XrayAPI, error) {
 	if !nodeHasRemoteApi(n) {
 		return nil, ErrNodeNoRemoteApi
+	}
+	// Without an explicitly typed api host the target is the node's base-url
+	// host — and the node's core api inbound only listens on 127.0.0.1, so the
+	// dial can only come back "connection refused". Name the fix instead.
+	if strings.TrimSpace(n.XrayApiHost) == "" {
+		return nil, remoteApiUnreachableError(n)
 	}
 	c := &xray.XrayAPI{}
 	if err := c.NewRemote(remoteApiTarget(n), n.ApiTlsMode, []byte(n.ApiCaPem)); err != nil {

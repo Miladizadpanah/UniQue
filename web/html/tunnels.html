@@ -396,6 +396,10 @@
         const payload = {
           name: m.name, role: m.role, transport: m.transport, tuning: m.tuning,
           serverAddr: { host: m.host || '', port: m.port || 0 },
+          // The panel posts url-encoded (axios-init.js), where the nested
+          // serverAddr object cannot ride one field — the controller reads
+          // these flat fields instead, so the peer address survives the trip.
+          host: m.host || '', port: m.port || 0,
           forwardedPorts: this.portsToRow(m.ports),
           token: m.token, tlsFingerprint: m.fingerprint, proxyProtoV2: m.proxyV2,
           fallbackTransports: JSON.stringify(m.fallbacks || []),

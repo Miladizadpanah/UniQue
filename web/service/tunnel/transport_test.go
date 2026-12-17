@@ -1,0 +1,381 @@
+package tunnel
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/binary"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"github.com/mhsanaei/3x-ui/v2/database/model"
+)
+
+func TestOpenTransportWSUsesHTTPUpgrade(t *testing.T) {
+	upgraded := make(chan struct{}, 1)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Upgrade") != "websocket" {
+			t.Errorf("Upgrade header = %q, want websocket", r.Header.Get("Upgrade"))
+		}
+		up, err := (&websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}).Upgrade(w, r, nil)
+		if err != nil {
+			t.Errorf("upgrade: %v", err)
+			return
+		}
+		defer up.Close()
+		upgraded <- struct{}{}
+		_, _, _ = up.ReadMessage()
+	}))
+	defer ts.Close()
+
+	host, port := splitHostPort(t, ts.URL)
+	tun := &model.TunnelPair{
+		Transport:  model.TunnelTransportWS,
+		ServerAddr: model.TunnelAddr{Host: host, Port: port},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	conn, err := openTransport(ctx, tun, false)
+	if err != nil {
+		t.Fatalf("openTransport(ws): %v", err)
+	}
+	defer conn.Close()
+
+	select {
+	case <-upgraded:
+	case <-time.After(2 * time.Second):
+		t.Fatal("server did not receive a WebSocket upgrade")
+	}
+	if _, err := conn.Write([]byte("hello")); err != nil {
+		t.Fatalf("write over ws: %v", err)
+	}
+}
+
+func TestOpenTransportWSSUsesTLSAndUpgrade(t *testing.T) {
+	cert := newTestCertificate(t, "localhost")
+	// openTransport uses the process's normal TLS trust store, so the
+	// self-signed test certificate has to be published through
+	// SSL_CERT_FILE. Production tunnels use the panel's real certificate
+	// and continue to validate against the system roots.
+	t.Setenv("SSL_CERT_FILE", writeTestCertPEM(t, cert))
+	upgraded := make(chan struct{}, 1)
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		up, err := (&websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}).Upgrade(w, r, nil)
+		if err != nil {
+			t.Errorf("upgrade: %v", err)
+			return
+		}
+		defer up.Close()
+		upgraded <- struct{}{}
+		_, _, _ = up.ReadMessage()
+	}))
+	ts.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+	ts.StartTLS()
+	defer ts.Close()
+
+	host, port := splitHostPort(t, ts.URL)
+	tun := &model.TunnelPair{
+		Transport:      model.TunnelTransportWSS,
+		ServerAddr:     model.TunnelAddr{Host: host, Port: port},
+		TLSFingerprint: "localhost",
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	conn, err := openTransport(ctx, tun, false)
+	if err != nil {
+		t.Fatalf("openTransport(wss): %v", err)
+	}
+	defer conn.Close()
+
+	select {
+	case <-upgraded:
+	case <-time.After(2 * time.Second):
+		t.Fatal("server did not receive a TLS WebSocket upgrade")
+	}
+}
+
+func TestListenTransportWSServesUpgradedConnection(t *testing.T) {
+	cert := newTestCertificate(t, "localhost")
+	certFile, keyFile := writeTestCertificate(t, cert)
+	tun := &model.TunnelPair{
+		Transport:      model.TunnelTransportWSS,
+		TLSFingerprint: "localhost",
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, cleanup, err := listenTransport(ln, tun, TLSFiles{CertFile: certFile, KeyFile: keyFile})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	defer ln.Close()
+
+	dialer := websocket.Dialer{TLSClientConfig: &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		ServerName: "localhost",
+		RootCAs:    certPool(t, cert),
+	}}
+	ws, _, err := dialer.Dial("wss://"+ln.Addr().String()+"/tunnel", nil)
+	if err != nil {
+		t.Fatalf("dial wss: %v", err)
+	}
+	defer ws.Close()
+
+	accepted, err := ln.Accept()
+	if err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	defer accepted.Close()
+	go func() { _, _ = accepted.Write([]byte("pong")) }()
+	typ, data, err := ws.ReadMessage()
+	if err != nil {
+		t.Fatalf("read upgraded message: %v", err)
+	}
+	if typ != websocket.BinaryMessage || string(data) != "pong" {
+		t.Fatalf("message = (%d, %q), want binary pong", typ, data)
+	}
+}
+
+func TestListenTransportTCPTLSServesTLS(t *testing.T) {
+	cert := newTestCertificate(t, "localhost")
+	certFile, keyFile := writeTestCertificate(t, cert)
+	tun := &model.TunnelPair{Transport: model.TunnelTransportTCPTLS, TLSFingerprint: "localhost"}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, cleanup, err := listenTransport(ln, tun, TLSFiles{CertFile: certFile, KeyFile: keyFile})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	defer ln.Close()
+
+	accepted := make(chan error, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			_, err = c.Write([]byte("ok"))
+			_ = c.Close()
+		}
+		accepted <- err
+	}()
+
+	conn, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		ServerName: "localhost",
+		RootCAs:    certPool(t, cert),
+	})
+	if err != nil {
+		t.Fatalf("tls dial: %v", err)
+	}
+	defer conn.Close()
+	buf := make([]byte, 2)
+	if _, err := io.ReadFull(conn, buf); err != nil {
+		t.Fatal(err)
+	}
+	if string(buf) != "ok" {
+		t.Fatalf("payload = %q, want ok", buf)
+	}
+	if err := <-accepted; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFrameWritesAreSerialized(t *testing.T) {
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+
+	var wg sync.WaitGroup
+	for i := 0; i < 12; i++ {
+		wg.Add(1)
+		go func(id uint32) {
+			defer wg.Done()
+			payload := bytesOfSize(1024, byte(id))
+			for j := 0; j < 25; j++ {
+				if err := writeFrame(client, frameTCPData, id, payload); err != nil {
+					t.Errorf("writeFrame: %v", err)
+					return
+				}
+			}
+		}(uint32(i + 1))
+	}
+
+	readErr := make(chan error, 1)
+	go func() {
+		for i := 0; i < 12*25; i++ {
+			typ, id, payload, err := readFrame(server)
+			if err != nil {
+				readErr <- err
+				return
+			}
+			if typ != frameTCPData || len(payload) != 1024 {
+				readErr <- errors.New("corrupt frame header or payload")
+				return
+			}
+			for _, b := range payload {
+				if b != byte(id) {
+					readErr <- errors.New("interleaved frame payload")
+					return
+				}
+			}
+		}
+		readErr <- nil
+	}()
+
+	wg.Wait()
+	if err := <-readErr; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReadFrameRejectsOversizedPayload(t *testing.T) {
+	header := make([]byte, frameHeaderLen)
+	header[0] = frameTCPData
+	binary.BigEndian.PutUint32(header[5:9], maxFramePayload+1)
+	c := &bytesConn{Reader: bytes.NewReader(header)}
+	_, _, _, err := readFrame(c)
+	if !errors.Is(err, ErrFrameTooLarge) {
+		t.Fatalf("readFrame error = %v, want ErrFrameTooLarge", err)
+	}
+}
+
+type bytesConn struct{ io.Reader }
+
+func (c *bytesConn) Write(p []byte) (int, error)        { return len(p), nil }
+func (c *bytesConn) Close() error                       { return nil }
+func (c *bytesConn) LocalAddr() net.Addr                { return dummyAddr{} }
+func (c *bytesConn) RemoteAddr() net.Addr               { return dummyAddr{} }
+func (c *bytesConn) SetDeadline(t time.Time) error      { return nil }
+func (c *bytesConn) SetReadDeadline(t time.Time) error  { return nil }
+func (c *bytesConn) SetWriteDeadline(t time.Time) error { return nil }
+
+type dummyAddr struct{}
+
+func (dummyAddr) Network() string { return "pipe" }
+func (dummyAddr) String() string  { return "pipe" }
+
+func splitHostPort(t *testing.T, rawURL string) (string, int) {
+	t.Helper()
+	u := strings.TrimPrefix(rawURL, "https://")
+	u = strings.TrimPrefix(u, "http://")
+	host, portText, err := net.SplitHostPort(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var port int
+	if _, err := fmt.Sscan(portText, &port); err != nil {
+		t.Fatal(err)
+	}
+	return host, port
+}
+
+func bytesOfSize(n int, b byte) []byte {
+	out := make([]byte, n)
+	for i := range out {
+		out[i] = b
+	}
+	return out
+}
+
+func newTestCertificate(t *testing.T, host string) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: host},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:              []string{host},
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cert
+}
+
+func writeTestCertificate(t *testing.T, cert tls.Certificate) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	certFile := filepath.Join(dir, "cert.pem")
+	keyFile := filepath.Join(dir, "key.pem")
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]})
+	keyDER, err := x509.MarshalECPrivateKey(cert.PrivateKey.(*ecdsa.PrivateKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+	if err := os.WriteFile(certFile, certPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyFile, keyPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return certFile, keyFile
+}
+
+func writeTestCertPEM(t *testing.T, cert tls.Certificate) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "test-cert.pem")
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{
+		Type:  "CERTIFICATE",
+		Bytes: cert.Certificate[0],
+	}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func certPool(t *testing.T, cert tls.Certificate) *x509.CertPool {
+	t.Helper()
+	pool := x509.NewCertPool()
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.AddCert(leaf)
+	return pool
+}

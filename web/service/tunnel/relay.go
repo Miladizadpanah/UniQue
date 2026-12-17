@@ -20,20 +20,24 @@ package tunnel
 //
 // Frame layout on the control channel (post-handshake):
 //
-//	[1 type] [2 stream] [4 len] [payload]
+//	[1 type] [4 stream] [4 len] [payload]
 //
-//	type 0x01 open     (no payload): a stream begins; id = source port
-//	type 0x02 data     (payload):    bytes for that stream
-//	type 0x03 close    (no payload): the local side ended that stream
-//	type 0x00 keepalive (no payload): the 15s liveness beat
+//	type 0x01 open     (4-byte source port): a stream begins; the id
+//	                    multiplexes concurrent connections to one port
+//	type 0x02 data     (payload):          bytes for that stream
+//	type 0x03 close    (no payload):       the local side ended that stream
+//	type 0x00 keepalive (no payload):      the 15s liveness beat
 //
-// The id is the source port because that is the peer's resolver key: "my
-// app connected to port P; relay P to whatever P maps to on your side".
+// The open frame carries the source port because that is the peer's resolver
+// key: "my app connected to port P; relay P to whatever P maps to on your
+// side". The separate stream id prevents two concurrent connections to the
+// same port from overwriting each other in the relay registry.
 // ---------------------------------------------------------------------------
 
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -46,8 +50,17 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/logger"
 )
 
-// The multiplexed frame header: 1 type + 2 stream + 4 length.
-const frameHeaderLen = 1 + 2 + 4
+// The multiplexed frame header: 1 type + 4 stream + 4 length.
+const frameHeaderLen = 1 + 4 + 4
+
+// maxFramePayload bounds one allocation in readFrame. A malicious peer can
+// otherwise announce a multi-terabyte length and make the panel OOM before a
+// frame has even been read.
+const maxFramePayload = 1 << 20
+
+// ErrFrameTooLarge is returned by readFrame for a peer that announced a
+// payload above maxFramePayload. A data channel this wide is not our protocol.
+var ErrFrameTooLarge = errors.New("tunnel frame is too large")
 
 // streamReg is one control connection's stream state. The PUMP owns its read
 // direction (it fans data frames out to registered connections); the LOCAL
@@ -64,44 +77,57 @@ const frameHeaderLen = 1 + 2 + 4
 // the lookup and the write" race.
 type streamReg struct {
 	mu     sync.Mutex
-	remote map[uint16]net.Conn // peer-opened: data frames write here
-	local  map[uint16]net.Conn // listener-opened: open frames read here
+	remote map[uint32]net.Conn // peer-opened: data frames write here
+	local  map[uint32]net.Conn // listener-opened: open frames read here
+	next   uint32              // monotonically increasing stream id
 }
 
 func newStreamReg() *streamReg {
 	return &streamReg{
-		remote: map[uint16]net.Conn{},
-		local:  map[uint16]net.Conn{},
+		remote: map[uint32]net.Conn{},
+		local:  map[uint32]net.Conn{},
 	}
 }
 
-func (r *streamReg) putRemote(id uint16, c net.Conn) {
+// nextStreamID mints a stream identifier. It deliberately never wraps and
+// never reuses the previous id: the peer may still hold a lingering reference
+// to an id that was just closed, and reusing it would deliver data to the
+// wrong stream.
+func (r *streamReg) nextStreamID() uint32 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	id := r.next
+	r.next++
+	return id
+}
+
+func (r *streamReg) putRemote(id uint32, c net.Conn) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.remote[id] = c
 }
 
-func (r *streamReg) getRemote(id uint16) (net.Conn, bool) {
+func (r *streamReg) getRemote(id uint32) (net.Conn, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	c, ok := r.remote[id]
 	return c, ok
 }
 
-func (r *streamReg) putLocal(id uint16, c net.Conn) {
+func (r *streamReg) putLocal(id uint32, c net.Conn) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.local[id] = c
 }
 
-func (r *streamReg) getLocal(id uint16) (net.Conn, bool) {
+func (r *streamReg) getLocal(id uint32) (net.Conn, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	c, ok := r.local[id]
 	return c, ok
 }
 
-func (r *streamReg) drop(id uint16) {
+func (r *streamReg) drop(id uint32) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.remote, id)
@@ -113,38 +139,50 @@ func (r *streamReg) drop(id uint16) {
 // pipes use, so the channel's framing has a single owner.
 // ---------------------------------------------------------------------------
 
-// writeFrame writes [type][stream][len][payload]. The header and payload are
-// two Writes on the same connection, and net.Conn guarantees a reader never
-// sees a frame split across two different writers' calls in this design
-// (the keepalive tick and the stream pipes are the only writers, and each
-// frame is one writeFrame call).
-func writeFrame(c net.Conn, typ byte, stream uint16, payload []byte) error {
+// writeFrame writes [type][stream][len][payload]. Connections that implement
+// frameWriter get the header and payload delivered as one atomic write (one
+// WebSocket message, or one stream write for TCP/TLS), so two goroutines
+// (keepalive and stream pipes) can never interleave a frame. The fallback is
+// one combined Write on the raw conn, plus the package-level safety mutex for
+// connections that do not provide a whole-frame writer.
+type frameWriter interface {
+	WriteFrame(hdr []byte, payload []byte) error
+}
+
+var defaultWriteMu sync.Mutex
+
+func writeFrame(c net.Conn, typ byte, stream uint32, payload []byte) error {
 	hdr := make([]byte, frameHeaderLen)
 	hdr[0] = typ
-	binary.BigEndian.PutUint16(hdr[1:3], stream)
-	binary.BigEndian.PutUint32(hdr[3:7], uint32(len(payload)))
-	if _, err := c.Write(hdr); err != nil {
-		return err
+	binary.BigEndian.PutUint32(hdr[1:5], stream)
+	binary.BigEndian.PutUint32(hdr[5:9], uint32(len(payload)))
+
+	if fw, ok := c.(frameWriter); ok {
+		return fw.WriteFrame(hdr, payload)
 	}
-	if len(payload) > 0 {
-		if _, err := c.Write(payload); err != nil {
-			return err
-		}
-	}
-	return nil
+	defaultWriteMu.Lock()
+	defer defaultWriteMu.Unlock()
+	frame := make([]byte, 0, len(hdr)+len(payload))
+	frame = append(frame, hdr...)
+	frame = append(frame, payload...)
+	_, err := c.Write(frame)
+	return err
 }
 
 // readFrame reads one frame. An io.EOF (control channel ended) propagates so
 // the pump tears the tunnel down; a short read mid-frame is a broken peer,
 // which the caller treats the same way.
-func readFrame(c net.Conn) (byte, uint16, []byte, error) {
+func readFrame(c net.Conn) (byte, uint32, []byte, error) {
 	hdr := make([]byte, frameHeaderLen)
 	if _, err := io.ReadFull(c, hdr); err != nil {
 		return 0, 0, nil, err
 	}
 	typ := hdr[0]
-	stream := binary.BigEndian.Uint16(hdr[1:3])
-	length := binary.BigEndian.Uint32(hdr[3:7])
+	stream := binary.BigEndian.Uint32(hdr[1:5])
+	length := binary.BigEndian.Uint32(hdr[5:9])
+	if length > maxFramePayload {
+		return typ, stream, nil, fmt.Errorf("%w: %d", ErrFrameTooLarge, length)
+	}
 	if length == 0 {
 		return typ, stream, nil, nil
 	}
@@ -169,7 +207,6 @@ func readFrame(c net.Conn) (byte, uint16, []byte, error) {
 // side below: each accepted connection pushes its bytes into the tunnel as
 // data frames under its own port's id.
 func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *streamReg, h *handle) {
-	buf := make([]byte, 32*1024)
 	for {
 		if ctx.Err() != nil {
 			return
@@ -182,28 +219,36 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 		case frameKeepalive:
 			atomic.StoreInt64(&h.lastByte, time.Now().UnixNano())
 		case frameTCPOpen:
-			// The peer opened a stream for source port id: dial the backend
-			// THIS end's map names for id, and register the connection so
-			// this stream's data frames land in it. A dial failure (backend
-			// down) leaves the stream unregistered: its data frames are
-			// dropped, and the peer's writes into its local connection block
-			// until it gives up — the honest failure of "the other side's
-			// service is not running".
-			backend := resolveBackend(t, id)
+			// The peer opened a stream. Its payload is the source PORT;
+			// the frame's stream id is only a multiplexing key. Resolve the
+			// backend from the port against THIS end's map and dial it.
+			if len(payload) != 4 {
+				logger.Warning("tunnel", t.Name, "received malformed stream open")
+				continue
+			}
+			port := binary.BigEndian.Uint32(payload)
+			backend := resolveBackend(t, port)
 			if backend == "" {
-				continue // a port not mapped here: nothing to relay to.
+				// Tell the peer the stream is dead: without this, its local
+				// app would wait for a response that never arrives.
+				_ = writeFrame(c, frameTCPClose, id, nil)
+				continue
 			}
 			backendConn, derr := net.DialTimeout("tcp", backend, 5*time.Second)
 			if derr != nil {
 				logger.Warning("tunnel", t.Name, "stream", id, "backend dial failed:", derr)
+				_ = writeFrame(c, frameTCPClose, id, nil)
 				continue
 			}
 			reg.putRemote(id, backendConn)
 			// Pipe backend -> tunnel: the backend's answers cross back to the
 			// peer as data frames under the same id.
-			go func(id uint16, bc net.Conn) {
+			go func(id uint32, bc net.Conn) {
 				defer bc.Close()
 				defer reg.drop(id)
+				// Each backend owns its read buffer. The old shared buffer
+				// let two concurrent streams overwrite each other's bytes.
+				buf := make([]byte, 32*1024)
 				for {
 					if ctx.Err() != nil {
 						return
@@ -222,29 +267,28 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 				}
 			}(id, backendConn)
 		case frameTCPData:
-			// A data frame for stream id: write it into the local backend
-			// connection the open frame registered. An unknown id (the
-			// backend dial failed, or the stream already closed) drops the
-			// bytes: there is nowhere to put them.
-			conn, ok := reg.getRemote(id)
+			// A data frame arriving from the PEER is the peer's backend's
+			// answer to a stream WE opened, so it lands in the local
+			// connection parked under this id — not in a backend connection
+			// (those live on the peer that received the open frame).
+			conn, ok := reg.getLocal(id)
 			if !ok {
 				continue
 			}
 			if len(payload) > 0 {
 				atomic.AddInt64(&h.bytesDown, int64(len(payload)))
 				if _, werr := conn.Write(payload); werr != nil {
-					// The local backend went away mid-stream: tear it down
-					// so the peer's next data frame hits the "unknown id"
-					// drop and the stream ends cleanly.
+					// Our local app went away mid-stream: end the stream on
+					// both sides so the peer's backend does not leak.
 					reg.drop(id)
 					conn.Close()
+					_ = writeFrame(c, frameTCPClose, id, nil)
 				}
 			}
 		case frameTCPClose:
-			// The peer's stream id ended: close the local backend and forget
-			// it. A second close (the peer is quiet, this is a re-send) is
-			// a no-op through the map's delete.
-			if conn, ok := reg.getRemote(id); ok {
+			// The peer ended its side of a stream we opened: close our local
+			// connection and forget the id. A duplicate close is harmless.
+			if conn, ok := reg.getLocal(id); ok {
 				conn.Close()
 				reg.drop(id)
 			}
@@ -281,10 +325,10 @@ func startLocalListeners(ctx context.Context, t *model.TunnelPair, c net.Conn, r
 					return // listener closed: the tunnel is down
 				}
 				if m.UDP {
-					relayLocalUDP(ctx, t, c, reg, h, conn, uint16(m.Local))
+					relayLocalUDP(ctx, t, c, reg, h, conn, uint32(m.Local))
 					continue
 				}
-				relayLocalTCP(ctx, t, c, reg, h, conn, uint16(m.Local))
+				relayLocalTCP(ctx, t, c, reg, h, conn, uint32(m.Local))
 			}
 		}(m, listener)
 	}
@@ -309,15 +353,18 @@ func bindLocalListener(m model.TunnelPortMap) (net.Listener, error) {
 // relayLocalTCP is one accepted connection: open its stream, park it for the
 // pump's receive half, then push its bytes into the tunnel. The stream's id
 // is this listener's port — the peer's resolver key.
-func relayLocalTCP(ctx context.Context, t *model.TunnelPair, c net.Conn, reg *streamReg, h *handle, local net.Conn, id uint16) {
+func relayLocalTCP(ctx context.Context, t *model.TunnelPair, c net.Conn, reg *streamReg, h *handle, local net.Conn, port uint32) {
 	defer local.Close()
+	id := reg.nextStreamID()
 	// Park FIRST, then write the open frame: a peer data frame that races in
 	// between the open and the park still finds the connection registered,
 	// so no byte is lost to the ordering. The open is written second because
 	// it is the frame that tells the peer "this id is live"; the park is
 	// local and immediate.
 	reg.putLocal(id, local)
-	if err := writeFrame(c, frameTCPOpen, id, nil); err != nil {
+	// The peer resolves the backend from the source PORT, not from the
+	// internal stream id. The id only multiplexes concurrent connections.
+	if err := writeFrame(c, frameTCPOpen, id, portBytes(port)); err != nil {
 		reg.drop(id)
 		return
 	}
@@ -360,7 +407,7 @@ func (l udpListener) Accept() (net.Conn, error) {
 	return &udpPeer{pc: l.pc, addr: addr}, nil
 }
 
-func (l udpListener) Close() error  { return l.pc.Close() }
+func (l udpListener) Close() error   { return l.pc.Close() }
 func (l udpListener) Addr() net.Addr { return l.pc.LocalAddr() }
 
 // udpPeer is one peer's datagram stream: the "connection" a UDP relay pipe
@@ -374,21 +421,22 @@ func (p *udpPeer) Read(b []byte) (int, error) {
 	n, _, err := p.pc.ReadFrom(b)
 	return n, err
 }
-func (p *udpPeer) Write(b []byte) (int, error)           { return p.pc.WriteTo(b, p.addr) }
-func (p *udpPeer) Close() error                           { return nil }
-func (p *udpPeer) LocalAddr() net.Addr                    { return p.pc.LocalAddr() }
-func (p *udpPeer) RemoteAddr() net.Addr                   { return p.addr }
-func (p *udpPeer) SetDeadline(t time.Time) error           { return p.pc.SetDeadline(t) }
-func (p *udpPeer) SetReadDeadline(t time.Time) error      { return p.pc.SetReadDeadline(t) }
-func (p *udpPeer) SetWriteDeadline(t time.Time) error     { return p.pc.SetWriteDeadline(t) }
+func (p *udpPeer) Write(b []byte) (int, error)        { return p.pc.WriteTo(b, p.addr) }
+func (p *udpPeer) Close() error                       { return nil }
+func (p *udpPeer) LocalAddr() net.Addr                { return p.pc.LocalAddr() }
+func (p *udpPeer) RemoteAddr() net.Addr               { return p.addr }
+func (p *udpPeer) SetDeadline(t time.Time) error      { return p.pc.SetDeadline(t) }
+func (p *udpPeer) SetReadDeadline(t time.Time) error  { return p.pc.SetReadDeadline(t) }
+func (p *udpPeer) SetWriteDeadline(t time.Time) error { return p.pc.SetWriteDeadline(t) }
 
 // relayLocalUDP is one peer's datagram stream: it opens the stream under the
 // listener's port id and pushes datagrams in as data frames. UDP has no
 // clean "close" — the stream ends when the control channel dies or the peer
 // stops sending, both of which end this loop.
-func relayLocalUDP(ctx context.Context, t *model.TunnelPair, c net.Conn, reg *streamReg, h *handle, local net.Conn, id uint16) {
+func relayLocalUDP(ctx context.Context, t *model.TunnelPair, c net.Conn, reg *streamReg, h *handle, local net.Conn, port uint32) {
+	id := reg.nextStreamID()
 	reg.putLocal(id, local)
-	if err := writeFrame(c, frameTCPOpen, id, nil); err != nil {
+	if err := writeFrame(c, frameTCPOpen, id, portBytes(port)); err != nil {
 		reg.drop(id)
 		return
 	}
@@ -416,14 +464,21 @@ func relayLocalUDP(ctx context.Context, t *model.TunnelPair, c net.Conn, reg *st
 // Map lookups.
 // ---------------------------------------------------------------------------
 
+// portBytes encodes the source port carried by a stream-open frame.
+func portBytes(port uint32) []byte {
+	b := make([]byte, 4)
+	binary.BigEndian.PutUint32(b, port)
+	return b
+}
+
 // resolveBackend answers "which local backend does source port P reach" for
 // the role's own map: the first row whose Local is P. A blank backend means
 // the role's loopback; no match is a nil answer (the stream's bytes have
 // nowhere to go here and are dropped).
-func resolveBackend(t *model.TunnelPair, port uint16) string {
+func resolveBackend(t *model.TunnelPair, port uint32) string {
 	maps, _ := t.ForwardedPortsJSON()
 	for _, m := range maps {
-		if uint16(m.Local) == port {
+		if uint32(m.Local) == port {
 			if m.Backend != "" {
 				return m.Backend
 			}

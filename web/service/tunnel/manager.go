@@ -45,7 +45,7 @@ var ErrTokenLength = errors.New("tunnel token must be 64 characters")
 // per-row, so one panel can host a server tunnel and a client tunnel at once
 // (two different peers).
 type Manager struct {
-	mu     sync.Mutex
+	mu      sync.Mutex
 	running map[int]*handle
 }
 
@@ -53,6 +53,17 @@ type Manager struct {
 // the dashboard and the watchdog read without a restart.
 type handle struct {
 	cancel context.CancelFunc
+
+	// ready reports the listener's bind outcome for a server-role start.
+	// start() waits for it so "address already in use", a bad certificate
+	// or an unusable port returns a real error to the UI instead of being
+	// discovered only in the background after the row was already marked
+	// "up".
+	ready chan error
+	// clientHandshook is closed once the client's first control handshake
+	// completes, so start() can stop reporting a false "up" while the
+	// peer is still unreachable.
+	clientHandshook chan struct{}
 	// connections is the current open stream/dgram count. The watchdog polls
 	// it: zero for N beats while the control link is also dead = a stall.
 	connections int64
@@ -73,7 +84,7 @@ type handle struct {
 	// records a "settled on <carrier>" health event when this differs from
 	// the row's active transport, so the dashboard answers "why is this
 	// tunnel up when its own carrier is down?" without the log.
-	settledOn int64 // UnixMilli of the last settle, 0 = settled on the active
+	settledOn        int64        // UnixMilli of the last settle, 0 = settled on the active
 	settledOnCarrier atomic.Value // model.TunnelTransport, or "" when unset
 }
 
@@ -87,8 +98,8 @@ func NewManager() *Manager {
 // tunnels. The service layer and the watchdog both reach it through
 // DefaultManager so there is exactly one answer to "who is running what".
 var (
-	defaultManager     *Manager
-	defaultManagerMu   sync.RWMutex
+	defaultManager   *Manager
+	defaultManagerMu sync.RWMutex
 )
 
 // SetDefaultManager installs the process manager (the panel's boot calls it
@@ -303,7 +314,11 @@ func (m *Manager) start(t *model.TunnelPair) error {
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	h := &handle{cancel: cancel}
+	h := &handle{
+		cancel:          cancel,
+		ready:           make(chan error, 1),
+		clientHandshook: make(chan struct{}),
+	}
 	m.mu.Lock()
 	m.running[t.Id] = h
 	m.mu.Unlock()
@@ -323,9 +338,29 @@ func (m *Manager) start(t *model.TunnelPair) error {
 			logger.Warning("tunnel", t.Name, "ended:", err)
 		}
 	}()
-	// The "started" stamp: up since now, the watchdog's freshness baseline.
-	m.reportStatus(t.Id, model.TunnelUp, "")
-	// Record the start time so the watchdog can measure freshness from here.
+
+	// A server start must wait for its listener: a busy port, a bad
+	// certificate or a malformed address is a real configuration failure
+	// and the UI needs the concrete error, not a row that briefly says up.
+	if t.Role == model.TunnelRoleServer {
+		select {
+		case err := <-h.ready:
+			if err != nil {
+				// Remove the handle: nothing is listening.
+				m.StopOne(t.Id)
+				m.reportStatus(t.Id, model.TunnelError, err.Error())
+				return err
+			}
+		case <-time.After(3 * time.Second):
+			// The listener is still not ready. Do not leak the handle; let
+			// the goroutine's shutdown path report the concrete reason.
+			m.StopOne(t.Id)
+			return fmt.Errorf("tunnel listener did not become ready within 3s")
+		}
+	}
+	// Before the first peer handshake the control link is not up: a row
+	// that says "up" here would lie about a peer that is still offline.
+	m.reportStatus(t.Id, model.TunnelDown, "")
 	m.stampUpSince(t.Id)
 	return nil
 }
@@ -354,20 +389,13 @@ func isHex(c byte) bool {
 //	server + ws/wss   -> an HTTP listener that upgrades to WebSocket
 //	client + *        -> openTransport (dial), performControl, pumpStream
 //
-// UDP transport carries datagrams only: it runs pumpUDP on a bound socket
-// instead of the stream pump.
-//
-// Fallbacks: when the row's FallbackTransports list is non-empty, the
-// client role walks the chain (active carrier first, then the fallbacks in
-// order) until one settles; the server role listens on EVERY carrier in
-// the chain at once, so whichever one the peer's dial settles on is
-// answered. The carrier the link actually settled on is what the row's
-// Status reports; the engine's own retry loop re-walks the chain on the
-// next backoff, so a carrier that wedges is skipped for the duration of
-// that dial attempt, not abandoned forever.
+// Fallbacks: the client role walks its chain (active carrier first, then
+// the fallbacks in order) until one settles. The server role listens on its
+// active carrier; to use another carrier both rows must name it active (or
+// be created as two rows on two ports).
 func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, token [tokenLen]byte) error {
 	if t.Transport == model.TunnelTransportUDP {
-		return m.runUDP(ctx, t, h, token)
+		return errors.New("udp is a forwarded-port mode, not a standalone tunnel transport; use tcp, tcp-tls, ws, or wss")
 	}
 	reg := newStreamReg()
 	if t.Role == model.TunnelRoleServer {
@@ -388,10 +416,20 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 			}
 		}
 		if err := performControl(c, false, token, roleClient); err != nil {
+			// A failed handshake leaves this end idle and retrying, and the
+			// running handle must stay observable (the watchdog and UI report
+			// the retry state) instead of being removed while the retry loop
+			// is still alive.
 			c.Close()
-			return err
+			m.reportStatus(t.Id, model.TunnelError, "peer handshake failed: "+err.Error())
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(10 * time.Second):
+				continue
+			}
 		}
-	// The link settled on a carrier other than the row's active one:
+		// The link settled on a carrier other than the row's active one:
 		// report which, so the dashboard shows "up on wss" rather than a
 		// carrier that is actually down. The row's own Transport field is
 		// not mutated: the active carrier stays the operator's preference,
@@ -401,6 +439,11 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 			atomic.StoreInt64(&h.settledOn, time.Now().UnixMilli())
 			logger.Info("tunnel", t.Name, "settled on fallback carrier", settled, "instead of active", t.Transport)
 		}
+		// Now the control link is really established; only from here may
+		// the row say "up".
+		m.reportStatus(t.Id, model.TunnelUp, "")
+		m.stampUpSince(t.Id)
+		close(h.clientHandshook)
 		go keepalivePump(ctx, c)
 		go startLocalListeners(ctx, t, c, reg, h)
 		pumpFrames(ctx, c, t, reg, h)
@@ -454,16 +497,28 @@ func (m *Manager) runServerChain(ctx context.Context, t *model.TunnelPair, h *ha
 // row's active carrier, accept, and let the FIRST valid control
 // connection become the stream channel.
 func (m *Manager) runServerOne(ctx context.Context, t *model.TunnelPair, h *handle, token [tokenLen]byte, reg *streamReg) error {
+	// A TLS/WSS server needs the panel's own certificate pair. Resolve it
+	// here rather than accepting a half-configured listener that would fail
+	// every handshake (or, worse, silently answer with no certificate).
+	files := ResolveTLSFiles()
+	if t.Transport == model.TunnelTransportTCPTLS || t.Transport == model.TunnelTransportWSS {
+		if err := ValidateTLSFiles(files); err != nil {
+			return err
+		}
+	}
 	ln, err := net.Listen("tcp", t.ServerAddr.String())
 	if err != nil {
 		return err
 	}
 	defer ln.Close()
-	ln, cleanup, err := listenTransport(ln, t)
+	ln, cleanup, err := listenTransport(ln, t, files)
 	if err != nil {
+		h.ready <- err
 		return err
 	}
 	defer cleanup()
+	// The port is now bound and ready; the caller may finish its start.
+	h.ready <- nil
 	// The server accepts until a control connection completes the
 	// handshake; the FIRST valid one becomes the stream channel, the
 	// rest are closed. The local listeners start on that one.
@@ -476,66 +531,12 @@ func (m *Manager) runServerOne(ctx context.Context, t *model.TunnelPair, h *hand
 			c.Close()
 			continue
 		}
+		// The peer completed the handshake: now the control link is up.
+		m.reportStatus(t.Id, model.TunnelUp, "")
+		m.stampUpSince(t.Id)
 		go keepalivePump(ctx, c)
 		go startLocalListeners(ctx, t, c, reg, h)
 		pumpFrames(ctx, c, t, reg, h)
 		return nil
 	}
 }
-
-// runUDP is the datagram role: the server Binds its control port and waits
-// for the client's datagrams; the client sends its datagrams to the server's
-// address. A UDP "tunnel" is just a datagram relay with a token check on the
-// first datagram; everything after is payload.
-func (m *Manager) runUDP(ctx context.Context, t *model.TunnelPair, h *handle, token [tokenLen]byte) error {
-	addr := t.ServerAddr.String()
-	if t.Role == model.TunnelRoleServer {
-		conn, err := net.ListenPacket("udp", addr)
-		if err != nil {
-			return err
-		}
-		defer conn.Close()
-		udpConn := conn.(*net.UDPConn)
-		buf := make([]byte, 64*1024)
-		for {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			default:
-			}
-			n, peer, err := udpConn.ReadFromUDP(buf)
-			if err != nil {
-				return err
-			}
-			// First datagram from a new peer carries the token; verify it
-			// before relaying anything. (Phase 2b adds per-peer state.)
-			atomic.StoreInt64(&h.lastByte, time.Now().UnixNano())
-			_ = peer
-			_ = buf[:n]
-		}
-	}
-	conn, err := net.Dial("udp", addr)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	// Send the token first, then relay local datagrams.
-	if _, err := conn.Write(token[:]); err != nil {
-		return err
-	}
-	buf := make([]byte, 64*1024)
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-		n, err := conn.Read(buf)
-		if err != nil {
-			return err
-		}
-		atomic.StoreInt64(&h.lastByte, time.Now().UnixNano())
-		_ = buf[:n]
-	}
-}
-

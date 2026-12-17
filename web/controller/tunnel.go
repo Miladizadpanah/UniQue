@@ -72,10 +72,10 @@ func (a *TunnelController) save(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	if c.Param("id") != "" {
-		id, perr := strconv.Atoi(c.Param("id"))
-		if perr != nil {
-			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), perr)
+	if idText := c.Param("id"); idText != "" {
+		id, perr := strconv.Atoi(idText)
+		if perr != nil || id <= 0 {
+			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("tunnel id must be a positive integer"))
 			return
 		}
 		t.Id = id

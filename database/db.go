@@ -5,6 +5,7 @@ package database
 import (
 	"bytes"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -26,6 +27,21 @@ import (
 )
 
 var db *gorm.DB
+
+// IsTestBinary reports whether this process is a Go test binary.
+//
+// It exists because of a real accident: `go test ./...` run on a production
+// host walked the legacy-database discovery list, found the LIVE panel
+// database in /opt/vpn-ui, and MOVED it to the test's temporary folder. The
+// panel then started on an empty database and lost every inbound, account and
+// setting until an operator restored a backup.
+//
+// InitDB therefore refuses to adopt or move a legacy database when it runs
+// inside a test binary. A test must never touch a file outside its own
+// TempDir, and the discovery list contains real install paths.
+func IsTestBinary() bool {
+	return flag.Lookup("test.v") != nil
+}
 
 const (
 	defaultUsername = "admin"
@@ -429,12 +445,26 @@ func inspectDB(dbPath string) (stats dbStats, ok bool) {
 //
 // Best-effort: any failure just leaves a fresh DB to be created at the new path.
 func migrateLegacyDB(dbPath string) {
-	migrateLegacyDBFrom(dbPath, config.LegacyDBPaths())
+	// A test binary must never move or adopt a file outside its own TempDir.
+	// The discovery list holds real install paths (/opt/vpn-ui and friends),
+	// and a test run on a production host once walked it and carried the LIVE
+	// panel database away with it, leaving the panel on an empty database.
+	if IsTestBinary() {
+		return
+	}
+	migrateLegacyDBFromUnsafe(dbPath, config.LegacyDBPaths())
 }
 
 // migrateLegacyDBFrom is migrateLegacyDB with the candidate list injected, so the
 // adoption rules can be exercised without writing to the fixed install prefixes.
 func migrateLegacyDBFrom(dbPath string, candidates []string) {
+	migrateLegacyDBFromUnsafe(dbPath, candidates)
+}
+
+// migrateLegacyDBFromUnsafe is the adoption logic itself. It is separated from
+// migrateLegacyDBFrom so the unit tests can exercise the rules against
+// throwaway files, while the production entry point keeps its guard.
+func migrateLegacyDBFromUnsafe(dbPath string, candidates []string) {
 	currentStats, currentOK := inspectDB(dbPath)
 	if _, err := os.Stat(dbPath); err == nil {
 		if !currentOK {

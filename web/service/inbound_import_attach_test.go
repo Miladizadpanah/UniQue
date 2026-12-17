@@ -1,11 +1,30 @@
 package service
 
 import (
+	"net"
 	"testing"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 )
+
+// freeInboundPort asks the kernel for an unused TCP port so the test does not
+// depend on two fixed numbers being free on every build host.
+func freeInboundPort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("find a free inbound port: %v", err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	if err := ln.Close(); err != nil {
+		t.Fatalf("release the probe port: %v", err)
+	}
+	if port <= 0 || port > 65535 {
+		t.Fatalf("unexpected probe port %d", port)
+	}
+	return port
+}
 
 // An exported-then-imported inbound carries its customers, and the importing
 // panel already serves them on another inbound. The import used to be refused
@@ -18,8 +37,9 @@ func TestAddInboundAttachesAnExistingAccountInsteadOfRefusing(t *testing.T) {
 	db := database.GetDB()
 
 	// The account this panel already has, served on one inbound.
+	existingPort := freeInboundPort(t)
 	existing := &model.Inbound{
-		UserId: 1, Tag: "inbound-19688", Port: 19688, Remark: "TCP-Vless",
+		UserId: 1, Tag: "inbound-existing", Port: existingPort, Remark: "TCP-Vless",
 		Protocol: model.VLESS, Enable: true,
 		Settings:       `{"clients":[{"id":"aaaaaaaa-1111-2222-3333-444444444444","email":"Dayana","enable":true,"totalGB":10737418240}]}`,
 		StreamSettings: `{"network":"tcp","security":"reality"}`,
@@ -37,7 +57,7 @@ func TestAddInboundAttachesAnExistingAccountInsteadOfRefusing(t *testing.T) {
 
 	// The import: the same customer, on a different port, from another panel.
 	inbound := &model.Inbound{
-		UserId: 1, Port: 21111, Remark: "WS-Vless",
+		UserId: 1, Port: freeInboundPort(t), Remark: "WS-Vless",
 		Protocol: model.VLESS, Enable: true,
 		Settings:       `{"clients":[{"id":"bbbbbbbb-1111-2222-3333-444444444444","email":"Dayana","enable":true,"totalGB":10737418240}]}`,
 		StreamSettings: `{"network":"ws","security":"reality"}`,
@@ -74,7 +94,7 @@ func TestAddInboundStillRefusesAnEmailThatNamesNoAccount(t *testing.T) {
 	db := database.GetDB()
 
 	first := &model.Inbound{
-		UserId: 1, Tag: "inbound-19688", Port: 19688, Remark: "TCP-Vless",
+		UserId: 1, Tag: "inbound-existing", Port: freeInboundPort(t), Remark: "TCP-Vless",
 		Protocol: model.VLESS, Enable: true,
 		Settings:       `{"clients":[{"id":"aaaaaaaa-1111-2222-3333-444444444444","email":"Dayana","enable":true}]}`,
 		StreamSettings: `{"network":"tcp","security":"reality"}`,
@@ -85,7 +105,7 @@ func TestAddInboundStillRefusesAnEmailThatNamesNoAccount(t *testing.T) {
 
 	// A second inbound re-using that email, with no accounts layer in play.
 	inbound := &model.Inbound{
-		UserId: 1, Port: 21112, Remark: "WS-Vless",
+		UserId: 1, Port: freeInboundPort(t), Remark: "WS-Vless",
 		Protocol: model.VLESS, Enable: true,
 		Settings:       `{"clients":[{"id":"cccccccc-1111-2222-3333-444444444444","email":"Dayana","enable":true}]}`,
 		StreamSettings: `{"network":"ws","security":"reality"}`,

@@ -1,4 +1,4 @@
-﻿package service
+package service
 
 import (
 	"context"
@@ -95,17 +95,36 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 		if t.Role == "" {
 			t.Role = model.TunnelRoleClient
 		}
+		// New rows are enabled by default; without this the UI showed a
+		// freshly saved tunnel as "disabled" until the operator pressed
+		// Enable a second time.
+		t.Enable = true
 		if err := db.Create(t).Error; err != nil {
 			return nil, err
 		}
+		// Start the saved row immediately. Creating a row without starting
+		// it left the dashboard saying "down" even though the operator had
+		// just completed the wizard.
+		if err := startOne(t); err != nil {
+			// The row already exists, so a failed start must not make the
+			// UI lose it: record the reason and return the row as saved.
+			// The dashboard then shows the concrete error on the row.
+			t.Status = model.TunnelError
+			t.LastError = err.Error()
+			db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).Updates(map[string]any{
+				"status":     t.Status,
+				"last_error": t.LastError,
+			})
+			logger.Warning("tunnel", t.Name, "saved but could not start:", err)
+		}
 	} else {
-		// An edit never rotates the token unless the operator typed a new
-		// one: a silent token change is the "my tunnel died after I saved"
-		// bug. The row's token is read back, and only replaced when a new
-		// non-blank value came in.
-		if strings.TrimSpace(t.Token) == "" {
-			var existing model.TunnelPair
-			if err := db.First(&existing, t.Id).Error; err == nil {
+		// Load the stored row first. An edit must preserve the enable flag
+		// (the UI does not send it) and must not rotate the token unless the
+		// operator explicitly typed a new one.
+		var existing model.TunnelPair
+		if err := db.First(&existing, t.Id).Error; err == nil {
+			t.Enable = existing.Enable
+			if strings.TrimSpace(t.Token) == "" {
 				t.Token = existing.Token
 			}
 		}
@@ -117,24 +136,39 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 		// fields directly so it was always right; this Updates map must
 		// match the actual column names or SQLite answers "no such column".
 		if err := db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).Updates(map[string]any{
-			"name":              t.Name,
-			"remark":            t.Remark,
-			"role":              t.Role,
-			"direction":         t.Direction,
-			"transport":         t.Transport,
+			"name":                t.Name,
+			"remark":              t.Remark,
+			"role":                t.Role,
+			"direction":           t.Direction,
+			"transport":           t.Transport,
 			"fallback_transports": t.FallbackTransports,
-			"server_addr":       t.ServerAddr,
-			"forwarded_ports":   t.ForwardedPorts,
-			"token":             t.Token,
-			"tls_fingerprint":   t.TLSFingerprint,
-			"tuning":            t.Tuning,
-			"proxy_proto_v2":    t.ProxyProtoV2,
-			"enable":            t.Enable,
-			"updated_at":        t.UpdatedAt,
+			"server_addr":         t.ServerAddr,
+			"forwarded_ports":     t.ForwardedPorts,
+			"token":               t.Token,
+			"tls_fingerprint":     t.TLSFingerprint,
+			"tuning":              t.Tuning,
+			"proxy_proto_v2":      t.ProxyProtoV2,
+			"enable":              t.Enable,
+			"updated_at":          t.UpdatedAt,
 		}).Error; err != nil {
 			return nil, err
 		}
 		db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).First(t)
+		// An edited row must apply the new transport/address/token without
+		// requiring a second Enable press. Restart it after the update so
+		// the dashboard reflects what the operator just saved.
+		tunnel.DefaultManager().StopOne(t.Id)
+		if t.Enable {
+			if err := startOne(t); err != nil {
+				t.Status = model.TunnelError
+				t.LastError = err.Error()
+				db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).Updates(map[string]any{
+					"status":     t.Status,
+					"last_error": t.LastError,
+				})
+				logger.Warning("tunnel", t.Name, "updated but could not restart:", err)
+			}
+		}
 	}
 	return t, nil
 }
@@ -181,7 +215,9 @@ func (s *TunnelService) validate(t *model.TunnelPair) error {
 	}
 	switch t.Transport {
 	case model.TunnelTransportTCP, model.TunnelTransportTCPTLS,
-		model.TunnelTransportWS, model.TunnelTransportWSS, model.TunnelTransportUDP:
+		model.TunnelTransportWS, model.TunnelTransportWSS:
+	case model.TunnelTransportUDP:
+		return fmt.Errorf("udp is a forwarded-port mode, not a standalone tunnel transport; use tcp, tcp-tls, ws, or wss")
 	default:
 		return fmt.Errorf("unknown transport %q", t.Transport)
 	}
@@ -191,9 +227,11 @@ func (s *TunnelService) validate(t *model.TunnelPair) error {
 	// validation error rather than a silent self-signed at runtime.
 	if t.Role == model.TunnelRoleServer &&
 		(t.Transport == model.TunnelTransportTCPTLS || t.Transport == model.TunnelTransportWSS) {
-		// The ssl store is checked at START, not save: a save with no cert
-		// yet is allowed (the operator sets the tunnel up, then binds a
-		// cert, then enables it). Start is where the refusal happens.
+		// The TLS server needs a usable certificate pair. The panel's
+		// active web certificate is the same pair its HTTPS listener uses.
+		if err := tunnel.ValidateTLSFiles(tunnel.ResolveTLSFiles()); err != nil {
+			return fmt.Errorf("TLS tunnel server needs a usable certificate: %w", err)
+		}
 	}
 	return nil
 }
@@ -205,6 +243,10 @@ func (s *TunnelService) validate(t *model.TunnelPair) error {
 // the specific error, not "unreachable".
 func (s *TunnelService) LinkTest(host string, port int) *LinkResult {
 	res := &LinkResult{Recommended: model.TunnelTransportTCP}
+	if strings.TrimSpace(host) == "" || port <= 0 || port > 65535 {
+		res.Error = "a valid host and port are required"
+		return res
+	}
 	target := net.JoinHostPort(host, fmt.Sprintf("%d", port))
 	start := time.Now()
 
@@ -277,4 +319,3 @@ func InitManager(mgr *tunnel.Manager) {
 // now so the build does not drift.
 var _ = logger.Info
 var _ = context.Background
-

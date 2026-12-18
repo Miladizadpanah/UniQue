@@ -49,6 +49,13 @@ func (a *TunnelController) initRouter(g *gin.RouterGroup) {
 	// error, with the engine's reason), pruned to the most recent N by the
 	// retention job. The operator's "when did this tunnel last stall" view.
 	api.GET("/:id/health", a.health)
+
+	// Incoming tunnel requests: the approval inbox for the DESTINATION half.
+	// A peer panel asked (through the node API) to open a tunnel to this
+	// panel; the operator lists them and approves or denies each one.
+	// Approving creates the server-role half here and starts it.
+	api.GET("/requests", a.listRequests)
+	api.POST("/requests/:id/decide", a.decideRequest)
 }
 
 // page renders the tunnel dashboard.
@@ -169,6 +176,44 @@ func (a *TunnelController) generateToken(c *gin.Context) {
 	}
 	token := hex.EncodeToString(buf)
 	jsonObj(c, gin.H{"token": token}, nil)
+}
+
+// listRequests is the approval inbox: every incoming tunnel request the peer
+// panels have filed with THIS panel. The Tunnels page renders it above the
+// tunnel table; the operator decides each one.
+func (a *TunnelController) listRequests(c *gin.Context) {
+	rows, err := a.tunnelService.ListTunnelRequests()
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	jsonObj(c, rows, nil)
+}
+
+// decideRequest is the operator's call on one incoming tunnel request.
+// Approving creates the server-role half here (same token, same transport,
+// same forwarded ports, listening on the port the requester dials) and starts
+// it, so the tunnel comes up the moment the requester's next dial lands.
+func (a *TunnelController) decideRequest(c *gin.Context) {
+	id, perr := strconv.Atoi(c.Param("id"))
+	if perr != nil || id <= 0 {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("tunnel request id must be a positive integer"))
+		return
+	}
+	var body struct {
+		Approve bool   `json:"approve" form:"approve"`
+		Note    string `json:"note" form:"note"`
+	}
+	if err := c.ShouldBind(&body); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	req, err := a.tunnelService.DecideTunnelRequest(id, body.Approve, body.Note)
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	jsonObj(c, req, nil)
 }
 
 // health returns one tunnel's recent state transitions, newest first: the

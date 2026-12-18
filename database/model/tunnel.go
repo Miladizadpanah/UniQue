@@ -356,7 +356,7 @@ type TunnelPair struct {
 	TLSFingerprint string `json:"tlsFingerprint" form:"tlsFingerprint" gorm:"default:''"`
 	// Tuning: "balance" | "turbo" | "throughput" — queue sizes and read
 	// batching. balance is the default; the preset map is in the service.
-	Tuning string `json:"tuning" form:"tuning" gorm:"default:'balance'"`
+	Tuning string `json:"tuning" form:"tuning" gorm:"default:'turbo'"`
 
 	// ProxyProtoV2 stamps the tunnel's PROXY-protocol v2 header on accepted
 	// connections so a service behind the tunnel (xray, sshd...) sees the
@@ -379,11 +379,67 @@ type TunnelPair struct {
 	// CreatedAt/UpdatedAt in UnixMilli, the panel's own convention.
 	CreatedAt int64 `json:"createdAt" gorm:"default:0"`
 	UpdatedAt int64 `json:"updatedAt" gorm:"default:0"`
+
+	// PeerRequestId is the id of the tunnel request this panel sent to the
+	// peer panel for approval (0 = none sent). PeerRequestState is where
+	// that request stands: "pending" (waiting for the peer's operator),
+	// "approved", "denied" or "unreachable" (the peer panel could not be
+	// asked at all). The dashboard shows it next to the row so the operator
+	// sees WHY a tunnel is not up yet instead of guessing.
+	PeerRequestId    int    `json:"peerRequestId" form:"peerRequestId" gorm:"default:0"`
+	PeerRequestState string `json:"peerRequestState" form:"peerRequestState" gorm:"default:''"`
 }
 
 // TableName pins the table name: "tunnel_pairs", distinct from the legacy
 // hub/spoke mesh's "tunnels" table.
 func (TunnelPair) TableName() string { return "tunnel_pairs" }
+
+// TunnelRequest is an INCOMING tunnel request on this panel: the peer panel
+// asked to open a tunnel to us, and this panel's operator has to approve it
+// before the tunnel comes up.
+//
+// The request carries the shared tunnel token so that approving it can
+// create the server-role half on this panel without the operator retyping
+// the secret. The token is never returned by the read routes (json:"-") — the
+// list only needs the metadata.
+type TunnelRequest struct {
+	Id int `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
+
+	// Requester is who asked: the hub panel's name, so two hubs can ask for
+	// tunnels on the same panel without colliding.
+	Requester string `json:"requester" form:"requester"`
+	// RequesterUrl is that hub's base url, for the operator's context.
+	RequesterUrl string `json:"requesterUrl" form:"requesterUrl"`
+
+	// Name is the tunnel label the requester wants on this side.
+	Name string `json:"name" form:"name"`
+	// Token is the shared pre-shared key for the tunnel (64 hex chars).
+	Token string `json:"-" form:"token"`
+	// PeerHost/PeerPort is where the requester's client dials THIS panel:
+	// the port this panel's server-role half has to listen on.
+	PeerHost string `json:"peerHost" form:"peerHost"`
+	PeerPort int    `json:"peerPort" form:"peerPort"`
+
+	// Transport/Tuning/ForwardedPorts are the tunnel's own settings, copied
+	// from the requester so the two halves match.
+	Transport      string `json:"transport" form:"transport"`
+	Tuning         string `json:"tuning" form:"tuning"`
+	ForwardedPorts string `json:"forwardedPorts" form:"forwardedPorts"`
+
+	// Status: "pending" | "approved" | "denied".
+	Status string `json:"status" form:"status" gorm:"default:'pending'"`
+	// TunnelId is the server-role tunnel this panel created when the
+	// request was approved (0 while it is still pending).
+	TunnelId int `json:"tunnelId" form:"tunnelId" gorm:"default:0"`
+	// Note is the operator's own words with the decision.
+	Note string `json:"note" form:"note" gorm:"type:text;default:''"`
+
+	CreatedAt int64 `json:"createdAt" gorm:"default:0"`
+	DecidedAt int64 `json:"decidedAt" gorm:"default:0"`
+}
+
+// TableName pins the table name.
+func (TunnelRequest) TableName() string { return "tunnel_requests" }
 
 // ForwardedPortsJSON parses the ForwardedPorts blob; a malformed row degrades
 // to an empty list (the engine treats "nothing forwarded" as a valid tunnel,

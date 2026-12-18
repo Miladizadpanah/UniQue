@@ -25,6 +25,52 @@
         </a-card>
       </a-col>
 
+      <!-- Incoming tunnel requests: the approval inbox for THIS panel as the
+           DESTINATION. A peer panel asked (through the token-gated node API)
+           to open a tunnel to us; approving creates the server-role half here
+           and starts it, so the peer's next dial completes. Pending first. -->
+      <a-col :span="24" v-if="requests.length">
+        <div class="bo-tile" :style="{ padding: 'var(--sp-4)' }">
+          <div class="bo-tile-head">
+            <div class="bo-tile-title">
+              [[ labels.requests ]]
+              <span class="bo-tile-meta">[[ pendingCount ]]</span>
+            </div>
+          </div>
+          <article v-for="req in requests" :key="req.id" class="bo-node-card"
+            :style="{ marginTop: '12px', borderColor: req.status === 'pending' ? 'var(--warn, #e6a23c)' : undefined }">
+            <header class="bo-node-head">
+              <div class="bo-node-name">
+                <span class="bo-lamp"
+                  :class="req.status === 'pending' ? 'bo-lamp--warn' : req.status === 'approved' ? 'bo-lamp--ok' : 'bo-lamp--off'"></span>
+                <span class="bo-node-title">[[ req.name ]]</span>
+              </div>
+              <span class="bo-node-role">[[ req.status ]]</span>
+            </header>
+            <div class="bo-node-url" :title="req.requesterUrl">
+              [[ req.requester ]] · [[ req.transport ]] · :[[ req.peerPort ]]
+            </div>
+            <dl class="bo-node-kv">
+              <div>
+                <dt>[[ labels.ports ]]</dt>
+                <dd class="num">[[ requestPorts(req) ]]</dd>
+              </div>
+              <div>
+                <dt>[[ labels.requested ]]</dt>
+                <dd class="num">[[ fmtTs(req.createdAt) ]]</dd>
+              </div>
+            </dl>
+            <footer class="bo-node-foot" v-if="req.status === 'pending'">
+              <div class="bo-row-actions">
+                <a @click="decide(req, true)" :style="{ color: 'var(--ok)', fontWeight: 600 }">[[ labels.approve ]]</a>
+                <a-divider type="vertical"></a-divider>
+                <a @click="decide(req, false)" :style="{ color: 'var(--error)' }">[[ labels.deny ]]</a>
+              </div>
+            </footer>
+          </article>
+        </div>
+      </a-col>
+
       <!-- Tunnel cards. A tunnel is a thing with a name, two ends and a health
            story; the table it replaced scattered those across seven columns and
            made the actions the widest cell on the screen. Each card carries its
@@ -53,6 +99,14 @@
                 </div>
                 <span class="bo-node-role">[[ row.role === 'server' ? labels.roleServer : labels.roleClient ]]</span>
               </header>
+              <!-- Where the peer-approval handshake stands, on a client row:
+                   the tunnel is only up when the destination approved it, so
+                   the card says WHICH step is missing instead of a bare
+                   "down". -->
+              <div v-if="row.role === 'client' && row.peerRequestState && row.status !== 'up'"
+                class="bo-node-url" :title="row.peerRequestState">
+                [[ peerStateLabel(row.peerRequestState) ]]
+              </div>
 
               <div class="bo-node-url" :title="row.serverAddr ? row.serverAddr.host + ':' + row.serverAddr.port : ''">
                 [[ row.serverAddr ? row.serverAddr.host + ':' + row.serverAddr.port : '—' ]]
@@ -274,6 +328,7 @@
       refreshing: false,
       genTok: false,
       rows: [],
+      requests: [],
       modal: this.blankModal(),
       ltModal: { visible: false, result: null },
       healthModal: { visible: false, loading: false, events: [] },
@@ -316,13 +371,22 @@
         roleServer: '{{ i18n "pages.tunnels.roleServer" }}',
         roleClient: '{{ i18n "pages.tunnels.roleClient" }}',
         speed: '{{ i18n "pages.tunnels.speed" }}',
+        requests: '{{ i18n "pages.tunnels.requests" }}',
+        approve: '{{ i18n "pages.tunnels.approve" }}',
+        deny: '{{ i18n "pages.tunnels.deny" }}',
+        requested: '{{ i18n "pages.tunnels.requested" }}',
+        peerPending: '{{ i18n "pages.tunnels.peerPending" }}',
+        peerApproved: '{{ i18n "pages.tunnels.peerApproved" }}',
+        peerDenied: '{{ i18n "pages.tunnels.peerDenied" }}',
+        peerNoPeerNode: '{{ i18n "pages.tunnels.peerNoPeerNode" }}',
+        peerUnreachable: '{{ i18n "pages.tunnels.peerUnreachable" }}',
       },
       };
     },
     methods: {
       blankModal() {
         return {
-          visible: false, id: 0, name: '', role: 'client', transport: 'tcp', tuning: 'balance',
+          visible: false, id: 0, name: '', role: 'client', transport: 'tcp', tuning: 'turbo',
           host: '', port: null, token: '', ports: '', fingerprint: '', proxyV2: false,
           fallbacks: [],
           saving: false,
@@ -332,7 +396,44 @@
         this.spinning = true;
         const msg = await HttpUtil.get('/panel/api/tunnels/list');
         if (msg && msg.success) this.rows = msg.obj || [];
+        // The approval inbox: the peer panels' tunnel requests aimed at this
+        // panel. A 404 from an older binary is not an error worth showing —
+        // the section simply stays hidden.
+        const reqMsg = await HttpUtil.get('/panel/api/tunnels/requests');
+        if (reqMsg && reqMsg.success) this.requests = reqMsg.obj || [];
         this.spinning = false;
+      },
+      // decide is the destination operator's call on one incoming request.
+      // Approving creates the server half HERE and starts it; the requester's
+      // poll picks the answer up and the tunnel comes up within seconds.
+      async decide(req, approve) {
+        const msg = await HttpUtil.post(`/panel/api/tunnels/requests/${req.id}/decide`, {
+          approve: approve,
+        });
+        if (msg && msg.success) {
+          this.$message.success(approve ? this.labels.approve : this.labels.deny);
+          await this.load();
+        }
+      },
+      requestPorts(req) {
+        let maps = [];
+        if (req.forwardedPorts) {
+          try { maps = JSON.parse(req.forwardedPorts); } catch (e) { maps = []; }
+        }
+        if (!maps.length) return '—';
+        return maps.map(m => m.local + (m.udp ? '/udp' : '')).join(', ');
+      },
+      // peerStateLabel renders the requester-side approval state as the
+      // operator's words: WHAT is missing before this tunnel can come up.
+      peerStateLabel(state) {
+        switch (state) {
+          case 'pending': return '⏳ ' + this.labels.peerPending;
+          case 'approved': return '✓ ' + this.labels.peerApproved;
+          case 'denied': return '✕ ' + this.labels.peerDenied;
+          case 'no-peer-node': return '• ' + this.labels.peerNoPeerNode;
+          case 'unreachable': return '• ' + this.labels.peerUnreachable;
+          default: return state;
+        }
       },
       openAdd() {
         this.modal = this.blankModal();

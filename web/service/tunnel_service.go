@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/logger"
+	"github.com/mhsanaei/3x-ui/v2/util/common"
 	"github.com/mhsanaei/3x-ui/v2/web/service/tunnel"
 )
 
@@ -116,6 +118,13 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 				"last_error": t.LastError,
 			})
 			logger.Warning("tunnel", t.Name, "saved but could not start:", err)
+		}
+		// A client half is only complete when the peer panel accepts it: ask
+		// for that approval in the background (the save must not block on the
+		// peer), and keep the row's peer_request_state current so the
+		// dashboard shows where the handshake stands.
+		if t.Role == model.TunnelRoleClient {
+			go s.requestPeerApproval(t)
 		}
 	} else {
 		// Load the stored row first. An edit must preserve the enable flag
@@ -313,6 +322,280 @@ func InitManager(mgr *tunnel.Manager) {
 	if mgr != nil {
 		tunnel.SetDefaultManager(mgr)
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Tunnel requests: the approval handshake between the two panels.
+//
+// A complete tunnel needs both halves, and the halves live on two panels. The
+// requester's half is a client row it creates itself; the destination's half
+// (a server row listening on the port the client dials) is what the
+// destination's operator has to agree to. This is the tunnel half of the node
+// pairing flow: the requester sends a request over the peer's token-gated
+// node API, the destination's operator sees it on the Tunnels page and
+// approves or denies it, and approving creates the server-role half THERE —
+// same token, same ports, same transport — and starts it. The requester polls
+// the decision; the moment it flips to approved its next dial completes and
+// the tunnel is up.
+// ---------------------------------------------------------------------------
+
+// Tunnel request states, as the requester's row records them.
+const (
+	TunnelReqPending     = "pending"
+	TunnelReqApproved    = "approved"
+	TunnelReqDenied      = "denied"
+	TunnelReqNoPeerNode  = "no-peer-node"
+	TunnelReqUnreachable = "unreachable"
+)
+
+// node API paths for the tunnel request channel.
+const (
+	nodeTunnelRequestPath     = "/panel/node/tunnels/request"
+	nodeTunnelRequestStatusOf = "/panel/node/tunnels/request/" // + id
+)
+
+// RequestTunnel registers an incoming tunnel request on THIS panel (the
+// destination). A (requester, name) pair is one request: re-asking refreshes
+// the existing row instead of stacking duplicates, and an already-DECIDED row
+// is reopened to pending so the peer's retry after a decision gets a fresh
+// chance only through the operator.
+func (s *TunnelService) RequestTunnel(req *model.TunnelRequest) (*model.TunnelRequest, error) {
+	if strings.TrimSpace(req.Requester) == "" {
+		return nil, common.NewError("the requester's name is required")
+	}
+	if strings.TrimSpace(req.Name) == "" {
+		return nil, common.NewError("the tunnel's name is required")
+	}
+	if !isValidTunnelToken(req.Token) {
+		return nil, common.NewError("the tunnel's shared token must be 64 hex characters")
+	}
+	if req.PeerPort <= 0 || req.PeerPort > 65535 {
+		return nil, common.NewError("the tunnel's listen port must be 1-65535")
+	}
+	db := database.GetDB()
+	var existing model.TunnelRequest
+	err := db.Where("LOWER(TRIM(requester)) = ? AND LOWER(TRIM(name)) = ?",
+		strings.ToLower(strings.TrimSpace(req.Requester)),
+		strings.ToLower(strings.TrimSpace(req.Name))).First(&existing).Error
+	if err != nil {
+		req.Status = TunnelReqPending
+		req.CreatedAt = time.Now().UnixMilli()
+		if cerr := db.Create(req).Error; cerr != nil {
+			return nil, cerr
+		}
+		return req, nil
+	}
+	// Refresh the row: the peer re-asked (or edited its half), so the latest
+	// spec wins. A decision is not overwritten while it stands — the
+	// requester's poll reads the standing answer; a re-ask after a deny
+	// reopens it to pending, which is the operator's second chance.
+	existing.Token = req.Token
+	existing.PeerHost = req.PeerHost
+	existing.PeerPort = req.PeerPort
+	existing.Transport = req.Transport
+	existing.Tuning = req.Tuning
+	existing.ForwardedPorts = req.ForwardedPorts
+	existing.RequesterUrl = req.RequesterUrl
+	if existing.Status == TunnelReqDenied || existing.TunnelId == 0 {
+		existing.Status = TunnelReqPending
+		existing.DecidedAt = 0
+		existing.Note = ""
+	}
+	if uerr := db.Save(&existing).Error; uerr != nil {
+		return nil, uerr
+	}
+	return &existing, nil
+}
+
+// ListTunnelRequests is the destination operator's inbox: every incoming
+// request, newest first.
+func (s *TunnelService) ListTunnelRequests() ([]model.TunnelRequest, error) {
+	var out []model.TunnelRequest
+	err := database.GetDB().Order("id desc").Find(&out).Error
+	return out, err
+}
+
+// GetTunnelRequest loads one request (the hub's poll reads the status).
+func (s *TunnelService) GetTunnelRequest(id int) (*model.TunnelRequest, error) {
+	var req model.TunnelRequest
+	if err := database.GetDB().First(&req, id).Error; err != nil {
+		return nil, err
+	}
+	return &req, nil
+}
+
+// DecideTunnelRequest is the destination operator's call. Approving creates
+// the server-role half HERE (same token, same transport, same forwarded
+// ports, listening on the port the requester dials) and starts it, so the
+// tunnel comes up the moment the requester's next dial lands. Denying marks
+// the row; the requester's poll reads the answer.
+func (s *TunnelService) DecideTunnelRequest(id int, approve bool, note string) (*model.TunnelRequest, error) {
+	db := database.GetDB()
+	req, err := s.GetTunnelRequest(id)
+	if err != nil {
+		return nil, err
+	}
+	if req.Status == TunnelReqApproved && req.TunnelId > 0 {
+		return req, nil // already decided and live
+	}
+	if !approve {
+		req.Status = TunnelReqDenied
+		req.Note = strings.TrimSpace(note)
+		req.DecidedAt = time.Now().UnixMilli()
+		if serr := db.Save(req).Error; serr != nil {
+			return nil, serr
+		}
+		return req, nil
+	}
+	// Build the destination's half. The bind is 0.0.0.0 on the port the
+	// requester dials (the peer address in the request is where the CLIENT
+	// is, not where this panel listens); a specific host would only matter
+	// for a multi-homed panel, and 0.0.0.0 always works.
+	row := &model.TunnelPair{
+		Name:           req.Name,
+		Role:           model.TunnelRoleServer,
+		Transport:      model.TunnelTransport(req.Transport),
+		ServerAddr:     model.TunnelAddr{Host: "0.0.0.0", Port: req.PeerPort},
+		ForwardedPorts: req.ForwardedPorts,
+		Token:          req.Token,
+		Tuning:         req.Tuning,
+		Enable:         true,
+	}
+	saved, serr := s.Save(row)
+	if serr != nil {
+		return nil, common.NewError("the tunnel could not be created on this panel: ", serr)
+	}
+	req.TunnelId = saved.Id
+	req.Status = TunnelReqApproved
+	req.Note = strings.TrimSpace(note)
+	req.DecidedAt = time.Now().UnixMilli()
+	if uerr := db.Save(req).Error; uerr != nil {
+		return nil, uerr
+	}
+	logger.Info("tunnel request", req.Id, "from", req.Requester, "approved: created server tunnel", saved.Name, "on port", req.PeerPort)
+	return req, nil
+}
+
+// isValidTunnelToken is the same 64-hex check the tunnel save validates.
+func isValidTunnelToken(tok string) bool {
+	if len(tok) != 64 {
+		return false
+	}
+	for i := 0; i < len(tok); i++ {
+		c := tok[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+// requestPeerApproval is the REQUESTER's half, run in the background after a
+// client tunnel is saved: find the peer panel in the node registry (matched
+// by the tunnel's peer host), send the request over its token-gated node API,
+// and poll the decision so the row's PeerRequestState tells the operator what
+// is happening. The tunnel's engine retries its dial meanwhile; the moment
+// the decision lands approved and the peer's half starts, the next dial
+// completes and the tunnel is up.
+//
+// Best effort on purpose: a peer that is not a registered node (no token) or
+// an unreachable one records the state on the row instead of erroring the
+// save — the operator can still wire both halves by hand as before.
+func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
+	state := TunnelReqPending
+	node := s.findPeerNode(t)
+	if node == nil {
+		state = TunnelReqNoPeerNode
+	} else {
+		body := map[string]any{
+			"requester":      NodeHubIdentity(),
+			"requesterUrl":   panelSelfBaseUrl(),
+			"name":           t.Name,
+			"token":          t.Token,
+			"peerHost":       t.ServerAddr.Host,
+			"peerPort":       t.ServerAddr.Port,
+			"transport":      string(t.Transport),
+			"tuning":         t.Tuning,
+			"forwardedPorts": t.ForwardedPorts,
+		}
+		var created model.TunnelRequest
+		if err := nodeAPIRoundTrip(node, "POST", nodeTunnelRequestPath, body, &created); err != nil {
+			logger.Warning("tunnel", t.Name, ": the peer panel", node.Name, "could not be asked for approval:", err)
+			state = TunnelReqUnreachable
+		} else {
+			db := database.GetDB()
+			db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).
+				Update("peer_request_id", created.Id)
+			t.PeerRequestId = created.Id
+			// Poll the decision. Fast (2s) so an operator who approves
+			// immediately sees the tunnel come up within seconds.
+			deadline := time.Now().Add(15 * time.Minute)
+			for time.Now().Before(deadline) {
+				time.Sleep(2 * time.Second)
+				var cur model.TunnelRequest
+				if err := nodeAPIRoundTrip(node, "GET", nodeTunnelRequestStatusOf+fmt.Sprintf("%d", created.Id), nil, &cur); err != nil {
+					continue // a blip must not end the wait
+				}
+				state = cur.Status
+				if state == TunnelReqApproved || state == TunnelReqDenied {
+					break
+				}
+			}
+		}
+	}
+	database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", t.Id).
+		Update("peer_request_state", state)
+	logger.Info("tunnel", t.Name, ": peer approval state is now", state)
+}
+
+// findPeerNode matches the tunnel's peer address against the node registry by
+// host, so "the tunnel points at a panel I am already federated with" needs
+// no extra credential from the operator.
+func (s *TunnelService) findPeerNode(t *model.TunnelPair) *model.Node {
+	nodes, err := (&NodeService{}).List()
+	if err != nil {
+		return nil
+	}
+	peer := strings.ToLower(strings.TrimSpace(t.ServerAddr.Host))
+	for i := range nodes {
+		n := &nodes[i]
+		if n.Token == "" || !n.Enable || !n.PairingApproved {
+			continue
+		}
+		if strings.EqualFold(baseHostOf(n.BaseUrl), peer) {
+			return n
+		}
+	}
+	return nil
+}
+
+// panelSelfBaseUrl is THIS panel's own base url as the peer should see it,
+// composed from the panel settings (domain, port, base path, TLS state). The
+// destination only uses it for the operator's context display, so a best
+// effort answer is enough: an empty domain falls back to the hostname, and a
+// value that cannot be composed at all is "" (the request still lands).
+func panelSelfBaseUrl() string {
+	ss := &SettingService{}
+	domain, _ := ss.GetWebDomain()
+	port, _ := ss.GetPort()
+	basePath, _ := ss.GetBasePath()
+	cert, _ := ss.GetCertFile()
+	key, _ := ss.GetKeyFile()
+	if strings.TrimSpace(domain) == "" {
+		host, err := os.Hostname()
+		if err != nil || strings.TrimSpace(host) == "" {
+			return ""
+		}
+		domain = host
+	}
+	if port <= 0 {
+		port = 2083
+	}
+	scheme := "http"
+	if strings.TrimSpace(cert) != "" && strings.TrimSpace(key) != "" {
+		scheme = "https"
+	}
+	return strings.TrimRight(fmt.Sprintf("%s://%s:%d%s", scheme, domain, port, basePath), "/")
 }
 
 // ensure the logger import is used by a future warning path; keep it live

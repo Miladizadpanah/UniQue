@@ -402,8 +402,11 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 		return m.runServerChain(ctx, t, h, token, reg)
 	}
 	// Client role: dial the server, then the same pump + listeners. A dial
-	// failure is retried every 10s until the peer comes up or the context
-	// cancels, walking the fallback chain on each retry.
+	// failure is retried every 2s until the peer comes up or the context
+	// cancels, walking the fallback chain on each retry. The interval is
+	// deliberately short: the usual wait is a peer whose operator is still
+	// approving the request, and once that lands the tunnel must come up in
+	// seconds, not after another 10s silence. A dial costs nothing.
 	for {
 		c, settled, err := openTransportWithFallbacks(ctx, t, false)
 		if err != nil {
@@ -411,7 +414,7 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case <-time.After(10 * time.Second):
+			case <-time.After(2 * time.Second):
 				continue
 			}
 		}
@@ -425,7 +428,7 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case <-time.After(10 * time.Second):
+			case <-time.After(2 * time.Second):
 				continue
 			}
 		}

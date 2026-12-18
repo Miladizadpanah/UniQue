@@ -28,6 +28,7 @@ type NodeAPIController struct {
 	inboundService service.InboundService
 	settingService service.SettingService
 	nodeService    service.NodeService
+	tunnelService  service.TunnelService
 }
 
 // NewNodeAPIController wires the routes.
@@ -51,6 +52,10 @@ func (a *NodeAPIController) initRouter(g *gin.RouterGroup) {
 	// to show what a node already serves while the pairing decision is pending.
 	gp.GET("/inbounds", a.inbounds)
 	gp.GET("/clients", a.clients)
+	// Live traffic: the hub's "pull the node's live traffic" action. The node
+	// reads ITS OWN core (the api inbound is loopback-only, but this panel
+	// reaches it locally), so the hub never needs to dial the core directly.
+	gp.GET("/traffic", a.traffic)
 	// Pairing: the connection handshake. A hub registers its request; the
 	// panel's operator decides it on the Nodes page. A token alone is not enough
 	// to WRITE here — the routes below are also gated by this panel's approval of
@@ -73,7 +78,16 @@ func (a *NodeAPIController) initRouter(g *gin.RouterGroup) {
 	gp.POST("/heartbeat", a.heartbeatReceiver)
 	gp.POST("/updatePanel", a.updatePanel)
 
+	// Tunnel requests: the requester panel asks THIS panel to stand up the
+	// destination half of a tunnel. Token-gated AND approval-gated, exactly
+	// like the federation writes — a hub whose operator was never approved
+	// here cannot ask for tunnels either. The status read stays in the plain
+	// token group: the hub polls it to learn the decision, and a poll of a
+	// pending request must not need re-approval.
 	writes := gp.Group("", a.approvalGate)
+	writes.POST("/tunnels/request", a.tunnelRequest)
+	gp.GET("/tunnels/request/:id", a.tunnelRequestStatus)
+
 	writes.POST("/inbounds", a.createInbound)
 	// Explicit clone route: the hub's "clone a local inbound onto this node"
 	// action, on its own path so the hub's RemoteCreateInboundWithSettings can
@@ -199,6 +213,10 @@ func (a *NodeAPIController) approvalGate(c *gin.Context) {
 		c.Abort()
 		return
 	}
+	// The approved hub's identity rides the context for the handlers: a
+	// tunnel request records WHO asked (from here, not from the body), and
+	// its status poll checks the row belongs to the calling hub.
+	c.Set("hubName", hub)
 	c.Next()
 }
 
@@ -279,7 +297,8 @@ func routeScopeForPath(path string) int64 {
 	case path == "/panel/node/heartbeat":
 		return service.RouteScopeTelemetry
 	case path == "/panel/node/inbounds" || path == "/panel/node/clients" ||
-		path == "/panel/node/pairing/status" || path == "/panel/node/mtls/ca":
+		path == "/panel/node/pairing/status" || path == "/panel/node/mtls/ca" ||
+		path == "/panel/node/traffic":
 		return service.RouteScopeRead
 	default:
 		// Every other route in the group is a write route: the create,
@@ -539,6 +558,66 @@ func (a *NodeAPIController) resetClient(c *gin.Context) {
 		(&service.XrayService{}).SetToNeedRestart()
 	}
 	jsonMsg(c, "", nil)
+}
+
+// tunnelRequest is the DESTINATION's half of the tunnel approval handshake:
+// the peer panel asks this panel to stand up the server-side half of a
+// tunnel. The request lands as a pending row the operator decides on the
+// Tunnels page; approving creates the tunnel here (same token, same ports)
+// and starts it, so the peer's next dial completes.
+func (a *NodeAPIController) tunnelRequest(c *gin.Context) {
+	var body model.TunnelRequest
+	if err := c.ShouldBind(&body); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	// The requester's name comes from the APPROVED hub identity, not from the
+	// body: a hub cannot spoof another hub's name on a decision it will not
+	// be able to poll.
+	body.Requester = c.GetString("hubName")
+	req, err := a.tunnelService.RequestTunnel(&body)
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	logger.Info("tunnel request from hub", body.Requester, ": tunnel", body.Name, "on port", body.PeerPort)
+	jsonObj(c, req, nil)
+}
+
+// tunnelRequestStatus is the hub's poll: the decision for one of its requests.
+// The token gate identifies the hub; the row is only returned when it belongs
+// to the calling hub, so one hub cannot read another hub's requests.
+func (a *NodeAPIController) tunnelRequestStatus(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("invalid request id"))
+		return
+	}
+	req, err := a.tunnelService.GetTunnelRequest(id)
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(req.Requester), strings.TrimSpace(c.GetString("hubName"))) {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("this request belongs to another hub"))
+		return
+	}
+	jsonObj(c, req, nil)
+}
+
+// traffic is the node's live core statistics, read from THIS panel's own core.
+// The hub's "pull the node's live traffic" action used to dial the core's api
+// directly — an inbound that listens on 127.0.0.1, unreachable from the hub by
+// design. This route is the working path: the node reaches its own core
+// locally and answers over its token-gated api, in the same envelope shape the
+// hub's UI already renders.
+func (a *NodeAPIController) traffic(c *gin.Context) {
+	traffic, clientTraffic, err := (&service.XrayService{}).GetXrayTraffic()
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	jsonObj(c, gin.H{"traffic": traffic, "clients": clientTraffic}, nil)
 }
 
 // pairingRequest is the node's side of the connection handshake: a hub panel

@@ -868,13 +868,50 @@ func (s *NodeService) HotRemoveClient(n *model.Node, inboundTag, email string) e
 // PullTraffic fetches the remote node's live core statistics (never resetting
 // counters) so the dashboard can show real-time in/out per node without waiting
 // for the poll cadence.
+//
+// Three carriers, best-first:
+//  1. the node's own panel api — the node reads its core locally and answers
+//     over HTTPS; this works for every paired node and is the supported path,
+//  2. a direct dial to the node's core api — only for a node whose operator
+//     deliberately exposed it (xray_api_host set),
+//  3. the node's last known heartbeat gauges — the node's absolute interface
+//     counters, so the operator sees real numbers instead of an error toast.
+//
+// The chain exists because carrier 2 could only ever fail on the stock layout
+// (the core api is loopback-only), and a failing pull answered with the raw
+// gRPC "connection refused" text — the exact error an operator cannot act on.
 func (s *NodeService) PullTraffic(n *model.Node) ([]*xray.Traffic, []*xray.ClientTraffic, error) {
-	c, err := s.OpenRemote(n)
-	if err != nil {
-		return nil, nil, err
+	// 1) the node's own panel api.
+	var viaNode struct {
+		Traffic []*xray.Traffic       `json:"traffic"`
+		Clients []*xray.ClientTraffic `json:"clients"`
 	}
-	defer c.Close()
-	return c.GetTraffic(false)
+	if err := nodeAPIRoundTrip(n, http.MethodGet, nodeTrafficPath, nil, &viaNode); err == nil {
+		return viaNode.Traffic, viaNode.Clients, nil
+	}
+	// 2) a deliberately exposed core api.
+	if c, err := s.OpenRemote(n); err == nil {
+		traffic, clientTraffic, gerr := c.GetTraffic(false)
+		c.Close()
+		if gerr == nil {
+			return traffic, clientTraffic, nil
+		}
+	}
+	// 3) the last known gauges. Read the row FRESH (the caller's copy may
+	// predate the last heartbeat) so the counters are the newest the node
+	// reported.
+	var fresh model.Node
+	if err := database.GetDB().Select("id", "name", "net_up", "net_down").First(&fresh, n.Id).Error; err != nil {
+		return nil, nil, ErrNodeNoRemoteApi
+	}
+	synth := []*xray.Traffic{{
+		Tag:        "node:" + fresh.Name,
+		IsInbound:  true,
+		IsOutbound: false,
+		Up:         int64(fresh.NetUp),
+		Down:       int64(fresh.NetDown),
+	}}
+	return synth, []*xray.ClientTraffic{}, nil
 }
 
 // ---------------------------------------------------------------------------

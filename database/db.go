@@ -76,6 +76,10 @@ func initModels() error {
 		// The native tunnel engine's table: the operator's point-to-point tunnels
 		// between two panel instances. Purely additive; an old binary ignores it.
 		&model.TunnelPair{},
+		// Incoming tunnel requests from peer panels, awaiting this operator's
+		// approval (the tunnel half of the node pairing handshake). Purely
+		// additive; an old binary ignores the table.
+		&model.TunnelRequest{},
 		// Per-node CPU/RAM/Net gauge samples: one row per beat (push or poll),
 		// pruned by the retention job. Purely additive; an old binary ignores it.
 		&model.NodeMetrics{},

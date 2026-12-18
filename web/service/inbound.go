@@ -580,6 +580,10 @@ func containsEmail(emails []string, email string) bool {
 //
 // The JSON is only rebuilt when something actually changed, so the common case does
 // not churn key order or re-encode numbers.
+//
+// Only the email is normalized here. A batch that carries the same identity twice is
+// an operator error and stays refused (see duplicateEmailWithinBatch); the heal for
+// a blob that was ALREADY stored broken lives in dedupeStoredClientEntries.
 func normalizeClientEmails(settings string) string {
 	var root map[string]any
 	if err := json.Unmarshal([]byte(settings), &root); err != nil || root == nil {
@@ -613,6 +617,76 @@ func normalizeClientEmails(settings string) string {
 		return settings
 	}
 	return string(normalized)
+}
+
+// dedupeStoredClientEntries heals a STORED settings blob that carries the same
+// email twice, keeping the LAST copy (the operator's newest edit) at the first
+// copy's position.
+//
+// Found live on the foreign node: its vmess inbound stored "starter" twice, and
+// from then on every additive write on that inbound died with `Duplicate email:
+// starter is already used by another client` — even for a DIFFERENT account —
+// because the poisoned entries ride along in the blob the write carries. The
+// panel must never need hand-editing of SQLite to become writable again.
+//
+// This is deliberately NOT done by normalizeClientEmails: a batch the operator is
+// posting RIGHT NOW with the same identity twice is a mistake worth reporting,
+// while a blob that was already stored broken is damage to repair. The heal is
+// applied to the stored side only — the merge base in addInboundClient and the
+// blob NodeAddClient appends to — so a posted duplicate still fails loudly.
+func dedupeStoredClientEntries(settings string) string {
+	var root map[string]any
+	if err := json.Unmarshal([]byte(settings), &root); err != nil || root == nil {
+		return settings
+	}
+	list, ok := root["clients"].([]any)
+	if !ok {
+		return settings
+	}
+	kept := list[:0]
+	seen := map[string]int{}
+	changed := false
+	for _, item := range list {
+		client, ok := item.(map[string]any)
+		if !ok {
+			kept = append(kept, item)
+			continue
+		}
+		email, _ := client["email"].(string)
+		if trimmed := strings.TrimSpace(email); trimmed != email {
+			// Same trim the write path applies: the stored key must be the one
+			// uniqueness was checked against (client_traffics.email is the
+			// unique index). Rows written before normalizeClientEmails existed
+			// may still carry padding.
+			client["email"] = trimmed
+			email = trimmed
+			changed = true
+		}
+		key := strings.ToLower(email)
+		if key == "" {
+			// No identity to collide: protocol-shaped placeholders stay.
+			kept = append(kept, item)
+			continue
+		}
+		if prev, duplicate := seen[key]; duplicate {
+			// The newer copy replaces the older one in place; the list keeps its
+			// length, so no account's pool slot shifts.
+			kept[prev] = item
+			changed = true
+			continue
+		}
+		seen[key] = len(kept)
+		kept = append(kept, item)
+	}
+	if !changed {
+		return settings
+	}
+	root["clients"] = kept
+	healed, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return settings
+	}
+	return string(healed)
 }
 
 // duplicateEmailError is shared so the mutation paths cannot drift into wording the
@@ -2290,6 +2364,13 @@ func (s *InboundService) addInboundClient(data *model.Inbound, allowExistingOnOt
 	if err != nil {
 		return false, err
 	}
+	// Heal the STORED side before anything reads it. A blob that was persisted
+	// with the same email twice (an old import, a pasted Xray config) used to
+	// make this inbound unwritable: every additive write carries the stored
+	// entries along, and the batch check then tripped on the stale copy of an
+	// account it was not even adding. The operator's own posted batch is still
+	// checked as-is — only the damage that was already on disk is repaired.
+	oldInbound.Settings = dedupeStoredClientEntries(oldInbound.Settings)
 
 	// Capacity guard (per-account-IP protocols): refuse an add the IP pool can never
 	// place. Index-based allocation hands accounts past capacity a nil tunnel IP, so the
@@ -7034,7 +7115,12 @@ func (s *InboundService) NodeAddClient(req NodeClientCreate) (model.Client, erro
 	}
 
 	var settings map[string]any
-	if err := json.Unmarshal([]byte(inbound.Settings), &settings); err != nil {
+	// The stored blob is healed before the new entry is appended to it. A node
+	// whose inbound was persisted with a repeated email (found live: "starter"
+	// twice) carried that damage into every provision, and the batch check
+	// refused with "Duplicate email: starter ..." for an account that had
+	// nothing to do with it — the node became impossible to provision on.
+	if err := json.Unmarshal([]byte(dedupeStoredClientEntries(inbound.Settings)), &settings); err != nil {
 		return model.Client{}, common.NewError("inbound settings are not valid json: ", err.Error())
 	}
 	clients, _ := settings["clients"].([]any)

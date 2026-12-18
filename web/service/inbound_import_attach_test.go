@@ -1,11 +1,25 @@
 package service
 
 import (
+	"net"
 	"testing"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 )
+
+// testEphemeralPort asks the kernel for a port nothing is listening on and
+// closes it again. The inbound save binds the port, so a hardcoded one collides
+// with whatever else runs on the machine — the live panel's own xray included.
+func testEphemeralPort() int {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	l.Close()
+	return port
+}
 
 // An exported-then-imported inbound carries its customers, and the importing
 // panel already serves them on another inbound. The import used to be refused
@@ -36,8 +50,11 @@ func TestAddInboundAttachesAnExistingAccountInsteadOfRefusing(t *testing.T) {
 	}
 
 	// The import: the same customer, on a different port, from another panel.
+	// The port must be free on THIS machine: xray itself binds it on save, so
+	// a zombie xray from an earlier test run would false-fail with
+	// "port already in use". Pick an ephemeral port.
 	inbound := &model.Inbound{
-		UserId: 1, Port: 21111, Remark: "WS-Vless",
+		UserId: 1, Port: testEphemeralPort(), Remark: "WS-Vless",
 		Protocol: model.VLESS, Enable: true,
 		Settings:       `{"clients":[{"id":"bbbbbbbb-1111-2222-3333-444444444444","email":"Dayana","enable":true,"totalGB":10737418240}]}`,
 		StreamSettings: `{"network":"ws","security":"reality"}`,

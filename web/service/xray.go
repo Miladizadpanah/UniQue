@@ -293,6 +293,14 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 		if ok {
 			// filter and clean clients
 			var final_clients []any
+			// One entry per EMAIL: a federation sync that appended the hub's
+			// accounts onto a list that already held them produced two entries
+			// with the same email, and the core refuses to start on it —
+			// "proxy/vmess/inbound: User IRAN already exists" — taking every
+			// inbound of the panel down with it. The first entry wins (it is
+			// the one the panel's own pages read); a later duplicate is the
+			// same account saying the same thing twice.
+			seenEmail := map[string]bool{}
 			for _, client := range clients {
 				c, ok := client.(map[string]any)
 				if !ok {
@@ -300,6 +308,13 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 				}
 
 				email, _ := c["email"].(string)
+				key := strings.ToLower(strings.TrimSpace(email))
+				if key != "" && seenEmail[key] {
+					continue
+				}
+				if key != "" {
+					seenEmail[key] = true
+				}
 
 				// check users active or not via stats (panel-wide, by account)
 				if enable, exists := enableByEmail[accountKey(email)]; exists && !enable {

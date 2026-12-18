@@ -162,7 +162,7 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 		}).Error; err != nil {
 			return nil, err
 		}
-		db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).First(t)
+		database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", t.Id).First(t)
 		// An edited row must apply the new transport/address/token without
 		// requiring a second Enable press. Restart it after the update so
 		// the dashboard reflects what the operator just saved.
@@ -177,6 +177,15 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 				})
 				logger.Warning("tunnel", t.Name, "updated but could not restart:", err)
 			}
+		}
+		// An edit also re-opens the peer-approval handshake: the row may name
+		// a peer that only became a registered node later, or one whose
+		// request was denied before. The destination dedupes by
+		// (requester, name), so a repeat ask refreshes its row instead of
+		// stacking duplicates — and a stale decision (a tunnel deleted over
+		// there) reopens. The up-to-date answer lands back on this row.
+		if t.Role == model.TunnelRoleClient && t.Enable {
+			go s.requestPeerApproval(t)
 		}
 	}
 	return t, nil

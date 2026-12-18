@@ -78,10 +78,43 @@ _geo_one() {
             mv "$tmp" "$out"; ok "$(basename "$out"): fetched"
         else
             rm -f "$tmp"
+            # "latest/download" 404s while an upstream is BETWEEN releases (a
+            # tag is cut, assets upload a few minutes later). Fall back to the
+            # newest upstream release that actually carries the asset before
+            # failing the build — a CI run racing a publish must not ship a
+            # red build for it.
+            local fallback
+            fallback="$(_geo_latest_asset_url "$url")"
+            if [[ -n "$fallback" && "$fallback" != "$url" ]]; then
+                warn "$(basename "$out"): latest 404 (upstream mid-publish); falling back to $fallback"
+                tmp="$(mktemp)"
+                if curl -fL --retry 3 -o "$tmp" "$fallback" && [[ -s "$tmp" ]]; then
+                    mv "$tmp" "$out"; ok "$(basename "$out"): fetched from the previous release"
+                    return 0
+                fi
+                rm -f "$tmp"
+            fi
             echo "ERROR: could not download $url" >&2
             exit 1
         fi
     fi
+}
+
+# _geo_latest_asset_url resolves a ".../releases/latest/download/<asset>" url
+# to the SAME asset on the newest release that actually has it. Prints "" when
+# the API is unreachable or no release carries the asset.
+_geo_latest_asset_url() {
+    local url="$1" asset repo api
+    asset="${url##*/download/}"
+    repo="${url#https://github.com/}"
+    repo="${repo%%/releases/*}"
+    api="https://api.github.com/repos/$repo/releases?per_page=30"
+    for page in 1 2 3; do
+        api="https://api.github.com/repos/$repo/releases?per_page=30&page=$page"
+        curl -fsSL "$api" 2>/dev/null | grep -o "\"browser_download_url\":[[:space:]]*\"[^\"]*/$asset\"" \
+            | head -1 | sed "s/.*\"\(https:[^\"]*\)\".*/\1/" && return 0
+    done
+    return 0
 }
 
 # Every geo data file the panel's routing editor can name, and the complete set

@@ -414,7 +414,12 @@ type TunnelRequest struct {
 	// Name is the tunnel label the requester wants on this side.
 	Name string `json:"name" form:"name"`
 	// Token is the shared pre-shared key for the tunnel (64 hex chars).
-	Token string `json:"-" form:"token"`
+	// It MUST bind from the request body (the requester carries it so an
+	// approval can build the destination's half without retyping the
+	// secret) and MUST NOT ride the responses: every read path scrubs it
+	// with ScrubToken before answering, so the secret never leaves the
+	// panel that already knows it.
+	Token string `json:"token" form:"token"`
 	// PeerHost/PeerPort is where the requester's client dials THIS panel:
 	// the port this panel's server-role half has to listen on.
 	PeerHost string `json:"peerHost" form:"peerHost"`
@@ -440,6 +445,15 @@ type TunnelRequest struct {
 
 // TableName pins the table name.
 func (TunnelRequest) TableName() string { return "tunnel_requests" }
+
+// ScrubToken clears the shared secret in place, so a request row can be
+// answered over the API without the token leaving the panel that holds it.
+// Every read path (the operator's inbox, the hub's status poll, a decision's
+// answer) calls this last, right before the row is serialised.
+func (r *TunnelRequest) ScrubToken() *TunnelRequest {
+	r.Token = ""
+	return r
+}
 
 // ForwardedPortsJSON parses the ForwardedPorts blob; a malformed row degrades
 // to an empty list (the engine treats "nothing forwarded" as a valid tunnel,

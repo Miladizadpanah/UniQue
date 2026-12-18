@@ -222,6 +222,12 @@ func (s *TunnelService) validate(t *model.TunnelPair) error {
 	if t.ServerAddr.Port <= 0 || t.ServerAddr.Port > 65535 {
 		return fmt.Errorf("%w: port must be 1-65535, got %d", ErrTunnelAddr, t.ServerAddr.Port)
 	}
+	// The token the operator typed must already be a valid secret: a malformed
+	// one used to survive the save and only fail at engine start, which the
+	// wizard showed as a row error after the fact instead of a form error.
+	if tok := strings.TrimSpace(t.Token); tok != "" && !isValidTunnelToken(tok) {
+		return fmt.Errorf("the shared token must be 64 hex characters (got %d)", len(tok))
+	}
 	switch t.Transport {
 	case model.TunnelTransportTCP, model.TunnelTransportTCPTLS,
 		model.TunnelTransportWS, model.TunnelTransportWSS:
@@ -388,7 +394,19 @@ func (s *TunnelService) RequestTunnel(req *model.TunnelRequest) (*model.TunnelRe
 	// Refresh the row: the peer re-asked (or edited its half), so the latest
 	// spec wins. A decision is not overwritten while it stands — the
 	// requester's poll reads the standing answer; a re-ask after a deny
-	// reopens it to pending, which is the operator's second chance.
+	// reopens it to pending, which is the operator's second chance. An
+	// approval whose tunnel has since been DELETED stands for nothing: the
+	// request reopens, so the next approval re-creates the half.
+	if existing.TunnelId > 0 {
+		var alive int64
+		db.Model(&model.TunnelPair{}).Where("id = ?", existing.TunnelId).Count(&alive)
+		if alive == 0 {
+			existing.TunnelId = 0
+			existing.Status = TunnelReqPending
+			existing.DecidedAt = 0
+			existing.Note = ""
+		}
+	}
 	existing.Token = req.Token
 	existing.PeerHost = req.PeerHost
 	existing.PeerPort = req.PeerPort
@@ -408,20 +426,36 @@ func (s *TunnelService) RequestTunnel(req *model.TunnelRequest) (*model.TunnelRe
 }
 
 // ListTunnelRequests is the destination operator's inbox: every incoming
-// request, newest first.
+// request, newest first. The shared token is scrubbed on the way out — the
+// operator's page does not need it, and the secret must not leave the panel.
 func (s *TunnelService) ListTunnelRequests() ([]model.TunnelRequest, error) {
 	var out []model.TunnelRequest
 	err := database.GetDB().Order("id desc").Find(&out).Error
+	for i := range out {
+		out[i].ScrubToken()
+	}
 	return out, err
 }
 
-// GetTunnelRequest loads one request (the hub's poll reads the status).
+// GetTunnelRequest loads one request (the hub's poll reads the status). The
+// caller decides whether the token rides the answer: the poll path scrubs,
+// the approve path keeps it (it builds the destination's half from it).
 func (s *TunnelService) GetTunnelRequest(id int) (*model.TunnelRequest, error) {
 	var req model.TunnelRequest
 	if err := database.GetDB().First(&req, id).Error; err != nil {
 		return nil, err
 	}
 	return &req, nil
+}
+
+// GetTunnelRequestScrubbed is GetTunnelRequest for any API answer: same row,
+// token cleared.
+func (s *TunnelService) GetTunnelRequestScrubbed(id int) (*model.TunnelRequest, error) {
+	req, err := s.GetTunnelRequest(id)
+	if err != nil {
+		return nil, err
+	}
+	return req.ScrubToken(), nil
 }
 
 // DecideTunnelRequest is the destination operator's call. Approving creates
@@ -445,7 +479,7 @@ func (s *TunnelService) DecideTunnelRequest(id int, approve bool, note string) (
 		if serr := db.Save(req).Error; serr != nil {
 			return nil, serr
 		}
-		return req, nil
+		return req.ScrubToken(), nil
 	}
 	// Build the destination's half. The bind is 0.0.0.0 on the port the
 	// requester dials (the peer address in the request is where the CLIENT
@@ -473,7 +507,7 @@ func (s *TunnelService) DecideTunnelRequest(id int, approve bool, note string) (
 		return nil, uerr
 	}
 	logger.Info("tunnel request", req.Id, "from", req.Requester, "approved: created server tunnel", saved.Name, "on port", req.PeerPort)
-	return req, nil
+	return req.ScrubToken(), nil
 }
 
 // isValidTunnelToken is the same 64-hex check the tunnel save validates.
@@ -522,6 +556,14 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 		if err := nodeAPIRoundTrip(node, "POST", nodeTunnelRequestPath, body, &created); err != nil {
 			logger.Warning("tunnel", t.Name, ": the peer panel", node.Name, "could not be asked for approval:", err)
 			state = TunnelReqUnreachable
+			// A refusal from the PEER is not "unreachable" to the operator:
+			// the request got there and was answered no-for-a-reason. Carry
+			// the peer's own words onto the row, so the dashboard shows the
+			// actual reason ("the shared token must be 64 hex characters",
+			// "this node requires an approved hub identity", ...) instead of
+			// a generic label.
+			database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", t.Id).
+				Update("last_error", "peer "+node.Name+" refused the tunnel request: "+err.Error())
 		} else {
 			db := database.GetDB()
 			db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).

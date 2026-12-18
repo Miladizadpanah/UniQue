@@ -581,28 +581,33 @@ func (a *NodeAPIController) tunnelRequest(c *gin.Context) {
 		return
 	}
 	logger.Info("tunnel request from hub", body.Requester, ": tunnel", body.Name, "on port", body.PeerPort)
-	jsonObj(c, req, nil)
+	jsonObj(c, req.ScrubToken(), nil)
 }
 
 // tunnelRequestStatus is the hub's poll: the decision for one of its requests.
 // The token gate identifies the hub; the row is only returned when it belongs
-// to the calling hub, so one hub cannot read another hub's requests.
+// to the calling hub, so one hub cannot read another hub's requests. The hub
+// names itself on X-Hub-Name (the same header every node API call carries) —
+// this route sits OUTSIDE the approval gate (a poll of a PENDING request must
+// not need re-approval), so the identity is read from the header here rather
+// than from the context the approval gate sets.
 func (a *NodeAPIController) tunnelRequestStatus(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil || id <= 0 {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("invalid request id"))
 		return
 	}
+	hub := strings.ToLower(strings.TrimSpace(c.GetHeader("X-Hub-Name")))
 	req, err := a.tunnelService.GetTunnelRequest(id)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	if !strings.EqualFold(strings.TrimSpace(req.Requester), strings.TrimSpace(c.GetString("hubName"))) {
+	if hub == "" || !strings.EqualFold(strings.TrimSpace(req.Requester), hub) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("this request belongs to another hub"))
 		return
 	}
-	jsonObj(c, req, nil)
+	jsonObj(c, req.ScrubToken(), nil)
 }
 
 // traffic is the node's live core statistics, read from THIS panel's own core.

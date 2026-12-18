@@ -520,6 +520,17 @@ func (m *Manager) runServerOne(ctx context.Context, t *model.TunnelPair, h *hand
 		return err
 	}
 	defer cleanup()
+	// The accept loop below BLOCKS in Accept, which knows nothing about the
+	// handle's context: a StopOne (disable, delete, edit-restart) cancelled
+	// the context and left this goroutine parked in Accept forever, holding
+	// the port. Every later start of the same tunnel then answered "address
+	// already in use" until the panel restarted, and a deleted tunnel's port
+	// stayed bound serving nobody. Closing the listener on cancel is what
+	// unblocks Accept — the error return is the shutdown path.
+	go func() {
+		<-ctx.Done()
+		ln.Close()
+	}()
 	// The port is now bound and ready; the caller may finish its start.
 	h.ready <- nil
 	// The server accepts until a control connection completes the

@@ -2891,6 +2891,28 @@ func (s *InboundService) DelInboundClient(inboundId int, clientId string) (bool,
 		newClients = []any{}
 	}
 
+	// The identity is the EMAIL, not the credential id: the fed provisioning
+	// could store the same account twice under two credentials, and a delete
+	// that removed only the copy the id matched left the twin behind — the
+	// client stayed visible and serving after the operator deleted it, which
+	// reads exactly as "the delete did not happen". Whatever shares the
+	// deleted entry's email goes with it.
+	if email != "" {
+		twinFree := make([]any, 0, len(newClients))
+		for _, client := range newClients {
+			c, ok := client.(map[string]any)
+			if !ok {
+				twinFree = append(twinFree, client)
+				continue
+			}
+			if e, _ := c["email"].(string); e != "" && sameEmail(e, email) {
+				continue
+			}
+			twinFree = append(twinFree, client)
+		}
+		newClients = twinFree
+	}
+
 	settings["clients"] = newClients
 	newSettings, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {

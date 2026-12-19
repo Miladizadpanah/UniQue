@@ -231,6 +231,14 @@ func runWebServer() {
 	// nothing can reach, and REPORTS rather than touches the entries that resolve to
 	// one account identity, which are live customers.
 	inboundMigrations.MigrationCleanupOrphans()
+	// Converge the stored blobs with the rows the pages read: duplicate
+	// same-email entries collapse to the newest copy, a deleted client's
+	// traffic row stops riding the inbound list it no longer serves, and a
+	// re-provisioned account's row lands back on the inbound that carries it.
+	// On every start (the same reason as the passes above: MigrateDB is only
+	// reached by the migrate subcommand and the import path), idempotent, and
+	// it writes only what is actually wrong.
+	inboundMigrations.SweepInboundClientConsistency()
 	// Same reason again: hand the admins who predate the overview permission the bit
 	// that now gates the page they could always open, so an upgrade does not quietly
 	// take the panel's home page away from every non-super admin. One shot, guarded by

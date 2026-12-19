@@ -1120,6 +1120,94 @@ func hasEnabledInbound(inbounds []model.Inbound, protocol string) bool {
 	return false
 }
 
+// ReconcileNodeAccountsWithRemote repoints and prunes the hub's NodeAccount
+// rows against what each node ACTUALLY serves right now. The rows are written
+// at provision time and updated on edits, but a delete that raced an
+// unreachable node, an account moved to another of the node's inbounds, or the
+// fed-provisioning duplicates left rows naming a placement the node had
+// already changed — the hub's node-accounts page kept advertising an account
+// where the node no longer serves it, which is exactly "deleted there, still
+// listed here".
+//
+// Runs on the 60s node poll, right after the usage pull, so the two sides
+// agree within a minute of any drift. Best effort: an unreachable node keeps
+// its rows this tick and is reconciled on the next one — never a fatal error.
+func (s *NodeService) ReconcileNodeAccountsWithRemote() {
+	accounts, err := s.ListNodeAccountsAll()
+	if err != nil {
+		logger.Warning("node account reconcile: could not read the ownership rows:", err)
+		return
+	}
+	if len(accounts) == 0 {
+		return
+	}
+	db := database.GetDB()
+	if db == nil {
+		return
+	}
+	byNode := map[int][]*model.NodeAccount{}
+	for i := range accounts {
+		na := &accounts[i]
+		if na.NodeId > 0 {
+			byNode[na.NodeId] = append(byNode[na.NodeId], na)
+		}
+	}
+	for nodeId, rows := range byNode {
+		node, gerr := s.Get(nodeId)
+		if gerr != nil || node == nil || !node.Enable {
+			continue
+		}
+		inbounds, rerr := s.RemoteInbounds(node)
+		if rerr != nil {
+			// Unreachable: keep the rows as they are and retry next tick.
+			logNodeRemoteWarning(node, "account reconcile", rerr)
+			continue
+		}
+		// Where each email actually lives: the FIRST enabled inbound whose
+		// blob names it (ascending id — the same first-wins rule everywhere).
+		placement := map[string]int{}
+		for i := range inbounds {
+			ib := &inbounds[i]
+			if !ib.Enable {
+				continue
+			}
+			clients, _ := parseSettingsClients(ib.Settings)
+			for _, entry := range clients {
+				email, _ := entry["email"].(string)
+				key := accountKey(email)
+				if key == "" {
+					continue
+				}
+				if _, seen := placement[key]; !seen {
+					placement[key] = ib.Id
+				}
+			}
+		}
+		for _, na := range rows {
+			where, ok := placement[accountKey(na.Email)]
+			switch {
+			case !ok:
+				// The node no longer serves this email anywhere: the delete
+				// reached it outside this row's knowledge (a direct node-side
+				// delete, or a retried propagation). Drop the row so the
+				// hub's list stops advertising an account that is gone.
+				if derr := db.Delete(&model.NodeAccount{}, na.Id).Error; derr != nil {
+					logger.Warning("node account reconcile: could not drop the row for", na.Email, ":", derr)
+					continue
+				}
+				logger.Info("node account reconcile:", node.Name, "no longer serves", na.Email, "- ownership row dropped")
+			case where != na.RemoteInboundId:
+				if uerr := db.Model(&model.NodeAccount{}).Where("id = ?", na.Id).
+					Update("remote_inbound_id", where).Error; uerr != nil {
+					logger.Warning("node account reconcile: could not repoint", na.Email, ":", uerr)
+					continue
+				}
+				logger.Info("node account reconcile:", na.Email, "moved on", node.Name, "from inbound", na.RemoteInboundId, "to", where)
+			}
+		}
+	}
+}
+
 // RemoteClients lists the accounts on one of the node's inbounds, metered, so
 // the hub can show the full state of an inbound it provisions into.
 func (s *NodeService) RemoteClients(n *model.Node, inboundId int) ([]NodeClientInfo, error) {

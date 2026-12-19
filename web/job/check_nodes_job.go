@@ -43,4 +43,10 @@ func (j *CheckNodesJob) Run() {
 	if err := nodeService.SyncNodeUsageToHub(); err != nil {
 		logger.Warning("node usage sync: ", err)
 	}
+	// Same tick, one step further: the usage pull reads where the ownership
+	// rows SAY the account lives; this makes the rows tell the truth about
+	// that. An account deleted on the node, or moved to another of its
+	// inbounds, stops being listed (or stops pointing at the wrong inbound)
+	// within one poll — the hub-side half of "the two sides match".
+	nodeService.ReconcileNodeAccountsWithRemote()
 }

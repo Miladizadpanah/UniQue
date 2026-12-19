@@ -6165,6 +6165,25 @@ func (s *InboundService) GetClientStatsFor(user *model.User) (*ClientStatsSummar
 	return summary, nil
 }
 
+// nodeOwnedEmails returns the emails this panel hosts on a node. The
+// node-reported liveness is only merged for those: a stamp left over from
+// another panel (or a local inbound that happens to share an email) must
+// never light up an account this panel does not host on a node.
+func (s *InboundService) nodeOwnedEmails() map[string]bool {
+	owned := make(map[string]bool)
+	if database.GetDB() == nil {
+		return owned
+	}
+	var emails []string
+	if err := database.GetDB().Model(&model.NodeAccount{}).Distinct("email").Pluck("email", &emails).Error; err != nil {
+		return owned
+	}
+	for _, email := range emails {
+		owned[accountKey(email)] = true
+	}
+	return owned
+}
+
 func (s *InboundService) GetOnlineClients() []string {
 	// Nil-checked like the other p accesses: Xray may never have started (a
 	// VPN-only deployment, or a failed core), and an unguarded deref panics the
@@ -6183,12 +6202,14 @@ func (s *InboundService) GetOnlineClients() []string {
 	// panel's core cannot see that connection. The node poll folds the node's
 	// own lastOnline stamps into nodeOnlineLast, pruned to the same window the
 	// node's status uses, so the two panels agree about who is online.
+	owned := s.nodeOwnedEmails()
 	if nodeEmails, _ := nodeOnlineSnapshot(); len(nodeEmails) > 0 {
 		for _, email := range nodeEmails {
-			if !seen[email] {
-				seen[email] = true
-				out = append(out, email)
+			if !owned[accountKey(email)] || seen[email] {
+				continue
 			}
+			seen[email] = true
+			out = append(out, email)
 		}
 	}
 	return out
@@ -6221,13 +6242,17 @@ func (s *InboundService) GetOnlineMemberships() []string {
 	}
 	// Node-hosted memberships: the pair carries the NODE's inbound id, which is
 	// the id the node membership renders on this panel, so the account expander
-	// lights the right membership instead of the whole account.
+	// lights the right membership instead of the whole account. Only accounts
+	// this panel actually hosts on a node are merged (see nodeOwnedEmails).
+	owned := s.nodeOwnedEmails()
 	if _, pairs := nodeOnlineSnapshot(); len(pairs) > 0 {
 		for _, pair := range pairs {
-			if !seen[pair] {
-				seen[pair] = true
-				out = append(out, pair)
+			sep := strings.IndexByte(pair, ':')
+			if sep < 0 || !owned[accountKey(pair[sep+1:])] || seen[pair] {
+				continue
 			}
+			seen[pair] = true
+			out = append(out, pair)
 		}
 	}
 	return out

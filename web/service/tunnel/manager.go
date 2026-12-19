@@ -360,7 +360,7 @@ func (m *Manager) start(t *model.TunnelPair) error {
 		}
 	}()
 
-	// A server start must wait for its listener: a busy port, a bad
+	// A server start waits for its listener: a busy port, a bad
 	// certificate or a malformed address is a real configuration failure
 	// and the UI needs the concrete error, not a row that briefly says up.
 	if t.Role == model.TunnelRoleServer {
@@ -383,10 +383,20 @@ func (m *Manager) start(t *model.TunnelPair) error {
 			m.reportStatus(t.Id, model.TunnelError, "tunnel listener did not become ready within 3s")
 			return fmt.Errorf("tunnel listener did not become ready within 3s")
 		}
+		// The listener is bound, so the endpoint is up even with no peer
+		// connected yet. Reporting "down" here made a healthy server read as
+		// broken until the first client connected — the "source server does
+		// not show it is online" report. Connections stays 0 until someone
+		// actually arrives, and the stall clock is left at 0 so an idle
+		// server is not treated as wedged (the dead-handle path still
+		// restarts it if the listener ever dies).
+		m.reportStatus(t.Id, model.TunnelUp, "")
+	} else {
+		// A client that has not completed its handshake is not up yet; the
+		// engine keeps dialing and the row stays down with the retry visible
+		// in the log rather than claiming a link that is not established.
+		m.reportStatus(t.Id, model.TunnelDown, "")
 	}
-	// Before the first peer handshake the control link is not up: a row
-	// that says "up" here would lie about a peer that is still offline.
-	m.reportStatus(t.Id, model.TunnelDown, "")
 	m.stampUpSince(t.Id)
 	return nil
 }

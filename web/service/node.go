@@ -1222,6 +1222,9 @@ func (s *NodeService) ReconcileNodeAccountsWithRemote() {
 // RemoteClients lists the accounts on one of the node's inbounds, metered, so
 // the hub can show the full state of an inbound it provisions into.
 func (s *NodeService) RemoteClients(n *model.Node, inboundId int) ([]NodeClientInfo, error) {
+	if stubRemoteClients != nil {
+		return stubRemoteClients(n, inboundId)
+	}
 	var out []NodeClientInfo
 	path := fmt.Sprintf("%s?inboundId=%d", nodeClientsPath, inboundId)
 	if err := nodeAPIRoundTrip(n, http.MethodGet, path, nil, &out); err != nil {
@@ -1260,7 +1263,25 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 	// fetch. Deduping by node alone would sync only the first inbound and leave
 	// every other one's usage stuck at zero.
 	key := func(nodeId, remoteInboundId int) string { return fmt.Sprintf("%d:%d", nodeId, remoteInboundId) }
+
+	// Aggregate per account across ALL of the node's inbounds, and per
+	// (node, inbound) for the ownership rows. The previous version wrote each
+	// inbound's counters onto the one account-wide row as it walked the
+	// inbounds, so an account hosted on several inbounds ended the sync with
+	// the LAST inbound's numbers — often 0/0 on an idle inbound — instead of
+	// the account's real total. Summing is what "the source and the
+	// destination show one value" requires.
+	type stat struct {
+		up, down   int64
+		lastOnline int64
+		enable     bool
+		total      int64
+		expiry     int64
+	}
+	byEmail := make(map[string]*stat)
+	byRef := make(map[string]*stat) // "node:inbound:email"
 	done := map[string]bool{}
+	now := time.Now().UnixMilli()
 	var firstErr error
 	for i := range accounts {
 		na := &accounts[i]
@@ -1289,45 +1310,170 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 			if c.Email == "" {
 				continue
 			}
-			// The enforcement row is the one the subscription reads: update its
-			// up/down to the node's, and the enable flag too, so an account the
-			// node already cut off reads as such here.
-			key := strings.ToLower(strings.TrimSpace(c.Email))
-			res := db.Model(&xray.ClientTraffic{}).
-				Where("LOWER(TRIM(email)) = ?", key).
-				Updates(map[string]any{
-					"up": c.Uplink, "down": c.Downlink, "enable": c.Enable,
-					"last_online": time.Now().UnixMilli(),
-				})
-			if res.Error != nil && firstErr == nil {
-				firstErr = res.Error
+			ek := accountKey(c.Email)
+			acc := byEmail[ek]
+			if acc == nil {
+				acc = &stat{}
+				byEmail[ek] = acc
 			}
-			// No row yet: create one so the account has a home for its usage
-			// (the same shape SaveAccountWithoutInbound would have written).
-			if res.RowsAffected == 0 {
-				if cerr := db.Create(&xray.ClientTraffic{
-					InboundId: 0, Email: c.Email, Up: c.Uplink, Down: c.Downlink,
-					Total: c.TotalGB, ExpiryTime: c.ExpiryTime, Enable: c.Enable,
-					LastOnline: time.Now().UnixMilli(),
-				}).Error; cerr != nil && firstErr == nil {
-					firstErr = cerr
-				}
+			acc.up += c.Uplink
+			acc.down += c.Downlink
+			if c.LastOnline > acc.lastOnline {
+				acc.lastOnline = c.LastOnline
 			}
-			// The ownership row carries the same counters for THIS remote inbound.
-			// client_traffics above is account-wide (one row per email), so it
-			// cannot tell one node membership's usage from another's; the
-			// Clients page and the account card render each membership's own
-			// bytes and need that split. Matched on (node, inbound, email) so a
-			// second node hosting the same customer keeps its own number.
-			if uerr := db.Model(&model.NodeAccount{}).
-				Where("node_id = ? AND remote_inbound_id = ? AND LOWER(TRIM(email)) = ?",
-					na.NodeId, na.RemoteInboundId, key).
-				Updates(map[string]any{"up": c.Uplink, "down": c.Downlink}).Error; uerr != nil && firstErr == nil {
-				firstErr = uerr
+			if c.Enable {
+				acc.enable = true
+			}
+			if acc.total == 0 {
+				acc.total = c.TotalGB
+			}
+			if c.ExpiryTime > acc.expiry {
+				acc.expiry = c.ExpiryTime
+			}
+
+			refKey := key(na.NodeId, na.RemoteInboundId) + "\x00" + ek
+			ref := byRef[refKey]
+			if ref == nil {
+				ref = &stat{}
+				byRef[refKey] = ref
+			}
+			ref.up, ref.down, ref.lastOnline, ref.enable = c.Uplink, c.Downlink, c.LastOnline, c.Enable
+			ref.total, ref.expiry = c.TotalGB, c.ExpiryTime
+
+			// Liveness is the node's own stamp, never the sync clock: the row
+			// must go offline when the node stops seeing the customer, and a
+			// client that has never connected must not look online because a
+			// poll happened to run.
+			if c.LastOnline > 0 && now-c.LastOnline <= nodeOnlineWindow.Milliseconds() {
+				recordNodeOnline(c.Email, na.RemoteInboundId, c.LastOnline)
 			}
 		}
 	}
+
+	// One upsert per account, with the summed counters. The canonical email
+	// comes from the row that already exists so the UI's exact-case lookup
+	// keeps matching; a brand-new row uses the node's spelling.
+	for ek, acc := range byEmail {
+		var existing xray.ClientTraffic
+		canonical := ek
+		if err := db.Where("LOWER(TRIM(email)) = ?", ek).First(&existing).Error; err == nil && existing.Email != "" {
+			canonical = existing.Email
+		}
+		res := db.Model(&xray.ClientTraffic{}).
+			Where("LOWER(TRIM(email)) = ?", ek).
+			Updates(map[string]any{
+				"up": acc.up, "down": acc.down, "enable": acc.enable,
+				"last_online": acc.lastOnline, "total": acc.total, "expiry_time": acc.expiry,
+			})
+		if res.Error != nil {
+			if firstErr == nil {
+				firstErr = res.Error
+			}
+			continue
+		}
+		if res.RowsAffected == 0 {
+			if err := db.Create(&xray.ClientTraffic{
+				InboundId: 0, Email: canonical, Up: acc.up, Down: acc.down,
+				Total: acc.total, ExpiryTime: acc.expiry, Enable: acc.enable,
+				LastOnline: acc.lastOnline,
+			}).Error; err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+		if acc.lastOnline > 0 {
+			// The account-wide list lights the row lamp from this email, so it
+			// must be the row's own spelling, not the node's.
+			recordNodeOnline(canonical, 0, acc.lastOnline)
+		}
+	}
+
+	// The ownership rows keep the per-inbound split the account card renders.
+	for ref, acc := range byRef {
+		parts := strings.SplitN(ref, "\x00", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		ids := strings.SplitN(parts[0], ":", 2)
+		if len(ids) != 2 {
+			continue
+		}
+		nodeID, err1 := strconv.Atoi(ids[0])
+		inboundID, err2 := strconv.Atoi(ids[1])
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		if err := db.Model(&model.NodeAccount{}).
+			Where("node_id = ? AND remote_inbound_id = ? AND LOWER(TRIM(email)) = ?", nodeID, inboundID, parts[1]).
+			Updates(map[string]any{"up": acc.up, "down": acc.down}).Error; err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
 	return firstErr
+}
+
+// The hub's in-memory liveness for accounts hosted on a node. The local xray
+// collector only sees the core on THIS panel, so without this a customer
+// connected through a node would read offline on the hub while their node
+// shows them online. The node poll writes the node's own lastOnline stamps
+// here; the window is the same five minutes the node's own status uses, so
+// both panels agree about what "online" means.
+//
+// Keys are normalised emails, except the account-wide map which is filled
+// with the hub client_traffics row's own spelling so the UI's exact-case
+// lookup matches; the pair map is compared lowercased by the UI.
+var (
+	nodeOnlineMu       sync.Mutex
+	nodeOnlineLast     = make(map[string]int64) // canonical email -> last online ms
+	nodeOnlinePairLast = make(map[string]int64) // "inbound:email" -> last online ms
+)
+
+// recordNodeOnline folds one node-reported liveness stamp into the hub's
+// online sets. A zero or stale stamp is ignored: a poll must not resurrect an
+// account the node has not seen for longer than the online window.
+func recordNodeOnline(email string, inboundID int, lastOnline int64) {
+	if lastOnline <= 0 {
+		return
+	}
+	now := time.Now().UnixMilli()
+	if now-lastOnline > nodeOnlineWindow.Milliseconds() {
+		return
+	}
+	key := accountKey(email)
+	nodeOnlineMu.Lock()
+	defer nodeOnlineMu.Unlock()
+	if lastOnline > nodeOnlineLast[key] {
+		nodeOnlineLast[key] = lastOnline
+	}
+	if inboundID > 0 {
+		pairKey := fmt.Sprintf("%d:%s", inboundID, key)
+		if lastOnline > nodeOnlinePairLast[pairKey] {
+			nodeOnlinePairLast[pairKey] = lastOnline
+		}
+	}
+}
+
+// nodeOnlineSnapshot returns the emails and membership pairs the nodes have
+// reported inside the online window, pruning the expired entries so the maps
+// cannot grow without bound.
+func nodeOnlineSnapshot() (emails []string, memberships []string) {
+	cutoff := time.Now().UnixMilli() - nodeOnlineWindow.Milliseconds()
+	nodeOnlineMu.Lock()
+	defer nodeOnlineMu.Unlock()
+	for k, v := range nodeOnlineLast {
+		if v >= cutoff {
+			emails = append(emails, k)
+		} else {
+			delete(nodeOnlineLast, k)
+		}
+	}
+	for k, v := range nodeOnlinePairLast {
+		if v >= cutoff {
+			memberships = append(memberships, k)
+		} else {
+			delete(nodeOnlinePairLast, k)
+		}
+	}
+	return emails, memberships
 }
 
 // RemoteCreateClient provisions one account on a node inbound through the
@@ -1355,6 +1501,9 @@ var stubRemoteDeleteClient func(n *model.Node, inboundId int, email string) erro
 var (
 	stubRemoteCreateClient func(n *model.Node, req NodeClientCreate) (*NodeClientResult, error)
 	stubRemoteInbounds     func(n *model.Node) ([]model.Inbound, error)
+	// stubRemoteClients replaces the per-inbound client list in tests so the
+	// usage sync can be exercised without a live node.
+	stubRemoteClients func(n *model.Node, inboundId int) ([]NodeClientInfo, error)
 )
 
 // RemoteDeleteClient removes one account (by email) from a node inbound.

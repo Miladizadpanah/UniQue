@@ -21,12 +21,31 @@ package job
 // which runs on the same 30s cadence as the watchdog itself.
 
 import (
+	"sync"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/web/service/tunnel"
+)
+
+// Restart guards. A tunnel whose engine goroutine died used to leave its
+// handle in the manager's running map, so every later start was a no-op and
+// the row sat dark with no error; the watchdog skipped it too ("no handle:
+// the row already says down"). Now the handle is cleaned up, and this
+// watchdog starts an enabled tunnel that has no engine again — with a
+// cooldown so a genuinely broken row cannot hot-loop.
+const (
+	tunnelAutoRestartCooldown  = 2 * time.Minute
+	tunnelStallRestartAfter    = 2 * time.Minute
+	tunnelStallRestartCooldown = 5 * time.Minute
+)
+
+var (
+	tunnelWatchdogMu       sync.Mutex
+	tunnelLastAttempt      = make(map[int]time.Time)
+	tunnelLastStallRestart = make(map[int]time.Time)
 )
 
 // NewTunnelWatchdogJob creates the job. The interval is set at registration
@@ -56,10 +75,25 @@ func (j *TunnelWatchdogJob) Run() {
 	}
 	for i := range rows {
 		t := &rows[i]
-		if _, running := mgr.IsRunning(t.Id); !running {
-			continue // no handle: the row's own status already says down.
-		}
 		last := mgr.LastByteNano(t.Id)
+		if _, running := mgr.IsRunning(t.Id); !running {
+			// No engine: either never started or its goroutine died. The old
+			// code left a dead handle in the manager's map and skipped here,
+			// so a tunnel that crashed once stayed dark forever with no error.
+			// Restart an enabled row after the cooldown, never in a hot loop.
+			if at, ok := tunnelLastAttempt[t.Id]; ok && time.Since(at) < tunnelAutoRestartCooldown {
+				continue
+			}
+			tunnelWatchdogMu.Lock()
+			tunnelLastAttempt[t.Id] = time.Now()
+			tunnelWatchdogMu.Unlock()
+			if err := mgr.StartOne(t); err != nil {
+				logger.Warning("tunnel", t.Name, "auto-restart failed:", err)
+			} else {
+				logger.Info("tunnel", t.Name, "auto-restarted: no running engine")
+			}
+			continue
+		}
 		if last == 0 {
 			continue // just started, keepalive will stamp within 15s.
 		}
@@ -75,7 +109,8 @@ func (j *TunnelWatchdogJob) Run() {
 				}).Error
 			// Record the transition as a health event: the dashboard's
 			// "tunnel health" view reads these to answer "when did this
-			// tunnel last stall" without re-deriving it from the row.
+			// tunnel last stall" without re-deriving it from the row's own
+			// lastError field.
 			recordTunnelHealthEvent(t.Id, string(model.TunnelStall),
 				"no byte movement in 30s (watchdog)")
 			logger.Warning("tunnel", t.Name, "stalled: no byte movement in 30s")
@@ -100,6 +135,22 @@ func (j *TunnelWatchdogJob) Run() {
 				recordTunnelHealthEvent(t.Id, string(model.TunnelUp), "recovered")
 			}
 			logger.Info("tunnel", t.Name, "recovered: byte movement resumed")
+		} else if last < time.Now().Add(-tunnelStallRestartAfter).UnixNano() {
+			// Alive but silent past the grace period: the control link is
+			// wedged, not merely quiet (a healthy tunnel pings every 15s).
+			// Restart it, rate-limited, so a dead peer cannot pin the row
+			// on "up" and a wedged engine cannot pin it either.
+			if at, ok := tunnelLastStallRestart[t.Id]; ok && time.Since(at) < tunnelStallRestartCooldown {
+				continue
+			}
+			tunnelWatchdogMu.Lock()
+			tunnelLastStallRestart[t.Id] = time.Now()
+			tunnelWatchdogMu.Unlock()
+			logger.Warning("tunnel", t.Name, "auto-restarting: stalled beyond", tunnelStallRestartAfter)
+			mgr.StopOne(t.Id)
+			if err := mgr.StartOne(t); err != nil {
+				logger.Warning("tunnel", t.Name, "auto-restart after stall failed:", err)
+			}
 		}
 	}
 }

@@ -86,6 +86,10 @@ type handle struct {
 	// tunnel up when its own carrier is down?" without the log.
 	settledOn        int64        // UnixMilli of the last settle, 0 = settled on the active
 	settledOnCarrier atomic.Value // model.TunnelTransport, or "" when unset
+	// failed is set when this engine ended in a real error (or a start that
+	// never got a listener). The goroutine's cleanup must then leave the
+	// row on that error instead of overwriting it with a bare "down".
+	failed atomic.Bool
 }
 
 // NewManager makes an idle manager. StartTunnels is what actually brings the
@@ -325,15 +329,32 @@ func (m *Manager) start(t *model.TunnelPair) error {
 
 	token := deriveWireToken(t.Token)
 	go func() {
+		// A start that dies reports the reason on its row, so the
+		// dashboard shows WHY the tunnel is down, not just that it is.
+		// The handle comes out of the running map either way: a dead handle
+		// left behind makes every later StartOne/StartAll a no-op and the
+		// tunnel stays dark with no error anywhere. StopOne already removed
+		// its handle, so the pointer check keeps a restarted tunnel's own
+		// entry from being cleared by the old goroutine.
+		reported := false
 		defer func() {
-			// A start that dies reports the reason on its row, so the
-			// dashboard shows WHY the tunnel is down, not just that it is.
-			m.reportStatus(t.Id, model.TunnelDown, "")
+			m.mu.Lock()
+			if h2, ok := m.running[t.Id]; ok && h2 == h {
+				delete(m.running, t.Id)
+			}
+			m.mu.Unlock()
+			if !reported && !h.failed.Load() {
+				m.reportStatus(t.Id, model.TunnelDown, "")
+			}
 		}()
 		if err := m.runRole(ctx, t, h, token); err != nil {
 			if ctx.Err() == nil {
 				// A real error, not a shutdown: surface it.
+				reported = true
+				h.failed.Store(true)
 				m.reportStatus(t.Id, model.TunnelError, err.Error())
+				logger.Warning("tunnel", t.Name, "ended:", err)
+				return
 			}
 			logger.Warning("tunnel", t.Name, "ended:", err)
 		}
@@ -346,7 +367,10 @@ func (m *Manager) start(t *model.TunnelPair) error {
 		select {
 		case err := <-h.ready:
 			if err != nil {
-				// Remove the handle: nothing is listening.
+				// Remove the handle: nothing is listening. Failed is set so
+				// the engine goroutine's cleanup does not overwrite this
+				// concrete error with a bare "down".
+				h.failed.Store(true)
 				m.StopOne(t.Id)
 				m.reportStatus(t.Id, model.TunnelError, err.Error())
 				return err
@@ -354,7 +378,9 @@ func (m *Manager) start(t *model.TunnelPair) error {
 		case <-time.After(3 * time.Second):
 			// The listener is still not ready. Do not leak the handle; let
 			// the goroutine's shutdown path report the concrete reason.
+			h.failed.Store(true)
 			m.StopOne(t.Id)
+			m.reportStatus(t.Id, model.TunnelError, "tunnel listener did not become ready within 3s")
 			return fmt.Errorf("tunnel listener did not become ready within 3s")
 		}
 	}

@@ -6172,7 +6172,26 @@ func (s *InboundService) GetOnlineClients() []string {
 	if p == nil {
 		return []string{}
 	}
-	return p.GetOnlineClients()
+	local := p.GetOnlineClients()
+	out := make([]string, 0, len(local)+8)
+	seen := make(map[string]bool, len(local)+8)
+	for _, email := range local {
+		seen[email] = true
+		out = append(out, email)
+	}
+	// An account hosted on a node is online when the node says it is; this
+	// panel's core cannot see that connection. The node poll folds the node's
+	// own lastOnline stamps into nodeOnlineLast, pruned to the same window the
+	// node's status uses, so the two panels agree about who is online.
+	if nodeEmails, _ := nodeOnlineSnapshot(); len(nodeEmails) > 0 {
+		for _, email := range nodeEmails {
+			if !seen[email] {
+				seen[email] = true
+				out = append(out, email)
+			}
+		}
+	}
+	return out
 }
 
 // onlineMembershipKey is the wire form of one (inbound, account) liveness pair.
@@ -6193,7 +6212,25 @@ func (s *InboundService) GetOnlineMemberships() []string {
 	if p == nil {
 		return []string{}
 	}
-	return p.GetOnlineMemberships()
+	local := p.GetOnlineMemberships()
+	out := make([]string, 0, len(local)+8)
+	seen := make(map[string]bool, len(local)+8)
+	for _, pair := range local {
+		seen[pair] = true
+		out = append(out, pair)
+	}
+	// Node-hosted memberships: the pair carries the NODE's inbound id, which is
+	// the id the node membership renders on this panel, so the account expander
+	// lights the right membership instead of the whole account.
+	if _, pairs := nodeOnlineSnapshot(); len(pairs) > 0 {
+		for _, pair := range pairs {
+			if !seen[pair] {
+				seen[pair] = true
+				out = append(out, pair)
+			}
+		}
+	}
+	return out
 }
 
 func (s *InboundService) GetClientsLastOnline() (map[string]int64, error) {

@@ -1,4 +1,4 @@
-# Release 2.8.11 — Delete means deleted, everywhere, within a minute
+# Release 2.8.12 — Delete means deleted, everywhere, within a minute
 
 ## What this fixes
 
@@ -56,3 +56,12 @@ curl -fsSL https://raw.githubusercontent.com/Miladizadpanah/UniQue/main/install.
 ```
 
 No protocol or API changes; 2.8.10 and 2.8.11 interoperate.
+
+### 4. (follow-up) A provisioning stack collapsed into one account row
+
+Three ownership rows could exist for one (node, inbound, email) — provisions
+that landed on different inbounds over time, each minting its own row. The
+reconcile now collapses them to the OLDEST row (the subscription id the
+customer's app already holds) and refreshes its inbound snapshot from the
+node's LIVE inbound, so the generated link carries the credential the node
+actually serves. Every repointed row's snapshot is refreshed the same way.

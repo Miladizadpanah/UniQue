@@ -1166,8 +1166,10 @@ func (s *NodeService) ReconcileNodeAccountsWithRemote() {
 		// Where each email actually lives: the FIRST enabled inbound whose
 		// blob names it (ascending id — the same first-wins rule everywhere).
 		placement := map[string]int{}
+		inboundById := map[int]*model.Inbound{}
 		for i := range inbounds {
 			ib := &inbounds[i]
+			inboundById[ib.Id] = ib
 			if !ib.Enable {
 				continue
 			}
@@ -1180,6 +1182,23 @@ func (s *NodeService) ReconcileNodeAccountsWithRemote() {
 				}
 				if _, seen := placement[key]; !seen {
 					placement[key] = ib.Id
+				}
+			}
+		}
+		refreshSnapshot := func(na *model.NodeAccount) {
+			// The row's snapshot was written at provision time; the node's
+			// surviving copy may carry a newer credential (the node-side sweep
+			// keeps the newest copy of an account). Refresh the snapshot from
+			// the LIVE inbound, so the generated link dials what the node
+			// actually serves.
+			live := inboundById[na.RemoteInboundId]
+			if live == nil {
+				return
+			}
+			if snap, merr := json.Marshal(live); merr == nil {
+				if uerr := db.Model(&model.NodeAccount{}).Where("id = ?", na.Id).
+					Update("inbound_snapshot", string(snap)).Error; uerr != nil {
+					logger.Warning("node account reconcile: could not refresh the snapshot for", na.Email, ":", uerr)
 				}
 			}
 		}
@@ -1203,7 +1222,49 @@ func (s *NodeService) ReconcileNodeAccountsWithRemote() {
 					continue
 				}
 				logger.Info("node account reconcile:", na.Email, "moved on", node.Name, "from inbound", na.RemoteInboundId, "to", where)
+				na.RemoteInboundId = where
+				// Its snapshot still describes the OLD inbound: refresh it,
+				// or the link would carry the credential (and port) of a
+				// placement the node no longer has.
+				refreshSnapshot(na)
 			}
+		}
+
+		// Collapse the rows a repeated provisioning stacked. One (node,
+		// inbound, email) is ONE membership — SaveNodeAccount keys its upsert
+		// on exactly that triple — and the duplicates came from provisions
+		// that landed on different inbounds over time. The repoint above
+		// converges their placement; leaving three rows behind shows the
+		// customer three times and hands the subscription three links.
+		//
+		// The OLDEST row survives (its subscription id is the one the
+		// customer's app already holds) and its snapshot is refreshed from the
+		// node's LIVE inbound, so the link keeps carrying the credential the
+		// node actually serves — the same rule the node-side sweep used to
+		// keep the newest copy of the account itself.
+		kept := map[string]*model.NodeAccount{}
+		for _, na := range rows {
+			k := fmt.Sprintf("%d:%d:%s", na.NodeId, na.RemoteInboundId, accountKey(na.Email))
+			prev, seen := kept[k]
+			if !seen {
+				kept[k] = na
+				continue
+			}
+			victim, winner := na, prev
+			if na.CreatedAt > 0 && (prev.CreatedAt == 0 || na.CreatedAt < prev.CreatedAt) {
+				victim, winner = prev, na
+			}
+			if derr := db.Delete(&model.NodeAccount{}, victim.Id).Error; derr != nil {
+				logger.Warning("node account reconcile: could not collapse the duplicate row for", na.Email, ":", derr)
+				kept[k] = prev
+				continue
+			}
+			kept[k] = winner
+			logger.Info("node account reconcile:", na.Email, "duplicate ownership row", victim.Id, "collapsed into", winner.Id)
+			// The winner's snapshot may predate the credential the node's
+			// surviving copy carries: refresh it from the live inbound, so
+			// the generated link dials what the node actually serves.
+			refreshSnapshot(winner)
 		}
 	}
 }

@@ -797,6 +797,7 @@
 "sharedUsage" = "shared"
 "sharedUsageHint" = "Xray counts traffic per account, not per inbound, so this figure is the account's remaining usage shared across every Xray inbound serving it."
 "onlineShared" = "Online, on one of this account's Xray inbounds. Xray does not report which one."
+"unknownOnline" = "Unknown"
 
 "nodesSection" = "Remote nodes"
 "nodeLabel" = "Node"

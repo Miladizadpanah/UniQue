@@ -951,7 +951,16 @@
       // it, or an account created as "Foo@x" never matches its own session.
       membershipOnline(dbInbound, email) {
         if (!dbInbound || !email) return false;
-        return this.membershipOnlineIndex().has(dbInbound.id + ':' + String(email).trim().toLowerCase());
+        const key = String(email).trim().toLowerCase();
+        const idx = this.membershipOnlineIndex();
+        // The pair key uses the inbound id as the panel renders it. A node
+        // row carries the NODE's inbound id; a local row the inbound's own.
+        const inboundId = dbInbound.inboundId != null ? dbInbound.inboundId
+          : dbInbound.InboundId != null ? dbInbound.InboundId
+          : dbInbound.id;
+        if (inboundId != null && idx.has(String(inboundId) + ':' + key)) return true;
+        // No stamp for this pair: offline, not guessed at.
+        return false;
       },
       // Live, but on one of this account's Xray-native inbounds without the core
       // saying which. Gated on the server's own `shared` flag rather than on a
@@ -972,12 +981,24 @@
         if (this.membershipOnlineShared(dbInbound, email)) return '{{ i18n "pages.clients.onlineShared" }}';
         return '{{ i18n "offline" }}';
       },
+      // Age of a membership's last online moment, in the same compact units
+      // as the Clients list ("1h" / "11d"). The stamp is account-wide,
+      // so a customer with several memberships shows one age, not five.
+      membershipLastOnline(dbInbound, email) {
+        const ts = this.getLastOnline(email)
+        if (!ts) return '-'
+        if (typeof IntlUtil !== 'undefined' && IntlUtil.formatAgo) return IntlUtil.formatAgo(ts)
+        return '-'
+      },
       getLastOnline(email) {
         return this.lastOnlineMap[email] || null
       },
+      // Age of the last online moment, in the same compact units as the
+      // Clients list ("1h" / "11d").
       formatLastOnline(email) {
         const ts = this.getLastOnline(email)
         if (!ts) return '-'
+        if (typeof IntlUtil !== 'undefined' && IntlUtil.formatAgo) return IntlUtil.formatAgo(ts)
         // Check if IntlUtil is available (may not be loaded yet)
         if (typeof IntlUtil !== 'undefined' && IntlUtil.formatDate) {
           return IntlUtil.formatDate(ts)

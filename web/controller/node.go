@@ -97,6 +97,11 @@ func (a *NodeController) initRouter(g *gin.RouterGroup) {
 	nodes.POST("/:id/ensureInbounds", a.ensureInbounds)
 	nodes.POST("/:id/addClient", a.nodeAddClient)
 	nodes.POST("/:id/delClient", a.nodeDelClient)
+	// Liveness and membership picture for ONE node: which of its accounts are
+	// connected now, the inbound each rides, and the counters. The operator's
+	// "who is connected where" answer, and the Clients page reads the same rows
+	// so the two panels cannot disagree.
+	nodes.GET("/:id/snapshot", a.nodeSnapshot)
 	// The hub's virtual accounts (NodeAccounts), each with the importable link
 	// the customer gets.
 	nodes.GET("/nodeAccounts", a.listNodeAccounts)
@@ -179,7 +184,26 @@ func (a *NodeController) localStatusWithBaseUrl(c *gin.Context) *model.NodeStatu
 	return st
 }
 
-// list returns the whole registry with each node's last snapshot.
+// nodeSnapshot returns one node's liveness and membership picture: the
+// accounts it hosts, the inbound each rides, whether each is connected now
+// (from the node's own stamp, never the poll clock), and the account-wide
+// counters the hub holds per email. This is the operator's "who is connected
+// where" answer for that node, read from the same rows the Clients page uses.
+func (a *NodeController) nodeSnapshot(c *gin.Context) {
+	nodeId, perr := strconv.Atoi(c.Param("id"))
+	if perr != nil || nodeId <= 0 {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("node id must be a positive integer"))
+		return
+	}
+	var svc service.NodeService
+	snap, err := svc.Snapshot(nodeId)
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	jsonObj(c, snap, nil)
+}
+
 func (a *NodeController) list(c *gin.Context) {
 	nodes, err := a.nodeService.List()
 	if err != nil {

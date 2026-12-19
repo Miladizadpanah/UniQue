@@ -867,6 +867,9 @@
         if (this.isClientOnline(row.email)) return '{{ i18n "online" }}';
         const ts = this.getLastOnline(row.email);
         if (!ts) return '{{ i18n "pages.clients.summaryNever" }}';
+        // Compact age like "20m" / "2h" / "11d" - the value the
+        // user asked for, not a relative phrase.
+        if (typeof IntlUtil !== 'undefined' && IntlUtil.formatAgo) return IntlUtil.formatAgo(ts);
         return IntlUtil.formatRelativeTime(ts);
       },
       toggleDensity() {

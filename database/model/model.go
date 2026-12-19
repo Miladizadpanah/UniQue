@@ -1109,6 +1109,10 @@ type NodeAccount struct {
 	// identical" means on the Clients page and the account info card.
 	Up              int64  `json:"up"`
 	Down            int64  `json:"down"`
+	// LastOnline is the node's own stamp for this membership: the last time
+	// the node's meter saw it connect. It decides whether the hub shows this
+	// membership online; a poll clock must never stand in for it.
+	LastOnline      int64  `json:"lastOnline"`
 	InboundSnapshot string `json:"-" gorm:"type:text"`
 	CreatedAt       int64  `json:"createdAt"`
 }

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -1339,6 +1340,19 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 			}
 			ref.up, ref.down, ref.lastOnline, ref.enable = c.Uplink, c.Downlink, c.LastOnline, c.Enable
 			ref.total, ref.expiry = c.TotalGB, c.ExpiryTime
+			// The node's own liveness stamp for THIS membership, written to
+			// the ownership row so the node's page and the hub's Clients page
+			// read the same flag from the same data.
+			if err := db.Model(&model.NodeAccount{}).
+				Where("node_id = ? AND remote_inbound_id = ? AND LOWER(TRIM(email)) = ?",
+					na.NodeId, na.RemoteInboundId, ek).
+				Updates(map[string]any{
+					"up":          c.Uplink,
+					"down":        c.Downlink,
+					"last_online": c.LastOnline,
+				}).Error; err != nil && firstErr == nil {
+				firstErr = err
+			}
 
 			// Liveness is the node's own stamp, never the sync clock: the row
 			// must go offline when the node stops seeing the customer, and a
@@ -1436,6 +1450,8 @@ func recordNodeOnline(email string, inboundID int, lastOnline int64) {
 	}
 	now := time.Now().UnixMilli()
 	if now-lastOnline > nodeOnlineWindow.Milliseconds() {
+		// Stale: never the account-wide liveness, and not even the detail
+		// timestamp — a poll must not backdate the last-seen moment.
 		return
 	}
 	key := accountKey(email)
@@ -1474,6 +1490,160 @@ func nodeOnlineSnapshot() (emails []string, memberships []string) {
 		}
 	}
 	return emails, memberships
+}
+
+// Snapshot returns one node's liveness and membership picture: the accounts
+// it hosts, the inbound each rides, and whether each is connected right now.
+// All of it comes from the hub's own rows after the last poll, so a briefly
+// unreachable node still answers instead of returning an empty list.
+func (s *NodeService) Snapshot(nodeId int) (*NodeSnapshot, error) {
+	node, err := s.Get(nodeId)
+	if err != nil {
+		return nil, err
+	}
+	snap := &NodeSnapshot{Node: *node}
+
+	accounts, err := s.ListNodeAccountsAll()
+	if err != nil {
+		return nil, err
+	}
+	cutoff := time.Now().UnixMilli() - nodeOnlineWindow.Milliseconds()
+	emailSet := map[string]bool{}
+	for i := range accounts {
+		na := &accounts[i]
+		if na.NodeId != nodeId {
+			continue
+		}
+		key := accountKey(na.Email)
+		emailSet[key] = true
+		// This membership's own counters and the NODE's own liveness stamp
+		// (LastOnline). A poll clock must never stand in for it: a poll must
+		// not make a disconnected account look connected.
+		online := na.LastOnline > 0 && na.LastOnline >= cutoff
+		// A disabled remote inbound serves nobody, so it is offline even when
+		// the node's stamp is fresh: the account is connected, the path is not.
+		enabled := inboundEnabled(na)
+		if online && !enabled {
+			online = false
+		}
+		snap.Memberships = append(snap.Memberships, NodeAccountMembership{
+			Email:               na.Email,
+			RemoteInboundId:     na.RemoteInboundId,
+			RemoteInboundRemark: inboundRemarkOf(accounts, nodeId, na.RemoteInboundId),
+			Enable:              enabled,
+			Up:                  na.Up,
+			Down:                na.Down,
+			LastOnline:          na.LastOnline,
+			Online:              online,
+		})
+		if online {
+			snap.Online = append(snap.Online, na.Email)
+		}
+	}
+	sort.Strings(snap.Online)
+	sort.Slice(snap.Memberships, func(i, j int) bool {
+		a, b := snap.Memberships[i], snap.Memberships[j]
+		if a.Email != b.Email {
+			return a.Email < b.Email
+		}
+		return a.RemoteInboundId < b.RemoteInboundId
+	})
+
+	// The account-wide counters the hub holds per email: the row the
+	// subscription and the Clients page read, so a customer's numbers match
+	// between the node page and the hub.
+	keys := make([]string, 0, len(emailSet))
+	for k := range emailSet {
+		keys = append(keys, k)
+	}
+	if len(keys) > 0 {
+		var traffic []xray.ClientTraffic
+		if err := database.GetDB().Select("email, up, down, enable, last_online").
+			Where("LOWER(TRIM(email)) IN ?", keys).Find(&traffic).Error; err != nil {
+			return nil, err
+		}
+		snap.Traffic = make(map[string]NodeUsage, len(traffic))
+		for _, t := range traffic {
+			snap.Traffic[accountKey(t.Email)] = NodeUsage{
+				Up: t.Up, Down: t.Down, Enable: t.Enable, LastOnline: t.LastOnline,
+			}
+		}
+	}
+	return snap, nil
+}
+
+// inboundEnabled reports whether the remote inbound this row belongs to is
+// enabled, from the inbound snapshot the row keeps. A disabled inbound serves
+// nobody even when its account is enabled, so the snapshot must not claim
+// otherwise. A row without a readable snapshot cannot prove otherwise and is
+// treated as enabled (the provision path always writes one).
+func inboundEnabled(na *model.NodeAccount) bool {
+	if na.InboundSnapshot == "" {
+		return true
+	}
+	var inb struct {
+		Enable bool `json:"enable"`
+	}
+	if json.Unmarshal([]byte(na.InboundSnapshot), &inb) != nil {
+		return true
+	}
+	return inb.Enable
+}
+
+// NodeSnapshot is one node with its liveness and membership picture.
+type NodeSnapshot struct {
+	model.Node
+	// Online is every account this node reports connected, de-duplicated,
+	// sorted. It is the union of the memberships' Online flags, so it can
+	// never say more than the per-membership list does.
+	Online []string `json:"online"`
+	// Memberships is each of the node's accounts with the inbound it rides
+	// and that membership's own counters and liveness.
+	Memberships []NodeAccountMembership `json:"memberships"`
+	// Traffic is the hub's account-wide counters per email, keyed by the
+	// lower-cased email.
+	Traffic map[string]NodeUsage `json:"traffic"`
+}
+
+// NodeAccountMembership is one (node, inbound, email) account with the
+// inbound's identity and that membership's own counters and liveness.
+type NodeAccountMembership struct {
+	Email               string `json:"email"`
+	RemoteInboundId     int    `json:"remoteInboundId"`
+	RemoteInboundRemark string `json:"remoteInboundRemark"`
+	Enable              bool   `json:"enable"`
+	Up                  int64  `json:"up"`
+	Down                int64  `json:"down"`
+	// LastOnline is the node's own stamp for this membership (0 = never).
+	LastOnline int64 `json:"lastOnline"`
+	Online     bool  `json:"online"`
+}
+
+// NodeUsage is one account's counters as the hub holds them.
+type NodeUsage struct {
+	Up         int64 `json:"up"`
+	Down       int64 `json:"down"`
+	Enable     bool  `json:"enable"`
+	LastOnline int64 `json:"lastOnline"`
+}
+
+// inboundRemarkOf looks up a remote inbound's remark from the inbound
+// snapshots the ownership rows keep, so the membership answer names the config
+// without a second round trip to the node (the node may be slow right now).
+func inboundRemarkOf(accounts []model.NodeAccount, nodeId, inboundId int) string {
+	for i := range accounts {
+		na := &accounts[i]
+		if na.NodeId != nodeId || na.RemoteInboundId != inboundId || na.InboundSnapshot == "" {
+			continue
+		}
+		var snap struct {
+			Remark string `json:"remark"`
+		}
+		if json.Unmarshal([]byte(na.InboundSnapshot), &snap) == nil && snap.Remark != "" {
+			return snap.Remark
+		}
+	}
+	return ""
 }
 
 // RemoteCreateClient provisions one account on a node inbound through the

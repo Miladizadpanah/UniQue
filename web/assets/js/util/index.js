@@ -1311,6 +1311,23 @@ class IntlUtil {
 
         return intl.format(new Date(date))
     }
+    // A compact "how long ago" for a past timestamp: "20m" / "2h" / "11d".
+    // The Clients list's last-online column reads this, so a connected
+    // account says ONLINE and an idle one says how long it has been gone.
+    static formatAgo(tsMs) {
+        if (!tsMs) return null
+        const diffMin = Math.round((Date.now() - tsMs) / 60000)
+        if (!Number.isFinite(diffMin)) return null
+        if (diffMin < 1) return '< 1m'
+        if (diffMin < 60) return diffMin + 'm'
+        const hours = Math.round(diffMin / 60)
+        if (hours < 24) return hours + 'h'
+        const days = Math.round(hours / 24)
+        if (days < 30) return days + 'd'
+        const months = Math.round(days / 30)
+        if (months < 12) return months + 'mo'
+        return Math.round(days / 365) + 'y'
+    }
     static formatRelativeTime(date) {
         const language = LanguageManager.getLanguage()
         const now = new Date()

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -122,6 +123,12 @@ type NodeMembershipView struct {
 	Down       int64 `json:"down"`
 	TotalGB    int64 `json:"totalGB"`
 	ExpiryTime int64 `json:"expiryTime"`
+	// LastOnline is the node's own stamp for this membership (0 = never),
+	// INCLUDING a stamp older than the online window: the Clients page needs
+	// the real "11d" while Online stays windowed.
+	// Online is that stamp inside the same window the node's status uses.
+	LastOnline int64 `json:"lastOnline"`
+	Online     bool  `json:"online"`
 }
 
 // AccountRow is one line of the Clients table.
@@ -613,6 +620,12 @@ func (s *AccountService) nodeMembershipViews() (map[string][]NodeMembershipView,
 		view.Down = na.Down
 		view.TotalGB = na.TotalGB
 		view.ExpiryTime = na.ExpiryTime
+		// The node's own liveness stamp for THIS membership (never the poll
+		// clock), so the Clients page and the node's page agree about who is
+		// connected. The age shown is the node's own stamp, including a stale
+		// one ("11d"); only the ONLINE flag is windowed.
+		view.LastOnline = na.LastOnline
+		view.Online = na.LastOnline > 0 && na.LastOnline >= time.Now().UnixMilli()-nodeOnlineWindow.Milliseconds()
 		// One description for every protocol: the importable link where there is
 		// one, and the fields a VPN client actually asks for where there is not.
 		// The subscription still carries the quota card for the credential VPNs;

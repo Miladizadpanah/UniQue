@@ -1120,18 +1120,22 @@ func hasEnabledInbound(inbounds []model.Inbound, protocol string) bool {
 	return false
 }
 
-// ReconcileNodeAccountsWithRemote repoints and prunes the hub's NodeAccount
-// rows against what each node ACTUALLY serves right now. The rows are written
-// at provision time and updated on edits, but a delete that raced an
-// unreachable node, an account moved to another of the node's inbounds, or the
-// fed-provisioning duplicates left rows naming a placement the node had
-// already changed — the hub's node-accounts page kept advertising an account
-// where the node no longer serves it, which is exactly "deleted there, still
-// listed here".
+// ReconcileNodeAccountsWithRemote prunes the hub's NodeAccount rows for
+// accounts the node no longer serves AT ALL, and refreshes every surviving
+// row's snapshot from the node's live inbound. It never moves or merges rows:
+// one (node, inbound, email) is one INDEPENDENT membership — SaveNodeAccount
+// keys its upsert on exactly that triple, and an account deliberately served on
+// three of a node's inbounds is three rows with three credentials. The first
+// version of this reconcile repointed every row of an email to the FIRST
+// inbound naming it and collapsed the rest, which silently deleted legitimate
+// memberships a minute after the operator connected them — found live: three
+// federated inbounds, two ownership rows gone on the next poll tick.
 //
-// Runs on the 60s node poll, right after the usage pull, so the two sides
-// agree within a minute of any drift. Best effort: an unreachable node keeps
-// its rows this tick and is reconciled on the next one — never a fatal error.
+// Runs on the 60s node poll, right after the usage pull, so a delete that
+// reached the node outside this row's knowledge (a direct node-side delete, a
+// retried propagation) stops being advertised within a minute. Best effort: an
+// unreachable node keeps its rows this tick and is reconciled on the next one —
+// never a fatal error.
 func (s *NodeService) ReconcileNodeAccountsWithRemote() {
 	accounts, err := s.ListNodeAccountsAll()
 	if err != nil {
@@ -1163,9 +1167,10 @@ func (s *NodeService) ReconcileNodeAccountsWithRemote() {
 			logNodeRemoteWarning(node, "account reconcile", rerr)
 			continue
 		}
-		// Where each email actually lives: the FIRST enabled inbound whose
-		// blob names it (ascending id — the same first-wins rule everywhere).
-		placement := map[string]int{}
+		// Which emails the node serves, and from which inbound each row's
+		// snapshot should be read: an email is served by EVERY inbound whose
+		// blob names it, one membership each.
+		served := map[string]bool{}
 		inboundById := map[int]*model.Inbound{}
 		for i := range inbounds {
 			ib := &inbounds[i]
@@ -1177,23 +1182,32 @@ func (s *NodeService) ReconcileNodeAccountsWithRemote() {
 			for _, entry := range clients {
 				email, _ := entry["email"].(string)
 				key := accountKey(email)
-				if key == "" {
-					continue
-				}
-				if _, seen := placement[key]; !seen {
-					placement[key] = ib.Id
+				if key != "" {
+					served[key] = true
 				}
 			}
 		}
-		refreshSnapshot := func(na *model.NodeAccount) {
-			// The row's snapshot was written at provision time; the node's
-			// surviving copy may carry a newer credential (the node-side sweep
-			// keeps the newest copy of an account). Refresh the snapshot from
-			// the LIVE inbound, so the generated link dials what the node
-			// actually serves.
+		for _, na := range rows {
+			if !served[accountKey(na.Email)] {
+				// The node no longer serves this email anywhere: the delete
+				// reached it outside this row's knowledge. Drop the row so
+				// the hub's list stops advertising an account that is gone.
+				if derr := db.Delete(&model.NodeAccount{}, na.Id).Error; derr != nil {
+					logger.Warning("node account reconcile: could not drop the row for", na.Email, ":", derr)
+					continue
+				}
+				logger.Info("node account reconcile:", node.Name, "no longer serves", na.Email, "- ownership row dropped")
+				continue
+			}
+			// A live membership: refresh its snapshot from the node's LIVE
+			// inbound, so the generated link keeps carrying the credential
+			// (and port) the node actually serves — the node-side sweep keeps
+			// the newest copy of an account, and a provision-time snapshot can
+			// predate it. Placement is NEVER rewritten: the row's inbound is
+			// the membership the operator created.
 			live := inboundById[na.RemoteInboundId]
 			if live == nil {
-				return
+				continue
 			}
 			if snap, merr := json.Marshal(live); merr == nil {
 				if uerr := db.Model(&model.NodeAccount{}).Where("id = ?", na.Id).
@@ -1201,70 +1215,6 @@ func (s *NodeService) ReconcileNodeAccountsWithRemote() {
 					logger.Warning("node account reconcile: could not refresh the snapshot for", na.Email, ":", uerr)
 				}
 			}
-		}
-		for _, na := range rows {
-			where, ok := placement[accountKey(na.Email)]
-			switch {
-			case !ok:
-				// The node no longer serves this email anywhere: the delete
-				// reached it outside this row's knowledge (a direct node-side
-				// delete, or a retried propagation). Drop the row so the
-				// hub's list stops advertising an account that is gone.
-				if derr := db.Delete(&model.NodeAccount{}, na.Id).Error; derr != nil {
-					logger.Warning("node account reconcile: could not drop the row for", na.Email, ":", derr)
-					continue
-				}
-				logger.Info("node account reconcile:", node.Name, "no longer serves", na.Email, "- ownership row dropped")
-			case where != na.RemoteInboundId:
-				if uerr := db.Model(&model.NodeAccount{}).Where("id = ?", na.Id).
-					Update("remote_inbound_id", where).Error; uerr != nil {
-					logger.Warning("node account reconcile: could not repoint", na.Email, ":", uerr)
-					continue
-				}
-				logger.Info("node account reconcile:", na.Email, "moved on", node.Name, "from inbound", na.RemoteInboundId, "to", where)
-				na.RemoteInboundId = where
-				// Its snapshot still describes the OLD inbound: refresh it,
-				// or the link would carry the credential (and port) of a
-				// placement the node no longer has.
-				refreshSnapshot(na)
-			}
-		}
-
-		// Collapse the rows a repeated provisioning stacked. One (node,
-		// inbound, email) is ONE membership — SaveNodeAccount keys its upsert
-		// on exactly that triple — and the duplicates came from provisions
-		// that landed on different inbounds over time. The repoint above
-		// converges their placement; leaving three rows behind shows the
-		// customer three times and hands the subscription three links.
-		//
-		// The OLDEST row survives (its subscription id is the one the
-		// customer's app already holds) and its snapshot is refreshed from the
-		// node's LIVE inbound, so the link keeps carrying the credential the
-		// node actually serves — the same rule the node-side sweep used to
-		// keep the newest copy of the account itself.
-		kept := map[string]*model.NodeAccount{}
-		for _, na := range rows {
-			k := fmt.Sprintf("%d:%d:%s", na.NodeId, na.RemoteInboundId, accountKey(na.Email))
-			prev, seen := kept[k]
-			if !seen {
-				kept[k] = na
-				continue
-			}
-			victim, winner := na, prev
-			if na.CreatedAt > 0 && (prev.CreatedAt == 0 || na.CreatedAt < prev.CreatedAt) {
-				victim, winner = prev, na
-			}
-			if derr := db.Delete(&model.NodeAccount{}, victim.Id).Error; derr != nil {
-				logger.Warning("node account reconcile: could not collapse the duplicate row for", na.Email, ":", derr)
-				kept[k] = prev
-				continue
-			}
-			kept[k] = winner
-			logger.Info("node account reconcile:", na.Email, "duplicate ownership row", victim.Id, "collapsed into", winner.Id)
-			// The winner's snapshot may predate the credential the node's
-			// surviving copy carries: refresh it from the live inbound, so
-			// the generated link dials what the node actually serves.
-			refreshSnapshot(winner)
 		}
 	}
 }

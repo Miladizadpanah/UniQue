@@ -65,3 +65,15 @@ reconcile now collapses them to the OLDEST row (the subscription id the
 customer's app already holds) and refreshes its inbound snapshot from the
 node's LIVE inbound, so the generated link carries the credential the node
 actually serves. Every repointed row's snapshot is refreshed the same way.
+
+### CRITICAL follow-up (2.8.13): the reconcile must never merge memberships
+
+One (node, inbound, email) is one INDEPENDENT account with its own credential.
+The reconcile shipped in this release repointed every row of an email to the
+FIRST inbound naming it and collapsed the rest — silently deleting legitimate
+memberships a minute after the operator connected them (found live: three
+federated inbounds, two ownership rows gone on the next poll tick, usage and
+online state for them gone with it). The reconcile now only drops rows whose
+email the node serves nowhere, and refreshes every surviving row's snapshot
+from the node's live inbound. Placement is never rewritten; rows are never
+merged.

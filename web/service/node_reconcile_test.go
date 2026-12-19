@@ -9,11 +9,21 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 )
 
-// The hub's ownership rows must tell the truth about where the node serves an
-// account. The node here reports: still on inbound 6 (untouched), moved to
-// inbound 7 (repointed), gone entirely (row dropped). Before the reconcile,
-// the hub's node-accounts page kept advertising "deleted there, still listed
-// here" forever.
+// The hub's ownership rows must tell the truth about the node WITHOUT ever
+// merging memberships. One (node, inbound, email) is one INDEPENDENT account
+// with its own credential — an operator connecting one account through THREE
+// of the node's inbounds gets THREE rows, and the reconcile must leave every
+// one of them alone. The first version of this reconcile repointed each row of
+// an email to the FIRST inbound naming it and collapsed the rest, which
+// silently deleted two of the three memberships on the next poll tick — the
+// operator's report: "I connect three inbounds through my hub; a minute later
+// two are gone and only one remains, and it should be permanent."
+//
+// What the reconcile MAY do: drop a row whose email the node serves NOWHERE
+// (the delete reached the node outside this row's knowledge), and refresh a
+// surviving row's snapshot from the node's live inbound (the node-side sweep
+// keeps the newest copy of an account, and a provision-time snapshot can
+// predate its credential).
 func TestReconcileNodeAccountsWithRemote(t *testing.T) {
 	svc := newFederationDB(t)
 	db := database.GetDB()
@@ -24,15 +34,15 @@ func TestReconcileNodeAccountsWithRemote(t *testing.T) {
 	}
 
 	rows := []*model.NodeAccount{
-		{NodeId: node.Id, RemoteInboundId: 6, Email: "ok@example.com", SubId: "s1"},
-		{NodeId: node.Id, RemoteInboundId: 6, Email: "moved@example.com", SubId: "s2"},
-		{NodeId: node.Id, RemoteInboundId: 6, Email: "gone@example.com", SubId: "s3"},
-		// A provisioning stack: three rows for one membership, left by
-		// provisions that landed on different inbounds over time. The oldest
-		// carries the subscription id the customer already holds.
-		{NodeId: node.Id, RemoteInboundId: 15, Email: "stacked@example.com", SubId: "s-old", CreatedAt: 1000, InboundSnapshot: `{"id":15}`},
-		{NodeId: node.Id, RemoteInboundId: 15, Email: "stacked@example.com", SubId: "s-mid", CreatedAt: 2000, InboundSnapshot: `{"id":15}`},
-		{NodeId: node.Id, RemoteInboundId: 15, Email: "stacked@example.com", SubId: "s-new", CreatedAt: 3000, InboundSnapshot: `{"id":15}`},
+		// The three-inbound setup: one account, three memberships, three
+		// credentials. NONE of these may be repointed or collapsed.
+		{NodeId: node.Id, RemoteInboundId: 6, Email: "multi@example.com", SubId: "s-6", CreatedAt: 1000, InboundSnapshot: `{"id":6,"port":10006}`},
+		{NodeId: node.Id, RemoteInboundId: 7, Email: "multi@example.com", SubId: "s-7", CreatedAt: 2000, InboundSnapshot: `{"id":7,"port":10007}`},
+		{NodeId: node.Id, RemoteInboundId: 8, Email: "multi@example.com", SubId: "s-8", CreatedAt: 3000, InboundSnapshot: `{"id":8,"port":10008}`},
+		// Served and untouched.
+		{NodeId: node.Id, RemoteInboundId: 6, Email: "ok@example.com", SubId: "s1", InboundSnapshot: `{"id":6,"port":10006}`},
+		// The node no longer serves this email anywhere: dropped.
+		{NodeId: node.Id, RemoteInboundId: 6, Email: "gone@example.com", SubId: "s3", InboundSnapshot: `{"id":6,"port":10006}`},
 	}
 	for _, row := range rows {
 		if err := db.Create(row).Error; err != nil {
@@ -40,18 +50,20 @@ func TestReconcileNodeAccountsWithRemote(t *testing.T) {
 		}
 	}
 
-	// The node's live answer: inbound 6 serves ok, inbound 7 serves moved and
-	// the stacked account (now converged onto one inbound), and
+	// The node's live answer: three inbounds carry multi@example.com (each its
+	// own membership), inbound 6 carries ok@example.com, and
 	// gone@example.com is on neither.
 	stubRemoteInbounds = func(n *model.Node) ([]model.Inbound, error) {
 		return []model.Inbound{
 			{Id: 6, Remark: "fed", Protocol: "vmess", Port: 10006, Enable: true,
-				Settings: `{"clients": [{"email": "ok@example.com", "id": "u1"}]}`},
-			{Id: 7, Remark: "fed2", Protocol: "vmess", Port: 10007, Enable: true,
 				Settings: `{"clients": [
-					{"email": "moved@example.com", "id": "u2"},
-					{"email": "stacked@example.com", "id": "u3", "security": "auto"}
+					{"email": "multi@example.com", "id": "u6"},
+					{"email": "ok@example.com", "id": "u1"}
 				]}`},
+			{Id: 7, Remark: "fed2", Protocol: "vmess", Port: 10007, Enable: true,
+				Settings: `{"clients": [{"email": "multi@example.com", "id": "u7"}]}`},
+			{Id: 8, Remark: "fed3", Protocol: "vmess", Port: 10008, Enable: true,
+				Settings: `{"clients": [{"email": "multi@example.com", "id": "u8"}]}`},
 		}, nil
 	}
 	defer func() { stubRemoteInbounds = nil }()
@@ -62,42 +74,57 @@ func TestReconcileNodeAccountsWithRemote(t *testing.T) {
 	if err := db.Find(&kept).Error; err != nil {
 		t.Fatalf("read back: %v", err)
 	}
-	if len(kept) != 3 {
-		t.Fatalf("ownership rows = %d, want 3 (gone dropped, the stack collapsed to one)", len(kept))
+	if len(kept) != 4 {
+		t.Fatalf("ownership rows = %d, want 4 (only gone@example.com's row dropped)", len(kept))
 	}
-	byEmail := map[string]model.NodeAccount{}
+	byKey := map[string]model.NodeAccount{}
 	for _, r := range kept {
-		byEmail[r.Email] = r
+		byKey[r.Email+"@"+itoaForTest(r.RemoteInboundId)] = r
 	}
-	if r, ok := byEmail["ok@example.com"]; !ok || r.RemoteInboundId != 6 {
-		t.Errorf("ok@example.com = %+v, want untouched on inbound 6", r)
+	// Every membership survived with its OWN inbound and subId.
+	for _, tc := range []struct {
+		email     string
+		inboundId int
+		subId     string
+	}{
+		{"multi@example.com", 6, "s-6"},
+		{"multi@example.com", 7, "s-7"},
+		{"multi@example.com", 8, "s-8"},
+	} {
+		r, ok := byKey[tc.email+"@"+itoaForTest(tc.inboundId)]
+		if !ok {
+			t.Errorf("%s on inbound %d was dropped or repointed — a legitimate membership must survive", tc.email, tc.inboundId)
+			continue
+		}
+		if r.SubId != tc.subId {
+			t.Errorf("%s on inbound %d: subId = %q, want %q", tc.email, tc.inboundId, r.SubId, tc.subId)
+		}
+		// The snapshot was refreshed from the LIVE inbound, so the link keeps
+		// carrying the credential the node actually serves.
+		var snap model.Inbound
+		if err := json.Unmarshal([]byte(r.InboundSnapshot), &snap); err != nil {
+			t.Errorf("%s on inbound %d: snapshot does not parse: %v", tc.email, tc.inboundId, err)
+			continue
+		}
+		if snap.Id != tc.inboundId || snap.Port != tc.inboundId+10000 {
+			t.Errorf("%s on inbound %d: snapshot = inbound %d port %d, want the live row", tc.email, tc.inboundId, snap.Id, snap.Port)
+		}
 	}
-	if r, ok := byEmail["moved@example.com"]; !ok || r.RemoteInboundId != 7 {
-		t.Errorf("moved@example.com = %+v, want repointed to inbound 7", r)
-	}
-	if _, ok := byEmail["gone@example.com"]; ok {
+	if _, ok := byKey["gone@example.com@6"]; ok {
 		t.Error("gone@example.com's ownership row survived a node that no longer serves it")
 	}
-	// The stack collapsed to the OLDEST row, and its snapshot now carries the
-	// node's LIVE inbound (id 7), so the generated link serves the credential
-	// the node actually holds.
-	stacked, ok := byEmail["stacked@example.com"]
-	if !ok {
-		t.Fatal("stacked@example.com lost every ownership row")
+}
+
+func itoaForTest(n int) string {
+	if n == 0 {
+		return "0"
 	}
-	if stacked.SubId != "s-old" {
-		t.Errorf("the surviving row kept subId %q, want the customer's s-old", stacked.SubId)
+	digits := ""
+	for n > 0 {
+		digits = string(rune('0'+n%10)) + digits
+		n /= 10
 	}
-	if stacked.RemoteInboundId != 7 {
-		t.Errorf("the surviving row points at inbound %d, want 7", stacked.RemoteInboundId)
-	}
-	var snap model.Inbound
-	if err := json.Unmarshal([]byte(stacked.InboundSnapshot), &snap); err != nil {
-		t.Fatalf("the refreshed snapshot does not parse: %v", err)
-	}
-	if snap.Id != 7 {
-		t.Errorf("the refreshed snapshot is inbound %d, want the live inbound 7", snap.Id)
-	}
+	return digits
 }
 
 // An unreachable node keeps its rows this tick: a poll failure must never

@@ -7586,7 +7586,14 @@ func (s *InboundService) saveClientToInbound(inboundId int, client model.Client)
 	db.Model(&model.Inbound{}).Where("id = ?", inboundId).First(inbound)
 	for i := range clients {
 		var ct xray.ClientTraffic
-		q := db.Where("inbound_id = ? AND email = ?", inboundId, clients[i].Email).First(&ct)
+		// client_traffics.email is unique panel-wide, so key the lookup on the
+		// EMAIL alone: the account may already sit under another inbound this
+		// provisioning attached to. The old (inbound_id AND email) lookup
+		// missed such a row, the INSERT then died on the unique index, and the
+		// account stayed unenforced — the hub's heartbeat re-provisioned the
+		// same client on every tick, warning "UNIQUE constraint failed:
+		// client_traffics.email" each time. Found live on the node.
+		q := db.Where("email = ?", clients[i].Email).First(&ct)
 		if q.Error != nil {
 			if q.Error != gorm.ErrRecordNotFound {
 				return q.Error
@@ -7600,10 +7607,18 @@ func (s *InboundService) saveClientToInbound(inboundId int, client model.Client)
 			}
 			continue
 		}
-		ct.Total, ct.ExpiryTime, ct.Enable = clients[i].TotalGB, clients[i].ExpiryTime, clients[i].Enable
-		ctUpdates := map[string]any{"total": ct.Total, "expiry_time": ct.ExpiryTime, "enable": ct.Enable}
-		if clients[i].SubID != "" {
-			ctUpdates["sub_id"] = clients[i].SubID
+		// Mirror the pushed plan onto the row that IS there, wherever it
+		// lives. inbound_id stays untouched: an attached account's row keeps
+		// its home inbound.
+		// sub_id is deliberately NOT mirrored: xray.ClientTraffic maps that
+		// field with gorm:"-", the column does not exist in client_traffics,
+		// and one "no such column" error discarded the whole update — quota,
+		// expiry and enable never landed, so the hub's sync never converged
+		// and the node's core was restarted on every heartbeat.
+		ctUpdates := map[string]any{
+			"total":       clients[i].TotalGB,
+			"expiry_time": clients[i].ExpiryTime,
+			"enable":      clients[i].Enable,
 		}
 		if err := db.Model(&xray.ClientTraffic{}).Where("id = ?", ct.Id).
 			Updates(ctUpdates).Error; err != nil {

@@ -230,7 +230,10 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 			backend := resolveBackend(t, port)
 			if backend == "" {
 				// Tell the peer the stream is dead: without this, its local
-				// app would wait for a response that never arrives.
+				// app would wait for a response that never arrives. Log it —
+				// this used to be a silent close, and a port that maps to
+				// nothing on this end looked exactly like a dead tunnel.
+				logger.Warning("tunnel", t.Name, "stream", id, "no backend mapped for port", port)
 				_ = writeFrame(c, frameTCPClose, id, nil)
 				continue
 			}
@@ -267,11 +270,19 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 				}
 			}(id, backendConn)
 		case frameTCPData:
-			// A data frame arriving from the PEER is the peer's backend's
-			// answer to a stream WE opened, so it lands in the local
-			// connection parked under this id — not in a backend connection
-			// (those live on the peer that received the open frame).
+			// A data frame arriving from the PEER is either the peer's
+			// backend's answer to a stream WE opened as the listener (it lands
+			// in the local connection parked under this id), or the PEER's own
+			// client bytes for a stream whose backend WE dialed (they land in
+			// the backend connection registered under remote). The old lookup
+			// only ever checked the parked side, so on the backend-dialing end
+			// every client byte — an SSH client's KEXINIT, a browser's request
+			// line — was silently discarded: the banner made it through and
+			// the session froze right after it.
 			conn, ok := reg.getLocal(id)
+			if !ok {
+				conn, ok = reg.getRemote(id)
+			}
 			if !ok {
 				continue
 			}
@@ -286,9 +297,16 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 				}
 			}
 		case frameTCPClose:
-			// The peer ended its side of a stream we opened: close our local
-			// connection and forget the id. A duplicate close is harmless.
+			// The peer ended its side of a stream: close whichever connection
+			// this end holds for the id — the parked local one (we were the
+			// listener) or the dialed backend (the peer was the listener). The
+			// old lookup only closed the parked side, so on the backend-dialing
+			// end the backend connection leaked and its registry entry stayed
+			// behind forever.
 			if conn, ok := reg.getLocal(id); ok {
+				conn.Close()
+				reg.drop(id)
+			} else if conn, ok := reg.getRemote(id); ok {
 				conn.Close()
 				reg.drop(id)
 			}
@@ -324,11 +342,17 @@ func startLocalListeners(ctx context.Context, t *model.TunnelPair, c net.Conn, r
 				if err != nil {
 					return // listener closed: the tunnel is down
 				}
+				// Each accepted connection relays in its OWN goroutine. The
+				// old synchronous call served one connection at a time per
+				// port: while the first client sat in its read loop (a
+				// half-open SSH session is enough), every later connection
+				// queued in the kernel and starved — the port looked up but
+				// nothing flowed.
 				if m.UDP {
-					relayLocalUDP(ctx, t, c, reg, h, conn, uint32(m.Local))
+					go relayLocalUDP(ctx, t, c, reg, h, conn, uint32(m.Local))
 					continue
 				}
-				relayLocalTCP(ctx, t, c, reg, h, conn, uint32(m.Local))
+				go relayLocalTCP(ctx, t, c, reg, h, conn, uint32(m.Local))
 			}
 		}(m, listener)
 	}

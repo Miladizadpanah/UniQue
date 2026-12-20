@@ -8,19 +8,6 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 )
 
-// testEphemeralPort asks the kernel for a port nothing is listening on and
-// closes it again. The inbound save binds the port, so a hardcoded one collides
-// with whatever else runs on the machine — the live panel's own xray included.
-func testEphemeralPort() int {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0
-	}
-	port := l.Addr().(*net.TCPAddr).Port
-	l.Close()
-	return port
-}
-
 // An exported-then-imported inbound carries its customers, and the importing
 // panel already serves them on another inbound. The import used to be refused
 // outright — "Duplicate email ... already used by another client, on inbound
@@ -50,11 +37,12 @@ func TestAddInboundAttachesAnExistingAccountInsteadOfRefusing(t *testing.T) {
 	}
 
 	// The import: the same customer, on a different port, from another panel.
-	// The port must be free on THIS machine: xray itself binds it on save, so
-	// a zombie xray from an earlier test run would false-fail with
-	// "port already in use". Pick an ephemeral port.
+	// The import carries the same customer on a different port. The port is
+	// ephemeral because the save binds it and the panel's own xray can hold
+	// any fixed number.
+	port := freePortForTest(t)
 	inbound := &model.Inbound{
-		UserId: 1, Port: testEphemeralPort(), Remark: "WS-Vless",
+		UserId: 1, Port: port, Remark: "WS-Vless",
 		Protocol: model.VLESS, Enable: true,
 		Settings:       `{"clients":[{"id":"bbbbbbbb-1111-2222-3333-444444444444","email":"Dayana","enable":true,"totalGB":10737418240}]}`,
 		StreamSettings: `{"network":"ws","security":"reality"}`,
@@ -62,6 +50,9 @@ func TestAddInboundAttachesAnExistingAccountInsteadOfRefusing(t *testing.T) {
 	saved, _, err := svc.AddInbound(inbound)
 	if err != nil {
 		t.Fatalf("the import was refused for an email that already has an account: %v", err)
+	}
+	if saved.Port != port {
+		t.Fatalf("saved port = %d, want the requested %d", saved.Port, port)
 	}
 
 	// Two memberships now: the original and the one the import added.
@@ -110,4 +101,16 @@ func TestAddInboundStillRefusesAnEmailThatNamesNoAccount(t *testing.T) {
 	if _, _, err := svc.AddInbound(inbound); err == nil {
 		t.Fatal("two different entries sharing one email were accepted")
 	}
+}
+
+// freePortForTest asks the kernel for an unbound TCP port and closes it again.
+// The window is a test-only race on a port nobody else is configured to use.
+func freePortForTest(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("allocate a free port: %v", err)
+	}
+	defer ln.Close()
+	return ln.Addr().(*net.TCPAddr).Port
 }

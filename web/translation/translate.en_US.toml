@@ -688,6 +688,7 @@
 [pages.clients]
 "summaryTarget" = "Inbound"
 "sourceInbounds" = "Also on"
+"lastOnline" = "Last online"
 "existingInbound" = "existing"
 "groups" = "Groups"
 "title" = "Clients"

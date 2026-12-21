@@ -779,6 +779,7 @@
 [pages.clients]
 "summaryTarget" = "ورودی"
 "sourceInbounds" = "هم روی"
+"lastOnline" = "آخرین آنلاین"
 "existingInbound" = "موجود"
 "groups" = "گروه‌ها"
 "title" = "مشتریان"

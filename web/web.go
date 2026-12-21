@@ -543,8 +543,10 @@ func (s *Server) startTask() {
 
 	// Multi-node: poll the registered remote panels and refresh their health
 	// snapshots. A no-op when no node is registered, so single-node installs
-	// pay nothing for it.
-	s.schedule.AddJob("@every 60s", job.NewCheckNodesJob())
+	// pay nothing for it. The tick is short (2s) on purpose: the whole point of
+	// the node feature is that the hub and the node show the same usage,
+	// online state and membership within about a second, not the old minute.
+	s.schedule.AddJob("@every 2s", job.NewCheckNodesJob())
 
 	// Native tunnel engine: bring up every ENABLED tunnel this panel owns,
 	// then run the watchdog that marks a wedged link "stalled". Both are no-ops

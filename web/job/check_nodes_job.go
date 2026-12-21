@@ -28,8 +28,9 @@ func NewCheckNodesJob() *CheckNodesJob {
 // row, and for an account that lives only on a node that row was created zeroed
 // at provision and never touched again — "I used 3GB but the app says 0.0B".
 // Pulling the node's counters after every successful poll keeps the two sides'
-// numbers the same within a minute, which is what "the two sides must match"
-// means for usage.
+// numbers the same within a couple of seconds, which is what "the two sides must
+// match" means for usage. The job runs on a 2s tick (see web.go), so a node
+// that is up reports its usage to the hub almost immediately.
 func (j *CheckNodesJob) Run() {
 	var nodeService service.NodeService
 	if err := nodeService.PollAll(); err != nil {

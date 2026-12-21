@@ -94,6 +94,7 @@ func (a *NodeController) initRouter(g *gin.RouterGroup) {
 	// its own subscriptions, pointing the customer's app at the node).
 	nodes.POST("/:id/test", a.test)
 	nodes.GET("/:id/inbounds", a.nodeInbounds)
+	nodes.POST("/:id/inbounds/sync", a.syncNodeInbounds)
 	nodes.POST("/:id/ensureInbounds", a.ensureInbounds)
 	nodes.POST("/:id/addClient", a.nodeAddClient)
 	nodes.POST("/:id/delClient", a.nodeDelClient)
@@ -513,6 +514,24 @@ func (a *NodeController) nodeInbounds(c *gin.Context) {
 	}
 	inbounds, err := a.nodeService.RemoteInbounds(node)
 	jsonObj(c, inbounds, err)
+}
+
+// syncNodeInbounds forces one node's inbound list into the hub's mirror now,
+// instead of waiting for the next 60s tick. The mirror is a projection: this
+// reads the node and updates node_inbounds, it never writes to the node, so a
+// failed sync leaves the previous mirror intact and the operator can retry.
+func (a *NodeController) syncNodeInbounds(c *gin.Context) {
+	nodeID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	synced, err := a.nodeService.SyncNodeInboundsManual(nodeID)
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	jsonObj(c, gin.H{"synced": synced}, nil)
 }
 
 // ensureInbounds guarantees the node's dedicated federation inbound — ONE plain

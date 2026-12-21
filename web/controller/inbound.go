@@ -64,6 +64,11 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 	read := requirePerm(model.PermAccessInbounds)
 
 	g.GET("/list", read, a.getInbounds)
+	// The hub's projection of the inbounds that live on NODES (see
+	// NodeService.SyncNodeInbounds): read-only, never a local inbound, so it
+	// is a separate endpoint rather than a flag on /list that every other
+	// caller would have to learn to ignore.
+	g.GET("/nodeList", read, a.nodeInboundList)
 	// The reseller's own balance, for the chip the inbounds page refreshes after
 	// every operation. Gated on the read bit rather than on the role: it answers
 	// "not a reseller" for everyone else, so the page needs no branch before
@@ -496,7 +501,12 @@ func (a *InboundController) getInbounds(c *gin.Context) {
 	jsonObj(c, inbounds, nil)
 }
 
-// getInboundGroups lists the operator's inbound groups with their members.
+// nodeInboundList serves the hub's mirror of the inbounds that live on nodes
+// (NodeInboundView rows). Read-only and separate from /list so a remote inbound
+// can never be mistaken for a local one by any existing caller.
+func (a *InboundController) nodeInboundList(c *gin.Context) {
+	jsonObj(c, a.nodeService.ListNodeInbounds(), nil)
+}
 func (a *InboundController) getInboundGroups(c *gin.Context) {
 	groups, err := a.groupService.List()
 	if err != nil {

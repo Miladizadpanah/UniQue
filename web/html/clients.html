@@ -370,12 +370,12 @@
                              every membership of a customer connected over one of
                              them. A hollow lamp means this inbound saw no traffic
                              last tick; a ringed one means it did. -->
-                        <a-tooltip v-if="membership.kind === 'local'">
-                          <template slot="title">
-                            [[ membership.onlineText ]]
-                          </template>
-                          <span class="bo-mb-lamp" :class="membership.lamp"></span>
-                        </a-tooltip>
+                        <a-tooltip>
+                                                  <template slot="title">
+                                                    [[ membership.onlineText || (membership.kind === 'node' ? '{{ i18n "offline" }}' : '') ]]
+                                                  </template>
+                                                  <span class="bo-mb-lamp" :class="membership.lamp"></span>
+                                                </a-tooltip>
                         <a-tag :style="{ margin: '0' }" class="bo-proto"
                           :class="'bo-proto--' + protocolFamily(membership.protocol)">
                           <a-icon v-if="membership.kind === 'node'" type="cloud-server" style="margin-right: 3px"></a-icon>
@@ -384,8 +384,13 @@
                         <span class="bo-mb-name">[[ membership.name ]]</span>
                         <span class="bo-mb-port">:[[ membership.port ]]</span>
                         <a-tag v-if="membership.kind === 'node'" :style="{ marginLeft: '6px' }" color="blue">
-                          [[ membership.node.nodeName ]]
-                        </a-tag>
+                                                  [[ membership.node.nodeName ]]
+                                                </a-tag>
+                                                <span v-if="membership.kind === 'node' && membership.sourceInbounds && membership.sourceInbounds.length"
+                                                  :style="{ marginLeft: '8px', fontSize: '12px', color: 'var(--text-3)' }">
+                                                  {{ i18n "pages.clients.sourceInbounds" }}
+                                                  <a-tag v-for="(s, i) in membership.sourceInbounds" :key="i" size="small">[[ s ]]</a-tag>
+                                                </span>
                       </div>
 
                       <!-- What the operator hands the customer FOR THIS
@@ -1165,9 +1170,56 @@
       // One descriptor for every membership in the expanded account row.
       // Local and node memberships then share the same usage and action
       // rendering; their unavailable backend operations are simply absent.
-      membershipRows(row) {
+      // Node memberships report the same up/down pair as local memberships. The local
+      // all-time counter is omitted for a node instead of
+      // being replaced by a made-up zero.
+      timeAgo(ms) {
+        if (!ms) return '';
+        const s = Math.floor(Date.now() / 1000 - ms / 1000);
+        if (s < 60) return s + 's';
+        if (s < 3600) return Math.floor(s / 60) + 'm';
+        if (s < 86400) return Math.floor(s / 3600) + 'h';
+        return Math.floor(s / 86400) + 'd';
+      },
+      // What the customer can use for THIS node membership. The link when the
+      // protocol can generate one, plus the credential VPN's own fields (the
+      // node returns them in the membership read; the old code only passed the
+      // link, so L2TP/SSTP/OpenVPN rows showed nothing usable).
+      nodeCredentials(node) {
         const out = [];
-        this.accountInbounds(row).forEach(record => {
+        if (node.link) {
+          out.push({
+            label: '{{ i18n "pages.clients.shareLink" }}',
+            short: '{{ i18n "pages.clients.shareLinkShort" }}',
+            value: String(node.link),
+            key: 'link',
+          });
+        }
+        const credentialProtocols = [Protocols.L2TP, Protocols.PPTP, Protocols.OPENVPN,
+          Protocols.OPENCONNECT, Protocols.SSTP, Protocols.IKEV2, Protocols.SSH];
+        if (credentialProtocols.indexOf(node.protocol) === -1) return out;
+        if (node.server) {
+          out.push({
+            label: 'HOST',
+            short: 'HOST',
+            value: node.port ? (node.server + ':' + node.port) : String(node.server),
+            key: 'server',
+          });
+        }
+        if (node.username && !node.hideUserPass) {
+          out.push({ label: 'USERNAME', short: 'USER', value: String(node.username), key: 'username' });
+        }
+        if (node.password) {
+          out.push({ label: 'PASSWORD', short: 'PASS', value: String(node.password), key: 'password' });
+        }
+        if (node.psk) {
+          out.push({ label: 'PSK', short: 'PSK', value: String(node.psk), key: 'psk' });
+        }
+        return out;
+      },
+      membershipRows(row) {
+              const out = [];
+              this.accountInbounds(row).forEach(record => {
           this.accountClientIn(row, record).forEach(client => {
             const up = this.getInboundUpStats(record, client.email);
             const down = this.getInboundDownStats(record, client.email);
@@ -1214,14 +1266,13 @@
             protocol: node.protocol,
             port: node.port,
             enabled: !!node.enable,
-            lamp: node.enable ? 'on' : 'off',
-            onlineText: '',
-            credentials: node.link ? [{
-              label: '{{ i18n "pages.clients.shareLink" }}',
-              short: '{{ i18n "pages.clients.shareLinkShort" }}',
-              value: String(node.link),
-              key: 'link',
-            }] : [],
+            lamp: node.online ? 'on' : 'off',
+                        onlineText: node.lastOnline ? ('{{ i18n "pages.clients.lastOnline" }}: ' + this.timeAgo(node.lastOnline)) : '',
+                        credentials: this.nodeCredentials(node),
+                        // The hub-side memberships of the same account, when it has any:
+                        // the source leg of the path (added here first, node leg added
+                        // later) or an explicit "none here" when the account is node-only.
+                        sourceInbounds: (row.memberships || []).map(m => m.remark || ('#' + m.inboundId + ':' + m.port)),
             up: up,
             down: down,
             used: up + down,

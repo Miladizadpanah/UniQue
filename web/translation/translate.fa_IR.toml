@@ -543,6 +543,15 @@
 
 "panelUpdate" = "به‌روزرسانی پنل"
 [pages.inbounds]
+"nodeInboundsTitle" = "ورودی‌های گره"
+"nodeInboundsRefresh" = "به‌روزرسانی اکنون"
+"nodeInboundsEmpty" = "هنوز برای گره‌ای ورودی وجود ندارد. پس از پولینگ گره، همین‌جا نمایش داده می‌شود."
+"nodeInboundsNode" = "گره"
+"nodeInboundsInbound" = "ورودی"
+"nodeInboundsProtocol" = "پروتکل"
+"nodeInboundsPort" = "پورت"
+"nodeInboundsOnline" = "آنلاین"
+"nodeInboundsSynced" = "آخرین همگام‌سازی"
 "addGroups" = "افزودن گروه"
 "allInbounds" = "همه ورودی‌ها"
 "address" = "آدرس"
@@ -769,6 +778,8 @@
 
 [pages.clients]
 "summaryTarget" = "ورودی"
+"sourceInbounds" = "هم روی"
+"existingInbound" = "موجود"
 "groups" = "گروه‌ها"
 "title" = "مشتریان"
 "add" = "افزودن مشتری"

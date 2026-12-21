@@ -83,6 +83,7 @@ func initModels() error {
 		// Per-node CPU/RAM/Net gauge samples: one row per beat (push or poll),
 		// pruned by the retention job. Purely additive; an old binary ignores it.
 		&model.NodeMetrics{},
+		&model.NodeInbound{},
 		// Per-tunnel health events: one row per state transition the watchdog
 		// records (up -> stalled, link-test result, ...), pruned to the most
 		// recent N per tunnel. Purely additive; an old binary ignores it.

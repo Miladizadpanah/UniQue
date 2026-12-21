@@ -49,4 +49,11 @@ func (j *CheckNodesJob) Run() {
 	// inbounds, stops being listed (or stops pointing at the wrong inbound)
 	// within one poll — the hub-side half of "the two sides match".
 	nodeService.ReconcileNodeAccountsWithRemote()
+	// Same tick, one read more: mirror the node's inbound list onto the source
+	// panel, so an inbound created on the destination appears here without a
+	// manual clone and disappears when the node drops it. A node that is down
+	// keeps its mirror; the log line says which.
+	if synced, failed := nodeService.SyncAllNodeInbounds(); failed > 0 || synced == 0 {
+		logger.Info("node inbound mirror: ", synced, " node(s) synced, ", failed, " failed")
+	}
 }

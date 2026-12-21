@@ -457,6 +457,15 @@
 
 [pages.inbounds]
 "title" = "Inbounds"
+"nodeInboundsTitle" = "Node inbounds"
+"nodeInboundsRefresh" = "Refresh now"
+"nodeInboundsEmpty" = "No inbounds on nodes yet. They appear here automatically once the node is polled."
+"nodeInboundsNode" = "Node"
+"nodeInboundsInbound" = "Inbound"
+"nodeInboundsProtocol" = "Protocol"
+"nodeInboundsPort" = "Port"
+"nodeInboundsOnline" = "Online"
+"nodeInboundsSynced" = "Last sync"
 "addGroups" = "Add Groups"
 "allInbounds" = "All inbounds"
 "clientGroups" = "Client Groups"
@@ -678,6 +687,8 @@
 
 [pages.clients]
 "summaryTarget" = "Inbound"
+"sourceInbounds" = "Also on"
+"existingInbound" = "existing"
 "groups" = "Groups"
 "title" = "Clients"
 "add" = "Add Client"

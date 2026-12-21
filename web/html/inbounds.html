@@ -700,12 +700,56 @@
                       </a-popover>
                     </template>
                   </a-table-sortable>
-                </a-space>
-              </a-card>
-            </a-col>
-          </a-row>
-        </transition>
-      </a-spin>
+                                  <!-- Inbounds that live on NODES: the hub's mirror of what each
+                                       destination reports (NodeService.SyncNodeInbounds). Read-only
+                                       on purpose — they belong to the node's own core, so there is
+                                       no edit/delete here and no core reload. The lamp is green
+                                       when at least one of this inbound's node-hosted accounts is
+                                       connected right now. -->
+                                  <a-card :title="i18n 'pages.inbounds.nodeInboundsTitle'" :style="{ marginTop: '16px' }">
+                                    <a-button size="small" :loading="nodeInboundsLoading"
+                                      @click="loadNodeInbounds" style="margin-bottom: 8px">
+                                      <a-icon type="sync"></a-icon> {{ i18n "pages.inbounds.nodeInboundsRefresh" }}
+                                    </a-button>
+                                    <div v-if="!nodeInbounds.length" style="padding: 12px 0; color: var(--text-3)">
+                                      {{ i18n "pages.inbounds.nodeInboundsEmpty" }}
+                                    </div>
+                                    <table v-else class="bo-table" style="width: 100%; border-collapse: collapse">
+                                      <thead>
+                                        <tr style="text-align: left; border-bottom: 1px solid var(--border)">
+                                          <th style="padding: 8px">{{ i18n "pages.inbounds.nodeInboundsNode" }}</th>
+                                          <th style="padding: 8px">{{ i18n "pages.inbounds.nodeInboundsInbound" }}</th>
+                                          <th style="padding: 8px">{{ i18n "pages.inbounds.nodeInboundsProtocol" }}</th>
+                                          <th style="padding: 8px">{{ i18n "pages.inbounds.nodeInboundsPort" }}</th>
+                                          <th style="padding: 8px">{{ i18n "pages.inbounds.nodeInboundsOnline" }}</th>
+                                          <th style="padding: 8px">{{ i18n "pages.inbounds.nodeInboundsSynced" }}</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        <tr v-for="n in nodeInbounds" :key="n.id"
+                                          style="border-bottom: 1px solid var(--border)">
+                                          <td style="padding: 8px">[[ n.nodeName ]]</td>
+                                          <td style="padding: 8px">
+                                            <a-badge :status="nodeInboundLamp(n)" />
+                                            [[ nodeInboundLabel(n) ]]
+                                            <a-tag v-if="!n.enable" size="small">{{ i18n "disabled" }}</a-tag>
+                                          </td>
+                                          <td style="padding: 8px">[[ n.protocol ]]</td>
+                                          <td style="padding: 8px">[[ n.port ]]</td>
+                                          <td style="padding: 8px">[[ n.onlineCount ]]</td>
+                                          <td style="padding: 8px">
+                                            [[ n.lastSeen ? (Math.floor(Date.now() / 1000) - Math.floor(n.lastSeen / 1000)) + 's' : '-' ]]
+                                          </td>
+                                        </tr>
+                                      </tbody>
+                                    </table>
+                                  </a-card>
+                                  </a-space>
+                                </a-card>
+                              </a-col>
+                            </a-row>
+                          </transition>
+                        </a-spin>
     <!-- Inbound groups. A saved view over the list: create one from a selection,
          rename it, nest it inside another group, copy it and delete it. Deleting a
          group never deletes an inbound - the rows just fall out of the saved view. -->
@@ -970,6 +1014,11 @@
       },
       inbounds: [],
       dbInbounds: [],
+      // The hub's mirror of the inbounds that live on NODES (read-only, see
+      // NodeService.SyncNodeInbounds). Fetched alongside the local list; a
+      // node that is simply down keeps the last mirror it had.
+      nodeInbounds: [],
+      nodeInboundsLoading: false,
       // Clone-to-node: the operator's target-node picker + remark. The clone
       // request is posted when the modal's confirm is clicked; the per-account
       // result is reported as a toast (full or partial).
@@ -1290,22 +1339,44 @@
         if (msg && msg.success && Array.isArray(msg.obj)) this.groups = msg.obj;
       },
       async getDBInbounds() {
-        this.refreshing = true;
-        const msg = await HttpUtil.get('/panel/api/inbounds/list');
-        if (!msg.success) {
-          this.refreshing = false;
-          return;
-        }
+              this.refreshing = true;
+              const msg = await HttpUtil.get('/panel/api/inbounds/list');
+              if (!msg.success) {
+                this.refreshing = false;
+                return;
+              }
 
-        await this.getLastOnlineMap();
-        await this.getOnlineUsers();
-        await this.getOnlineMemberships();
+              await this.getLastOnlineMap();
+              await this.getOnlineUsers();
+              await this.getOnlineMemberships();
 
-        this.setInbounds(msg.obj);
-        setTimeout(() => {
-          this.refreshing = false;
-        }, 500);
-      },
+              this.setInbounds(msg.obj);
+              // Node-hosted inbounds: the mirror refreshed by the 60s job, pulled
+              // here so the page is correct without a reload. Failure is silent —
+              // the local list above is unaffected.
+              this.loadNodeInbounds();
+              setTimeout(() => {
+                this.refreshing = false;
+              }, 500);
+            },
+            async loadNodeInbounds() {
+              if (this.nodeInboundsLoading) return;
+              this.nodeInboundsLoading = true;
+              try {
+                const msg = await HttpUtil.get('/panel/api/inbounds/nodeList');
+                if (msg && msg.success) this.nodeInbounds = msg.obj || [];
+              } catch (e) {
+                // keep the previous mirror
+              }
+              this.nodeInboundsLoading = false;
+            },
+            nodeInboundLamp(rec) {
+              if (!rec.enable) return 'warning';
+              return rec.onlineCount > 0 ? 'success' : 'default';
+            },
+            nodeInboundLabel(rec) {
+              return rec.remark || rec.tag || (rec.protocol + ':' + rec.port);
+            },
       // Re-reads the caller's own reseller balance after anything that can move it.
       // Deliberately failure-tolerant: the chip is informational, the server is what
       // actually refuses an over-spend, and an operation that just succeeded must not

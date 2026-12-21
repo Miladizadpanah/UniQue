@@ -2286,6 +2286,18 @@ type NodeOption struct {
 	// Error carries the node's own answer when it could not be reached, so the
 	// form can show the reason rather than a generic "offline".
 	Error string `json:"error,omitempty"`
+	// AllInbounds is every enabled inbound on the node, mintable or not. The
+	// form can offer an existing mtproxy/wireguard inbound to attach the
+	// accounts that already live there; Inbounds stays the mintable subset that
+	// can also be given a new credential.
+	AllInbounds []NodeInboundOption `json:"allInbounds"`
+}
+
+// NodeInboundOption is one inbound in the client form's node list plus the
+// answer to "can this panel mint a new account on it?".
+type NodeInboundOption struct {
+	model.Inbound
+	Mintable bool `json:"mintable"`
 }
 
 // NodeInboundOptions lists the client form's remote groups: every node the panel
@@ -2335,13 +2347,19 @@ func (s *NodeService) NodeInboundOptions() []NodeOption {
 				return
 			}
 			kept := make([]model.Inbound, 0, len(inbounds))
+			all := make([]NodeInboundOption, 0, len(inbounds))
 			for j := range inbounds {
-				if inbounds[j].Enable && nodeMintable(inbounds[j].Protocol) {
+				if !inbounds[j].Enable {
+					continue
+				}
+				all = append(all, NodeInboundOption{Inbound: inbounds[j], Mintable: nodeMintable(inbounds[j].Protocol)})
+				if nodeMintable(inbounds[j].Protocol) {
 					kept = append(kept, inbounds[j])
 				}
 			}
+			opt.AllInbounds = all
 			opt.Inbounds = kept
-			if len(kept) == 0 {
+			if len(all) == 0 {
 				// Reachable, but nothing on it can hold an account yet. The form
 				// offers "prepare this node", which creates the two federation
 				// inbounds (EnsureFedInbounds) and reloads this list.
@@ -2571,6 +2589,58 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 		}
 		if !node.PairingApproved {
 			return common.NewError("node", node.Name, "has not approved this panel's connection request")
+		}
+		// A non-mintable inbound (mtproxy, wireguard, ...) cannot be given a new
+		// credential, but the account may already exist there: attach it instead
+		// of failing. This is what makes a node-side inbound selectable and useful
+		// from the hub without a clone.
+		inbounds, ierr := s.RemoteInbounds(node)
+		if ierr != nil {
+			return fmt.Errorf("node %s: %v", node.Name, ierr)
+		}
+		remoteInbound := (*model.Inbound)(nil)
+		for i := range inbounds {
+			if inbounds[i].Id == r.RemoteInboundId {
+				remoteInbound = &inbounds[i]
+				break
+			}
+		}
+		if remoteInbound == nil {
+			return fmt.Errorf("node %s: inbound %d no longer exists; reopen this form to refresh the node's inbound list", node.Name, r.RemoteInboundId)
+		}
+		if !nodeMintable(remoteInbound.Protocol) {
+			clients, cerr := s.RemoteClients(node, r.RemoteInboundId)
+			if cerr != nil {
+				return fmt.Errorf("node %s: %v", node.Name, cerr)
+			}
+			adopted := false
+			for _, c := range clients {
+				if !strings.EqualFold(strings.TrimSpace(c.Email), email) {
+					continue
+				}
+				snapshot, _ := json.Marshal(remoteInbound)
+				na := &model.NodeAccount{
+					NodeId:          node.Id,
+					RemoteInboundId: r.RemoteInboundId,
+					Email:           c.Email,
+					ClientId:        c.ID,
+					SubId:           subId,
+					TotalGB:         c.TotalGB,
+					ExpiryTime:      c.ExpiryTime,
+					InboundSnapshot: string(snapshot),
+				}
+				if _, serr := s.SaveNodeAccount(na); serr != nil {
+					return serr
+				}
+				s.hubAccountForNode(c.Email, subId, c.TotalGB, c.ExpiryTime, c.Enable)
+				adopted = true
+				break
+			}
+			if !adopted {
+				return fmt.Errorf("node %s: inbound %d (%s) cannot provision accounts and %s is not on it; create the account on the node first or pick an inbound this panel can mint",
+					node.Name, r.RemoteInboundId, remoteInbound.Protocol, email)
+			}
+			continue
 		}
 		req := NodeClientCreate{
 			InboundId:  r.RemoteInboundId,

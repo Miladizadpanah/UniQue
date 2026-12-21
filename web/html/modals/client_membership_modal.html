@@ -249,6 +249,7 @@
             <a-checkbox :value="ib.inboundId">
               [[ ib.remark || ('#' + ib.inboundId) ]]
               <a-tag>[[ ib.protocol ]]</a-tag>
+                    <a-tag v-if="ib.mintable === false" color="orange">{{ i18n "pages.clients.existingInbound" }}</a-tag>
               <span class="bo-dim">:[[ ib.port ]]</span>
             </a-checkbox>
           </div>
@@ -310,12 +311,13 @@
                    ticks on every other. One checkbox with an explicit add/remove
                    keeps a single cross-node selection list. -->
               <div v-if="opt.state === 'ready'" :style="{ width: '100%' }">
-                <div class="bo-cf-ib" v-for="ib in opt.inbounds" :key="opt.node.id + '-' + ib.id"
+                <div class="bo-cf-ib" v-for="ib in (opt.allInbounds && opt.allInbounds.length ? opt.allInbounds : opt.inbounds)" :key="opt.node.id + '-' + ib.id"
                   :class="{ on: clientMembershipModal.nodeSelected.includes(opt.node.id + ':' + ib.id) }">
                   <a-checkbox :checked="clientMembershipModal.nodeSelected.includes(opt.node.id + ':' + ib.id)"
                     @change="e => clientMembershipModal.toggleNodeRef(opt.node.id + ':' + ib.id, e.target.checked)">
                     [[ ib.remark || ib.tag || ('#' + ib.id) ]]
                     <a-tag>[[ ib.protocol ]]</a-tag>
+                    <a-tag v-if="ib.mintable === false" color="orange">{{ i18n "pages.clients.existingInbound" }}</a-tag>
                     <span class="bo-dim">:[[ ib.port ]]</span>
                   </a-checkbox>
                 </div>

@@ -360,9 +360,11 @@ func (m *Manager) start(t *model.TunnelPair) error {
 		}
 	}()
 
-	// A server start waits for its listener: a busy port, a bad
-	// certificate or a malformed address is a real configuration failure
-	// and the UI needs the concrete error, not a row that briefly says up.
+	// The wire role is derived from Direction, never read from the stored
+	// Role column: that column is a compatibility mirror of an older binary's
+	// model, and a row edited through the Direct/Reverse UI updates Direction
+	// only. Deriving here is what makes a Direct tunnel actually dial.
+	t.Normalize()
 	if t.Role == model.TunnelRoleServer {
 		select {
 		case err := <-h.ready:
@@ -434,6 +436,8 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 		return errors.New("udp is a forwarded-port mode, not a standalone tunnel transport; use tcp, tcp-tls, ws, or wss")
 	}
 	reg := newStreamReg()
+	// Same derivation as start(): Direction decides, Role is the mirror.
+	t.Normalize()
 	if t.Role == model.TunnelRoleServer {
 		return m.runServerChain(ctx, t, h, token, reg)
 	}

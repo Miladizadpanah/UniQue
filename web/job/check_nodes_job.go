@@ -49,4 +49,15 @@ func (j *CheckNodesJob) Run() {
 	// inbounds, stops being listed (or stops pointing at the wrong inbound)
 	// within one poll — the hub-side half of "the two sides match".
 	nodeService.ReconcileNodeAccountsWithRemote()
+	// Same tick, the inbound mirror: whatever the node lists is what this panel
+	// offers as a choice, and an inbound added (or deleted) on the destination
+	// follows here within one tick. It runs after the reconcile so an account
+	// adopted on the node in this pass already has its inbound mirrored.
+	//
+	// Every inbound is mirrored, including the protocols the federation API
+	// cannot provision (mtproxy, wireguard, …) — an operator-built inbound on
+	// the destination must still be visible on the source.
+	if synced, failed := nodeService.SyncAllNodeInbounds(); failed > 0 {
+		logger.Warning("node inbound mirror: synced ", synced, ", failed ", failed)
+	}
 }

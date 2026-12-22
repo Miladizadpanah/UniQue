@@ -254,6 +254,20 @@
                     </div>
                   </template>
 
+                  <!-- Live throughput, immediately before the last-seen stamp:
+                       the operator's "is this account moving right now, and how
+                       fast". The endpoint answers bytes/second keyed by the
+                       lowercased email; an account with no sample yet (the core
+                       just restarted, or it is idle) renders a dash rather than
+                       a misleading 0 B/s. -->
+                  <template slot="rateCol" slot-scope="text, row">
+                    <span v-if="rateOf(row.email)" class="num bo-lg-rate">
+                      <span class="bo-lg-rate-up">&uarr;[[ fmtRate(rateOf(row.email).upBps) ]]</span>
+                      <span class="bo-lg-rate-down">&darr;[[ fmtRate(rateOf(row.email).downBps) ]]</span>
+                    </span>
+                    <span v-else class="bo-lg-seen">—</span>
+                  </template>
+
                   <template slot="seenCol" slot-scope="text, row">
                     <span class="bo-lg-seen" :class="{ 'bo-lg-seen--live': isClientOnline(row.email) }">
                       [[ lastSeen(row) ]]
@@ -370,7 +384,13 @@
                              every membership of a customer connected over one of
                              them. A hollow lamp means this inbound saw no traffic
                              last tick; a ringed one means it did. -->
-                        <a-tooltip v-if="membership.kind === 'local'">
+                        <!-- The same lamp a local membership carries, fed from
+                             the node's own last-online stamp: ringed = this
+                             node's inbound is the one carrying the connection
+                             right now, hollow = it is not. The node read model
+                             answers it per membership, exactly like the local
+                             one, instead of "the account is live somewhere". -->
+                        <a-tooltip>
                           <template slot="title">
                             [[ membership.onlineText ]]
                           </template>
@@ -631,6 +651,9 @@
       // indexes it once per refresh rather than scanning it per rendered block.
       onlineMemberships: [],
       lastOnlineMap: {},
+      // Live per-account throughput in bytes/second, keyed by lowercased email.
+      // Replaced wholesale on every refresh: a stale rate is worse than none.
+      rateMap: {},
       expireDiff: 0,
       trafficDiff: 0,
       remarkModel: '-ieo',
@@ -692,11 +715,15 @@
           title, key, scopedSlots: { customRender: slot },
         }, extra || {});
         return [
-          col('email', '{{ i18n "pages.clients.email" }}', 'accountCol', { width: 230 }),
-          col('used', '{{ i18n "pages.clients.quota" }}', 'dataCol', { width: 170 }),
-          col('expiry', '{{ i18n "pages.clients.expiry" }}', 'expiresCol', { width: 150 }),
+          col('email', '{{ i18n "pages.clients.email" }}', 'accountCol', { width: 190 }),
+          col('used', '{{ i18n "pages.clients.quota" }}', 'dataCol', { width: 148 }),
+          col('expiry', '{{ i18n "pages.clients.expiry" }}', 'expiresCol', { width: 128 }),
           col('inbounds', '{{ i18n "pages.clients.inbounds" }}', 'servingCol'),
-          col('lastOnline', '{{ i18n "lastOnline" }}', 'seenCol', { width: 100 }),
+          // Live rate, immediately before the last-seen stamp: the operator's
+          // "is this account moving right now, and how fast" question, which
+          // the cumulative quota column cannot answer.
+          col('rate', '{{ i18n "pages.clients.rate" }}', 'rateCol', { width: 132 }),
+          col('lastOnline', '{{ i18n "lastOnline" }}', 'seenCol', { width: 84 }),
           // 104 fitted a switch and a menu button. The Account Info button made three
           // controls, which overflowed the cell and gave the whole table a horizontal
           // scrollbar. Measured, not guessed: switch 28 + gap 6 + button 24 + gap 6 +
@@ -863,6 +890,20 @@
         const all = this.servingAll(row);
         return all.slice(this.shownMemberships(row).length);
       },
+      // rateOf reads the live rate for one account. Keyed the way the endpoint
+      // keys it (lowercased, trimmed email), since the row's email is the
+      // operator's own spelling.
+      rateOf(email) {
+        if (!email) return null;
+        return this.rateMap[String(email).trim().toLowerCase()] || null;
+      },
+      // fmtRate renders a bytes/second value in the same units the rest of the
+      // page uses, without the extra decimal an idle account would show.
+      fmtRate(bps) {
+        const v = Number(bps) || 0;
+        if (v <= 0) return '0';
+        return SizeFormatter.sizeFormat(v) + '/s';
+      },
       lastSeen(row) {
         if (this.isClientOnline(row.email)) return '{{ i18n "online" }}';
         const ts = this.getLastOnline(row.email);
@@ -924,14 +965,16 @@
       // shadowing it made every rendered row fire two requests and then format a
       // Promise as a date.
       async loadOnlineState() {
-        const [onlines, memberships, last] = await Promise.all([
+        const [onlines, memberships, last, rates] = await Promise.all([
           HttpUtil.post('/panel/api/inbounds/onlines'),
           HttpUtil.post('/panel/api/inbounds/onlineMemberships'),
           HttpUtil.post('/panel/api/inbounds/lastOnline'),
+          HttpUtil.post('/panel/api/inbounds/clientRates'),
         ]);
         if (onlines && onlines.success) this.onlineClients = onlines.obj || [];
         if (memberships && memberships.success) this.onlineMemberships = memberships.obj || [];
         if (last && last.success) this.lastOnlineMap = last.obj || {};
+        if (rates && rates.success) this.rateMap = rates.obj || {};
       },
       async refreshResellerBalance() {
         if (!RESELLER.isReseller) return;
@@ -1214,14 +1257,43 @@
             protocol: node.protocol,
             port: node.port,
             enabled: !!node.enable,
-            lamp: node.enable ? 'on' : 'off',
-            onlineText: '',
-            credentials: node.link ? [{
-              label: '{{ i18n "pages.clients.shareLink" }}',
-              short: '{{ i18n "pages.clients.shareLinkShort" }}',
-              value: String(node.link),
-              key: 'link',
-            }] : [],
+            // The node's OWN stamp for this membership decides the lamp — the
+            // same per-inbound semantics the local lamp has. `online` comes
+            // windowed from the hub's node read model; a dimmed (disabled)
+            // membership can never read as connected.
+            lamp: (node.enable && node.online) ? 'on' : 'off',
+            onlineText: (node.enable && node.online)
+              ? '{{ i18n "online" }}'
+              : (node.lastOnline
+                  ? IntlUtil.formatAgo(new Date(node.lastOnline))
+                  : '{{ i18n "pages.clients.summaryNever" }}'),
+            credentials: (function () {
+              const creds = [];
+              // Username/password VPNs: the fields a customer types into their
+              // VPN client, served straight from the node read model.
+              if (node.username) {
+                creds.push({ label: '{{ i18n "username" }}', short: '{{ i18n "username" }}',
+                             value: String(node.username), key: 'user' });
+              }
+              if (node.password) {
+                creds.push({ label: '{{ i18n "password" }}', short: '{{ i18n "password" }}',
+                             value: String(node.password), key: 'pass' });
+              }
+              if (node.psk) {
+                creds.push({ label: 'PSK', short: 'PSK', value: String(node.psk), key: 'psk' });
+              }
+              // Server:port, so the operator sees where this membership dials.
+              if (node.server) {
+                creds.push({ label: '{{ i18n "pages.clients.inbounds" }}', short: 'IP',
+                             value: node.server + ':' + node.port, key: 'srv' });
+              }
+              if (node.link) {
+                creds.push({ label: '{{ i18n "pages.clients.shareLink" }}',
+                             short: '{{ i18n "pages.clients.shareLinkShort" }}',
+                             value: String(node.link), key: 'link' });
+              }
+              return creds;
+            })(),
             up: up,
             down: down,
             used: up + down,

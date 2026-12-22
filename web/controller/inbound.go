@@ -153,6 +153,10 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 	g.POST("/onlines", read, a.onlines)
 	g.POST("/onlineMemberships", read, a.onlineMemberships)
 	g.POST("/lastOnline", read, a.lastOnline)
+	// Live per-account throughput (bytes/second). Same read permission as the
+	// online and last-online surfaces: it describes the same population of
+	// clients, and its answer is filtered to the caller's own accounts below.
+	g.POST("/clientRates", read, a.clientRates)
 	g.POST("/updateClientTraffic/:email", requirePerm(model.PermEditClient), ownsClient, a.updateClientTraffic)
 	g.POST("/:id/delClientByEmail/:email", requirePerm(model.PermDeleteClient), owns, a.delInboundClientByEmail)
 	g.GET("/:id/ovpn/:proto", read, owns, a.downloadOvpn)
@@ -2727,6 +2731,57 @@ func (a *InboundController) onlineMemberships(c *gin.Context) {
 				continue
 			}
 			out = append(out, pair)
+		}
+	}
+	jsonObj(c, out, nil)
+}
+
+// clientRates answers the Clients page's live-throughput column: every
+// account's current bytes/second, keyed by the lowercased email the page
+// already keys its rows on.
+//
+// The read is filtered the same way lastOnline and onlines are, so a reseller
+// never learns the rate of an account they do not own. A rate is only ever a
+// live gauge held in process memory, so an empty answer is normal right after
+// a restart (one sample cannot make a delta) and the page renders "—".
+func (a *InboundController) clientRates(c *gin.Context) {
+	rates := service.ClientRates()
+	user := session.GetLoginUser(c)
+	if user == nil {
+		jsonObj(c, map[string]service.ClientRate{}, nil)
+		return
+	}
+	if user.IsSuperAdmin {
+		jsonObj(c, rates, nil)
+		return
+	}
+	// Same ownership rules as lastOnline above, and the same fail-closed
+	// behaviour: a reseller is scoped to the accounts they created, an admin to
+	// the ones on inbounds they hold, and an ownership lookup that cannot be
+	// resolved yields nothing rather than everything.
+	out := make(map[string]service.ClientRate, len(rates))
+	if user.IsReseller {
+		owned, oerr := resellerService.OwnedEmails(user.Id)
+		if oerr != nil {
+			jsonObj(c, map[string]service.ClientRate{}, nil)
+			return
+		}
+		for email, r := range rates {
+			if owned[strings.ToLower(email)] {
+				out[email] = r
+			}
+		}
+		jsonObj(c, out, nil)
+		return
+	}
+	access, oerr := accessService.ClientEmailAccess()
+	if oerr != nil {
+		jsonObj(c, map[string]service.ClientRate{}, nil)
+		return
+	}
+	for email, r := range rates {
+		if access[email][user.Id] {
+			out[email] = r
 		}
 	}
 	jsonObj(c, out, nil)

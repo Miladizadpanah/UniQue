@@ -1119,3 +1119,38 @@ type NodeAccount struct {
 
 // TableName pins the table name.
 func (NodeAccount) TableName() string { return "node_accounts" }
+
+// NodeInbound mirrors ONE inbound that lives on a remote node this panel is
+// federated with. It is a MIRROR, not a projection: the node owns the inbound,
+// and the hub only keeps enough of it to render the Inbounds page (and the
+// per-client membership pills) without dialling the node on every page load.
+//
+// Why a table instead of an on-demand read: the Clients page asks "which
+// inbounds is this account served on" for every row at once, and a hub with a
+// dozen nodes would make a dozen HTTP calls per page render. A mirrored row
+// makes that a local join.
+//
+// The mirror covers EVERY inbound the node lists, including protocols that
+// cannot be provisioned through the federation API at all (mtproxy, wireguard,
+// ...). The earlier design only mirrored inbounds the hub had itself created,
+// which is why an inbound the operator built by hand on the destination never
+// appeared on the source as a choice.
+type NodeInbound struct {
+	Id     int `json:"id" gorm:"primaryKey;autoIncrement"`
+	NodeId int `json:"nodeId" gorm:"index:idx_node_inbound,unique"`
+	// RemoteInboundId is the inbound's id ON THE NODE. It is never a local
+	// inbound id and must not be used as one.
+	RemoteInboundId int    `json:"remoteInboundId" gorm:"index:idx_node_inbound,unique"`
+	Tag             string `json:"tag"`
+	Remark          string `json:"remark"`
+	Protocol        string `json:"protocol"`
+	Port            int    `json:"port"`
+	Enable          bool   `json:"enable"`
+	// LastSeen is when the last successful sync reported this inbound. The
+	// sync deletes rows the node no longer lists, so a deleted destination
+	// inbound disappears from the source instead of lingering as a dead choice.
+	LastSeen int64 `json:"lastSeen"`
+}
+
+// TableName pins the table name.
+func (NodeInbound) TableName() string { return "node_inbounds" }

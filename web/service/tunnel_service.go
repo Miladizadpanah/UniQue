@@ -81,6 +81,10 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 		return nil, ErrTunnelName
 	}
 	t.Name = strings.TrimSpace(t.Name)
+	// Direction is the operator's choice; Role is derived from it. A caller
+	// that filled only Role (an older form, a script, an imported row) gets
+	// Direction recovered instead of silently flipping the tunnel.
+	t.Normalize()
 	if err := s.validate(t); err != nil {
 		return nil, err
 	}
@@ -93,9 +97,6 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 		t.UpdatedAt = t.CreatedAt
 		if t.Transport == "" {
 			t.Transport = model.TunnelTransportTCP
-		}
-		if t.Role == "" {
-			t.Role = model.TunnelRoleClient
 		}
 		// New rows are enabled by default; without this the UI showed a
 		// freshly saved tunnel as "disabled" until the operator pressed
@@ -123,9 +124,10 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 		// for that approval in the background (the save must not block on the
 		// peer), and keep the row's peer_request_state current so the
 		// dashboard shows where the handshake stands.
-		if t.Role == model.TunnelRoleClient {
-			go s.requestPeerApproval(t)
-		}
+		// Either direction needs the peer's operator to build their half:
+		// a Direct tunnel's peer LISTENS, a Reverse tunnel's peer DIALS, and
+		// in both cases the peer owns half of the pair. Ask for it.
+		go s.requestPeerApproval(t)
 	} else {
 		// Load the stored row first. An edit must preserve the enable flag
 		// (the UI does not send it) and must not rotate the token unless the
@@ -184,7 +186,7 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 		// (requester, name), so a repeat ask refreshes its row instead of
 		// stacking duplicates — and a stale decision (a tunnel deleted over
 		// there) reopens. The up-to-date answer lands back on this row.
-		if t.Role == model.TunnelRoleClient && t.Enable {
+		if t.Enable {
 			go s.requestPeerApproval(t)
 		}
 	}
@@ -490,13 +492,26 @@ func (s *TunnelService) DecideTunnelRequest(id int, approve bool, note string) (
 		}
 		return req.ScrubToken(), nil
 	}
-	// Build the destination's half. The bind is 0.0.0.0 on the port the
-	// requester dials (the peer address in the request is where the CLIENT
-	// is, not where this panel listens); a specific host would only matter
-	// for a multi-homed panel, and 0.0.0.0 always works.
+	// Build the destination's half. Direction decides what this panel does:
+	//
+	//	Reverse — the requester dials in, so THIS panel is the listener: bind
+	//	          0.0.0.0 on the port the requester named.
+	//	Direct  — the requester dials OUT to a listener here, so THIS panel
+	//	          must still listen, on the same port. The difference is which
+	//	          side is the Iran box, and that is the operator's own view of
+	//	          its row, not something the requester can dictate.
+	//
+	// Either way the peer's half listens on the port the requester asked for,
+	// and the requester's own row holds the dialer when it is a Direct tunnel
+	// it initiates. A specific bind host would only matter for a multi-homed
+	// panel; 0.0.0.0 always works.
+	dir := model.TunnelDirection(req.Direction)
+	if dir != model.TunnelDirectionDirect && dir != model.TunnelDirectionReverse {
+		dir = model.TunnelDirectionReverse
+	}
 	row := &model.TunnelPair{
 		Name:           req.Name,
-		Role:           model.TunnelRoleServer,
+		Direction:      dir,
 		Transport:      model.TunnelTransport(req.Transport),
 		ServerAddr:     model.TunnelAddr{Host: "0.0.0.0", Port: req.PeerPort},
 		ForwardedPorts: req.ForwardedPorts,
@@ -560,6 +575,10 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 			"transport":      string(t.Transport),
 			"tuning":         t.Tuning,
 			"forwardedPorts": t.ForwardedPorts,
+			// The direction travels with the request: the peer builds its
+			// half with the same meaning, so a Direct tunnel does not become
+			// a Reverse one on the other side.
+			"direction": string(t.Direction),
 		}
 		var created model.TunnelRequest
 		if err := nodeAPIRoundTrip(node, "POST", nodeTunnelRequestPath, body, &created); err != nil {

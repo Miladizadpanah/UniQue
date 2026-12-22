@@ -116,6 +116,12 @@ func (j *XrayTrafficJob) Run() {
 			traffics = nil
 			clientTraffics = nil
 		}
+		// Live per-account throughput, on the SAME tick as the billing read but
+		// from a non-resetting sample: GetXrayTraffic above zeroes the counters
+		// because it bills the delta, so a rate computed from its answer would
+		// always be the whole interval's traffic, never a rate. This sample only
+		// observes, and the tracker turns consecutive observations into B/s.
+		j.xrayService.SampleClientRates()
 	}
 
 	// Collect L2TP, PPTP, and OpenVPN per-client traffic from nftables counters (atomic read+reset)

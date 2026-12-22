@@ -1,0 +1,97 @@
+package service
+
+import (
+	"sync"
+	"time"
+)
+
+// ClientRate is one account's live throughput, in bytes per second, derived
+// from the difference between two samples of the core's counters.
+//
+// Why a derived rate at all: the core only ever exposes CUMULATIVE byte
+// counters per user. "Is this customer moving traffic right now, and how
+// fast" — the question the Clients page's rate column asks — cannot be read
+// off a total. It has to come from the delta between two reads.
+type ClientRate struct {
+	// UpBps / DownBps are bytes per second over the sampling interval,
+	// already divided by the real elapsed time so a late tick reports a rate
+	// rather than an inflated burst.
+	UpBps   int64 `json:"upBps"`
+	DownBps int64 `json:"downBps"`
+	// SampledAt is when the second sample was taken (UnixMilli), so the UI can
+	// dim a stale value instead of presenting an old rate as current.
+	SampledAt int64 `json:"sampledAt"`
+}
+
+// clientRateTracker keeps the previous sample per account and turns each new
+// sample into a rate. It is process-local on purpose: rates describe "right
+// now" and have no meaning across a restart.
+//
+// The zero value is ready to use. concurrent callers are expected — the
+// traffic job writes while an HTTP request reads.
+type clientRateTracker struct {
+	mu   sync.RWMutex
+	prev map[string]rateSample
+	rate map[string]ClientRate
+}
+
+type rateSample struct {
+	up, down int64
+	at       time.Time
+}
+
+var clientRates = &clientRateTracker{}
+
+// Observe feeds one cumulative sample per account into the tracker and
+// recomputes the rate for every account that has a previous sample.
+//
+// Counters that went BACKWARDS are treated as "unknown", not as a huge
+// negative delta: a counter reset (the core restarted, an operator zeroed the
+// account) would otherwise produce an absurd negative-then-positive spike.
+// The sample is simply adopted as the new baseline.
+func (t *clientRateTracker) Observe(samples map[string]struct{ Up, Down int64 }, at time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.prev == nil {
+		t.prev = make(map[string]rateSample, len(samples))
+		t.rate = make(map[string]ClientRate, len(samples))
+	}
+	// Rates are rebuilt from the live sample set every pass so an account that
+	// stopped appearing (deleted, or the core stopped reporting it) does not
+	// keep advertising a rate forever.
+	next := make(map[string]ClientRate, len(samples))
+	for email, cur := range samples {
+		old, ok := t.prev[email]
+		if ok {
+			elapsed := at.Sub(old.at).Seconds()
+			if elapsed > 0.05 {
+				if cur.Up >= old.up && cur.Down >= old.down {
+					next[email] = ClientRate{
+						UpBps:     int64(float64(cur.Up-old.up) / elapsed),
+						DownBps:   int64(float64(cur.Down-old.down) / elapsed),
+						SampledAt: at.UnixMilli(),
+					}
+				}
+			}
+		}
+		t.prev[email] = rateSample{up: cur.Up, down: cur.Down, at: at}
+	}
+	t.rate = next
+}
+
+// Snapshot returns a copy of the current rates, safe to hand to a handler.
+func (t *clientRateTracker) Snapshot() map[string]ClientRate {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	out := make(map[string]ClientRate, len(t.rate))
+	for k, v := range t.rate {
+		out[k] = v
+	}
+	return out
+}
+
+// ClientRates is the read side for the API: every account's current rate,
+// keyed by the account key (lowercased, trimmed email).
+func ClientRates() map[string]ClientRate {
+	return clientRates.Snapshot()
+}

@@ -544,7 +544,13 @@ func (s *Server) startTask() {
 	// Multi-node: poll the registered remote panels and refresh their health
 	// snapshots. A no-op when no node is registered, so single-node installs
 	// pay nothing for it.
-	s.schedule.AddJob("@every 60s", job.NewCheckNodesJob())
+	// 5s, not 60s: this tick is the hub's whole view of its nodes — liveness,
+	// usage, account reconcile AND the inbound mirror all ride it. At 60s an
+	// inbound created (or deleted) on a node took a minute to appear (or
+	// disappear) on the source, which read as "the two sides are not in sync".
+	// The tick only dials nodes that are enabled, paired and hold a token, so a
+	// panel with no nodes still pays nothing.
+	s.schedule.AddJob("@every 5s", job.NewCheckNodesJob())
 
 	// Native tunnel engine: bring up every ENABLED tunnel this panel owns,
 	// then run the watchdog that marks a wedged link "stalled". Both are no-ops

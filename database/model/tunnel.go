@@ -203,12 +203,47 @@ const TunnelHealthRetention = 200
 // TunnelRole is which end of a tunnel this panel plays. The operator picks it
 // per tunnel: "server" is the side that listens (the Iran box, where the port
 // must be reachable), "client" is the side that dials (the abroad box).
+//
+// The role is DERIVED from Direction (see RoleFor) and kept as a stored field
+// only so a row read by an older binary still describes itself. New code reads
+// Direction, which is what the operator actually chooses: Reverse (Iran
+// listens, abroad dials) or Direct (Iran dials, abroad listens).
 type TunnelRole string
 
 const (
 	TunnelRoleServer TunnelRole = "server"
 	TunnelRoleClient TunnelRole = "client"
 )
+
+// TunnelDirection is the operator's choice of which way the tunnel is built,
+// and it is the one that decides who listens and who dials:
+//
+//	Reverse — the IRAN panel listens and the ABROAD panel dials in. The classic
+//	          "expose an Iranian port through an abroad box" case.
+//	Direct  — the IRAN panel dials out and the ABROAD panel listens. Used when
+//	          the Iranian side has no reachable inbound port.
+//
+// The two are not symmetric in one respect: on an Iranian panel Direct never
+// needs an inbound port, which is what makes it survive a filtering path.
+type TunnelDirection string
+
+const (
+	// TunnelDirectionReverse: this panel listens if it is the Iran side.
+	TunnelDirectionReverse TunnelDirection = "reverse"
+	// TunnelDirectionDirect: this panel dials if it is the Iran side.
+	TunnelDirectionDirect TunnelDirection = "direct"
+)
+
+// RoleFor derives the wire role from a direction: the Iran side listens on a
+// Reverse tunnel and dials on a Direct one; the peer does the opposite. On
+// this panel "this side" is always the operator's own box, so the answer is:
+// reverse → server (listen), direct → client (dial).
+func RoleFor(d TunnelDirection) TunnelRole {
+	if d == TunnelDirectionDirect {
+		return TunnelRoleClient
+	}
+	return TunnelRoleServer
+}
 
 // TunnelStatus is the live state the engine reports to the dashboard.
 type TunnelStatus string
@@ -324,13 +359,21 @@ type TunnelPair struct {
 	Name   string `json:"name" form:"name" gorm:"not null;uniqueIndex"`
 	Remark string `json:"remark" form:"remark" gorm:"default:''"`
 
-	// Role is which end THIS panel plays. A complete tunnel needs two panels
-	// running opposite roles with the same token; this row is one half.
+	// Direction is the operator's choice and the source of truth: Reverse (this
+	// panel listens, the peer dials in) or Direct (this panel dials out, the
+	// peer listens). Role is derived from it — see RoleFor — and is persisted
+	// only for older binaries reading the same row.
+	// type:text is pinned on purpose: Direction is a named string type, and
+	// without it GORM's SQLite migrator treats the column type as changed and
+	// REBUILDS the table (copy out, drop, recreate) — which is how an upgrade
+	// silently lost tunnel rows on a live panel. Pinning the column type keeps
+	// AutoMigrate to an ADD COLUMN at worst, never a rebuild.
+	Direction TunnelDirection `json:"direction" form:"direction" gorm:"type:text;default:'reverse'"`
+	// Role is which end THIS panel plays on the wire. It is kept in sync with
+	// Direction on every save (Direction is what a caller should set); a row
+	// from an older binary arrives with only Role filled, which the service
+	// normalises back into Direction via Normalize.
 	Role TunnelRole `json:"role" form:"role" gorm:"default:'client'"`
-	// Direction: "reverse" (the client dials the server; the default, matches
-	// the Iran⇄abroad case where the abroad box initiates) — the only mode in
-	// this phase. Kept as a field so "direct" (Iran dials) can be added later.
-	Direction string `json:"direction" form:"direction" gorm:"default:'reverse'"`
 	// Transport is the active wire carrier.
 	Transport TunnelTransport `json:"transport" form:"transport" gorm:"default:'tcp'"`
 	// FallbackTransports is an ordered JSON array of transports tried in order
@@ -394,6 +437,33 @@ type TunnelPair struct {
 // hub/spoke mesh's "tunnels" table.
 func (TunnelPair) TableName() string { return "tunnel_pairs" }
 
+// Normalize settles Direction and Role against each other so the row always
+// describes one coherent tunnel, whichever field the caller filled in:
+//
+//   - a caller that set Direction (the current UI) gets Role derived from it;
+//   - a row written by an older binary carries only Role, and Direction is
+//     recovered from it (client ⇒ direct, server ⇒ reverse) so an upgraded
+//     panel does not silently reinterpret an existing tunnel;
+//   - an unknown/blank pair falls back to Reverse, the historical default
+//     (the Iran box listening), which is what every pre-Direction row meant.
+func (t *TunnelPair) Normalize() {
+	switch t.Direction {
+	case TunnelDirectionDirect, TunnelDirectionReverse:
+		t.Role = RoleFor(t.Direction)
+		return
+	}
+	// Direction unset: recover it from the legacy Role field.
+	switch t.Role {
+	case TunnelRoleClient:
+		t.Direction = TunnelDirectionDirect
+	case TunnelRoleServer:
+		t.Direction = TunnelDirectionReverse
+	default:
+		t.Direction = TunnelDirectionReverse
+	}
+	t.Role = RoleFor(t.Direction)
+}
+
 // TunnelRequest is an INCOMING tunnel request on this panel: the peer panel
 // asked to open a tunnel to us, and this panel's operator has to approve it
 // before the tunnel comes up.
@@ -430,6 +500,12 @@ type TunnelRequest struct {
 	Transport      string `json:"transport" form:"transport"`
 	Tuning         string `json:"tuning" form:"tuning"`
 	ForwardedPorts string `json:"forwardedPorts" form:"forwardedPorts"`
+	// Direction is which way the tunnel runs, as the requester set it:
+	// "reverse" (this panel listens, the requester dials) or "direct" (the
+	// requester dials out, this panel listens). The destination needs it to
+	// build its half with the same meaning the requester has; blank is
+	// treated as reverse, the historical default.
+	Direction string `json:"direction" form:"direction" gorm:"default:'reverse'"`
 
 	// Status: "pending" | "approved" | "denied".
 	Status string `json:"status" form:"status" gorm:"default:'pending'"`

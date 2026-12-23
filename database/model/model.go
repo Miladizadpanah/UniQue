@@ -899,17 +899,17 @@ func (InboundClientGroup) TableName() string { return "inbound_client_groups" }
 // Role is "direct" (default: Hub is Iran, Spokes abroad) or "reverse"
 // (Spokes are Iran, Hub abroad). Reverse mode flips the egress direction.
 type TunnelMesh struct {
-	Id       int    `json:"id" gorm:"primaryKey;autoIncrement"`
-	Name     string `json:"name" gorm:"unique;not null"`
-	Role     string `json:"role" gorm:"not null;default:direct"`    // "direct" | "reverse"
-	Protocol string `json:"protocol" gorm:"not null;default:xhttp"` // "xhttp" | "tuic" | "naive"
+	Id         int    `json:"id" gorm:"primaryKey;autoIncrement"`
+	Name       string `json:"name" gorm:"unique;not null"`
+	Role       string `json:"role" gorm:"not null;default:direct"` // "direct" | "reverse"
+	Protocol   string `json:"protocol" gorm:"not null;default:xhttp"` // "xhttp" | "tuic" | "naive"
 	// Hub node
 	HubHost string `json:"hubHost" gorm:"not null"` // IP or domain
 	HubPort int    `json:"hubPort" gorm:"not null;default:443"`
 	// CA + server cert for the Hub's TLS. Empty = self-signed (auto-generated).
-	CAPath   string `json:"caPath" gorm:"not null"`
-	CertPath string `json:"certPath" gorm:"not null"`
-	KeyPath  string `json:"keyPath" gorm:"not null"`
+	CAPath     string `json:"caPath" gorm:"not null"`
+	CertPath   string `json:"certPath" gorm:"not null"`
+	KeyPath    string `json:"keyPath" gorm:"not null"`
 	// Cert metadata for auto-renewal and UI display.
 	CertSerial string `json:"certSerial"`
 	CertExp    int64  `json:"certExp" gorm:"default:0"` // Unix seconds
@@ -917,7 +917,7 @@ type TunnelMesh struct {
 	Spokes string `json:"spokes" gorm:"not null;default:'[]'"`
 	// Enabled gates the Xray config injection. A disabled tunnel keeps its DB
 	// rows and certs but generates no Xray inbounds/outbounds.
-	Enable bool   `json:"enable" gorm:"default:1"`
+	Enable bool `json:"enable" gorm:"default:1"`
 	Remark string `json:"remark"`
 }
 
@@ -935,20 +935,20 @@ type TunnelSpoke struct {
 	// LatencyMs is the last measured Hub->Spoke RTT. 0 = unmeasured.
 	LatencyMs int `json:"latencyMs" gorm:"default:0"`
 	// LastSeen is UnixNano of the last successful Xray connection check.
-	LastSeen int64  `json:"lastSeen" gorm:"default:0"`
+	LastSeen int64 `json:"lastSeen" gorm:"default:0"`
 	Remark   string `json:"remark"`
 }
 
 // TunnelSpokeStatus is the live health of one spoke, derived from the Xray API
 // (not stored in the DB). Populated by TunnelService.Status() for the UI.
 type TunnelSpokeStatus struct {
-	Host       string `json:"host"`
-	Port       int    `json:"port"`
-	CertSerial string `json:"certSerial"`
-	Online     bool   `json:"online"`
-	LatencyMs  int    `json:"latencyMs"`
-	LastSeen   int64  `json:"lastSeen"`
-	Remark     string `json:"remark"`
+	Host        string `json:"host"`
+	Port        int    `json:"port"`
+	CertSerial  string `json:"certSerial"`
+	Online      bool   `json:"online"`
+	LatencyMs   int    `json:"latencyMs"`
+	LastSeen    int64  `json:"lastSeen"`
+	Remark      string `json:"remark"`
 	// ExitIP is the spoke's external IP as seen from the Hub's Xray egress.
 	// Only valid in "direct" mode; empty in "reverse".
 	ExitIP string `json:"exitIP"`
@@ -960,14 +960,14 @@ type TunnelSpokeStatus struct {
 // own. This is a monitoring surface only: the hub reads a remote node, it does
 // not write to it, so a misbehaving remote panel can never reach this one.
 type Node struct {
-	Id   int    `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
-	Name string `json:"name" form:"name" gorm:"not null"`
+	Id    int    `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
+	Name  string `json:"name" form:"name" gorm:"not null"`
 	// BaseUrl is the remote panel's https base, e.g. https://node2.example.com:2096
 	BaseUrl string `json:"baseUrl" form:"baseUrl" gorm:"not null"`
 	// Token is the remote node's node API token; the hub sends it on the X-Node-Token
 	// header when polling. Stored in plaintext, like other panel credentials.
-	Token  string `json:"token" form:"token" gorm:"not null"`
-	Enable bool   `json:"enable" form:"enable" gorm:"default:1"`
+	Token string `json:"token" form:"token" gorm:"not null"`
+	Enable bool  `json:"enable" form:"enable" gorm:"default:1"`
 	Remark string `json:"remark" form:"remark"`
 	// LastSeen is UnixNano of the last successful poll. 0 = never polled.
 	LastSeen int64 `json:"lastSeen" gorm:"default:0"`
@@ -1001,15 +1001,15 @@ type Node struct {
 	// --- Heartbeat metrics (push-based). The node PANEL pushes these to the hub
 	// every 30s so the hub's dashboard shows live CPU/RAM/Xray state.
 	// Zero value means "no data yet" (first poll or legacy node without heartbeat).
-	LastHeartbeat int64   `json:"lastHeartbeat" gorm:"default:0"`
-	CpuPct        float64 `json:"cpuPct" gorm:"default:0"`
-	MemPct        float64 `json:"memPct" gorm:"default:0"`
-	UptimeSecs    uint64  `json:"uptimeSecs" gorm:"default:0"`
-	NetUp         uint64  `json:"netUp" gorm:"default:0"`
-	NetDown       uint64  `json:"netDown" gorm:"default:0"`
-	XrayState     string  `json:"xrayState" gorm:"default:''"`
-	XrayError     string  `json:"xrayError" gorm:"default:''"`
-	LastError     string  `json:"lastError" gorm:"default:''"`
+	LastHeartbeat    int64   `json:"lastHeartbeat" gorm:"default:0"`
+	CpuPct           float64 `json:"cpuPct" gorm:"default:0"`
+	MemPct           float64 `json:"memPct" gorm:"default:0"`
+	UptimeSecs       uint64  `json:"uptimeSecs" gorm:"default:0"`
+	NetUp            uint64  `json:"netUp" gorm:"default:0"`
+	NetDown          uint64  `json:"netDown" gorm:"default:0"`
+	XrayState        string  `json:"xrayState" gorm:"default:''"`
+	XrayError        string  `json:"xrayError" gorm:"default:''"`
+	LastError        string  `json:"lastError" gorm:"default:''"`
 }
 
 // TableName pins the table name.
@@ -1081,9 +1081,9 @@ type NodeStatus struct {
 // rewrites the listen address to the node's public host, which is what makes a
 // subscriber's app actually dial the node instead of the hub.
 type NodeAccount struct {
-	Id     int  `json:"id" gorm:"primaryKey;autoIncrement"`
-	NodeId int  `json:"nodeId" gorm:"index"`
-	Node   Node `gorm:"foreignKey:NodeId" json:"node"`
+	Id        int `json:"id" gorm:"primaryKey;autoIncrement"`
+	NodeId    int `json:"nodeId" gorm:"index"`
+	Node      Node `gorm:"foreignKey:NodeId" json:"node"`
 	// RemoteInboundId is the inbound's id ON THE NODE, which is meaningless to
 	// this panel; it exists for display and for the delete call that has to
 	// name the remote inbound by id.
@@ -1099,16 +1099,16 @@ type NodeAccount struct {
 	// expiry from: a projection written from a node row that carried neither
 	// value said "∞, never expires" for a customer paying for 10GB a month.
 	// Zero means unlimited, exactly as it does on the account row.
-	TotalGB    int64 `json:"totalGB"`
-	ExpiryTime int64 `json:"expiryTime"`
+	TotalGB         int64  `json:"totalGB"`
+	ExpiryTime      int64  `json:"expiryTime"`
 	// Up/Down are this membership's own counters on ITS remote inbound, pulled
 	// from the node's meter by SyncNodeUsageToHub. They are not a second source
 	// of truth for the account's quota: client_traffics is still what enforces
 	// it. They exist so a node-hosted membership can show the same per-row
 	// usage a local membership does, which is what "the two sides look
 	// identical" means on the Clients page and the account info card.
-	Up   int64 `json:"up"`
-	Down int64 `json:"down"`
+	Up              int64  `json:"up"`
+	Down            int64  `json:"down"`
 	// LastOnline is the node's own stamp for this membership: the last time
 	// the node's meter saw it connect. It decides whether the hub shows this
 	// membership online; a poll clock must never stand in for it.
@@ -1120,29 +1120,35 @@ type NodeAccount struct {
 // TableName pins the table name.
 func (NodeAccount) TableName() string { return "node_accounts" }
 
-// NodeInbound is the hub's read-only projection of an inbound that lives on a
-// REMOTE node, mirroring what the node reports. It is deliberately NOT a
-// model.Inbound: a local inbound feeds the hub's own xray core, its tag is
-// unique panel-wide, and the edit/delete paths mutate it. A remote inbound
-// belongs to another panel's core — the hub must never edit or delete it
-// locally, only mirror it and (on request) ask the node to change it.
+// NodeInbound mirrors ONE inbound that lives on a remote node this panel is
+// federated with. It is a MIRROR, not a projection: the node owns the inbound,
+// and the hub only keeps enough of it to render the Inbounds page (and the
+// per-client membership pills) without dialling the node on every page load.
 //
-// Identity is (node_id, remote_inbound_id): remote ids are per-node and get
-// reused when a node is rebuilt, so the remote id alone is not a key. The
-// mirror is refreshed by the node job and is what makes an inbound the operator
-// created on the destination server appear on the source server without a
-// manual clone, and disappear from it when the node drops it.
+// Why a table instead of an on-demand read: the Clients page asks "which
+// inbounds is this account served on" for every row at once, and a hub with a
+// dozen nodes would make a dozen HTTP calls per page render. A mirrored row
+// makes that a local join.
+//
+// The mirror covers EVERY inbound the node lists, including protocols that
+// cannot be provisioned through the federation API at all (mtproxy, wireguard,
+// ...). The earlier design only mirrored inbounds the hub had itself created,
+// which is why an inbound the operator built by hand on the destination never
+// appeared on the source as a choice.
 type NodeInbound struct {
-	Id              int    `json:"id" gorm:"primaryKey;autoIncrement"`
-	NodeId          int    `json:"nodeId" gorm:"index:idx_node_inbound_remote,priority:1"`
-	RemoteInboundId int    `json:"remoteInboundId" gorm:"index:idx_node_inbound_remote,priority:2;uniqueIndex:uniq_node_inbound"`
+	Id     int `json:"id" gorm:"primaryKey;autoIncrement"`
+	NodeId int `json:"nodeId" gorm:"index:idx_node_inbound,unique"`
+	// RemoteInboundId is the inbound's id ON THE NODE. It is never a local
+	// inbound id and must not be used as one.
+	RemoteInboundId int    `json:"remoteInboundId" gorm:"index:idx_node_inbound,unique"`
 	Tag             string `json:"tag"`
 	Remark          string `json:"remark"`
 	Protocol        string `json:"protocol"`
 	Port            int    `json:"port"`
 	Enable          bool   `json:"enable"`
-	// LastSeen is when the hub last successfully read this inbound from its
-	// node. It is a mirror freshness stamp, not a user-activity stamp.
+	// LastSeen is when the last successful sync reported this inbound. The
+	// sync deletes rows the node no longer lists, so a deleted destination
+	// inbound disappears from the source instead of lingering as a dead choice.
 	LastSeen int64 `json:"lastSeen"`
 }
 

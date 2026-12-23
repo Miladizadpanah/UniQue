@@ -81,6 +81,10 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 		return nil, ErrTunnelName
 	}
 	t.Name = strings.TrimSpace(t.Name)
+	// Direction is the operator's choice; Role is derived from it. A caller
+	// that filled only Role (an older form, a script, an imported row) gets
+	// Direction recovered instead of silently flipping the tunnel.
+	t.Normalize()
 	if err := s.validate(t); err != nil {
 		return nil, err
 	}
@@ -93,9 +97,6 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 		t.UpdatedAt = t.CreatedAt
 		if t.Transport == "" {
 			t.Transport = model.TunnelTransportTCP
-		}
-		if t.Role == "" {
-			t.Role = model.TunnelRoleClient
 		}
 		// New rows are enabled by default; without this the UI showed a
 		// freshly saved tunnel as "disabled" until the operator pressed
@@ -123,9 +124,10 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 		// for that approval in the background (the save must not block on the
 		// peer), and keep the row's peer_request_state current so the
 		// dashboard shows where the handshake stands.
-		if t.Role == model.TunnelRoleClient {
-			go s.requestPeerApproval(t)
-		}
+		// Either direction needs the peer's operator to build their half:
+		// a Direct tunnel's peer LISTENS, a Reverse tunnel's peer DIALS, and
+		// in both cases the peer owns half of the pair. Ask for it.
+		go s.requestPeerApproval(t)
 	} else {
 		// Load the stored row first. An edit must preserve the enable flag
 		// (the UI does not send it) and must not rotate the token unless the
@@ -184,7 +186,7 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 		// (requester, name), so a repeat ask refreshes its row instead of
 		// stacking duplicates — and a stale decision (a tunnel deleted over
 		// there) reopens. The up-to-date answer lands back on this row.
-		if t.Role == model.TunnelRoleClient && t.Enable {
+		if t.Enable {
 			go s.requestPeerApproval(t)
 		}
 	}
@@ -256,6 +258,64 @@ func (s *TunnelService) validate(t *model.TunnelPair) error {
 		if err := tunnel.ValidateTLSFiles(tunnel.ResolveTLSFiles()); err != nil {
 			return fmt.Errorf("TLS tunnel server needs a usable certificate: %w", err)
 		}
+	}
+	// Forwarded ports are checked BEFORE the tunnel is stored or started.
+	//
+	// The listening half of a pair binds every forwarded port on THIS host, so
+	// a port the panel already serves on (the web UI, the core's inbound
+	// listeners, sshd) cannot also be a tunnel port — bind fails, the listener
+	// never comes up, and the operator sees only "listener did not become ready
+	// within 3s" while the tunnel row sits at down with 0 B. Refusing the port
+	// list at save time turns that silence into a sentence naming the port.
+	//
+	// A client half does not bind these ports, so it is exempt: its map
+	// describes what the PEER exposes, and those ports live on the other host.
+	if t.Role == model.TunnelRoleServer {
+		if err := validateForwardedPorts(t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateForwardedPorts rejects a forwarded-port map this host cannot serve:
+// an out-of-range or duplicated port, or one already bound by something else.
+//
+// Listening is the honest test — a port is free exactly when a listener can
+// take it — and it is cheap because it only runs on a save. A port already in
+// use is reported with the port number, which is the one fact the operator
+// needs to pick another.
+func validateForwardedPorts(t *model.TunnelPair) error {
+	maps, err := t.ForwardedPortsJSON()
+	if err != nil {
+		return fmt.Errorf("forwarded ports are not valid: %w", err)
+	}
+	seen := make(map[int]struct{}, len(maps))
+	for _, m := range maps {
+		if m.Local <= 0 || m.Local > 65535 {
+			return fmt.Errorf("forwarded port must be 1-65535, got %d", m.Local)
+		}
+		if _, dup := seen[m.Local]; dup {
+			return fmt.Errorf("forwarded port %d is listed twice", m.Local)
+		}
+		seen[m.Local] = struct{}{}
+	}
+	// Bind the whole set at once, then release it: checking one port at a time
+	// would let a map with two identical-but-distinct bindings slip through,
+	// and holding them all while checking proves they can coexist.
+	held := make([]net.Listener, 0, len(maps))
+	defer func() {
+		for _, ln := range held {
+			_ = ln.Close()
+		}
+	}()
+	for _, m := range maps {
+		ln, lerr := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", m.Local))
+		if lerr != nil {
+			return fmt.Errorf("forwarded port %d is already in use on this panel (%v) — pick another port",
+				m.Local, lerr)
+		}
+		held = append(held, ln)
 	}
 	return nil
 }
@@ -490,13 +550,26 @@ func (s *TunnelService) DecideTunnelRequest(id int, approve bool, note string) (
 		}
 		return req.ScrubToken(), nil
 	}
-	// Build the destination's half. The bind is 0.0.0.0 on the port the
-	// requester dials (the peer address in the request is where the CLIENT
-	// is, not where this panel listens); a specific host would only matter
-	// for a multi-homed panel, and 0.0.0.0 always works.
+	// Build the destination's half. Direction decides what this panel does:
+	//
+	//	Reverse — the requester dials in, so THIS panel is the listener: bind
+	//	          0.0.0.0 on the port the requester named.
+	//	Direct  — the requester dials OUT to a listener here, so THIS panel
+	//	          must still listen, on the same port. The difference is which
+	//	          side is the Iran box, and that is the operator's own view of
+	//	          its row, not something the requester can dictate.
+	//
+	// Either way the peer's half listens on the port the requester asked for,
+	// and the requester's own row holds the dialer when it is a Direct tunnel
+	// it initiates. A specific bind host would only matter for a multi-homed
+	// panel; 0.0.0.0 always works.
+	dir := model.TunnelDirection(req.Direction)
+	if dir != model.TunnelDirectionDirect && dir != model.TunnelDirectionReverse {
+		dir = model.TunnelDirectionReverse
+	}
 	row := &model.TunnelPair{
 		Name:           req.Name,
-		Role:           model.TunnelRoleServer,
+		Direction:      dir,
 		Transport:      model.TunnelTransport(req.Transport),
 		ServerAddr:     model.TunnelAddr{Host: "0.0.0.0", Port: req.PeerPort},
 		ForwardedPorts: req.ForwardedPorts,
@@ -560,6 +633,10 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 			"transport":      string(t.Transport),
 			"tuning":         t.Tuning,
 			"forwardedPorts": t.ForwardedPorts,
+			// The direction travels with the request: the peer builds its
+			// half with the same meaning, so a Direct tunnel does not become
+			// a Reverse one on the other side.
+			"direction": string(t.Direction),
 		}
 		var created model.TunnelRequest
 		if err := nodeAPIRoundTrip(node, "POST", nodeTunnelRequestPath, body, &created); err != nil {

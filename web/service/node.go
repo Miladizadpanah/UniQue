@@ -1281,6 +1281,9 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 	}
 	byEmail := make(map[string]*stat)
 	byRef := make(map[string]*stat) // "node:inbound:email"
+	// nodeSamples feeds the rate tracker once the sweep finishes, so the Clients
+	// page's rate column also covers accounts hosted on a node.
+	nodeSamples := make(map[string]struct{ Up, Down int64 })
 	done := map[string]bool{}
 	now := time.Now().UnixMilli()
 	var firstErr error
@@ -1312,6 +1315,13 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 				continue
 			}
 			ek := accountKey(c.Email)
+			// Live throughput for a NODE-hosted account. These counters are the
+			// only per-account traffic the hub ever sees for such an account, and
+			// this sweep already fetches them every 5s — so they are the sample
+			// source for the Clients page's rate column. Without this, the column
+			// read the local core's map, which never contains a node account, and
+			// showed a permanent zero.
+			nodeSamples[ek] = struct{ Up, Down int64 }{Up: c.Uplink, Down: c.Downlink}
 			acc := byEmail[ek]
 			if acc == nil {
 				acc = &stat{}
@@ -1421,6 +1431,13 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 			Updates(map[string]any{"up": acc.up, "down": acc.down}).Error; err != nil && firstErr == nil {
 			firstErr = err
 		}
+	}
+
+	// Hand the node-hosted counters to the rate tracker: the Clients page's
+	// rate column reads one map for local and node accounts alike, and this
+	// sweep is where the node counters are freshest (same 5s tick as usage).
+	if len(nodeSamples) > 0 {
+		clientRates.ObserveNodeAccounts(nodeSamples, time.Now())
 	}
 	return firstErr
 }
@@ -1947,6 +1964,23 @@ func (s *NodeService) DelNodeAccountByRef(nodeId, remoteInboundId int, email str
 		Delete(&model.NodeAccount{}).Error
 }
 
+// SetNodeAccountEnable records an enable/disable the node has ALREADY accepted.
+//
+// Callers must write the node first: the 5s usage sweep re-reads every
+// node-hosted client and copies its enable flag back onto this row, so a
+// hub-side write made before (or without) the remote one would be silently
+// reverted on the next tick and the Clients page switch would spring back.
+// remoteInboundId of 0 means "whatever inbound on that node hosts this email",
+// which is what the Clients page knows when it flips a membership.
+func (s *NodeService) SetNodeAccountEnable(nodeId, remoteInboundId int, email string, enable bool) error {
+	q := database.GetDB().Model(&model.NodeAccount{}).
+		Where("node_id = ? AND LOWER(TRIM(email)) = ?", nodeId, strings.ToLower(strings.TrimSpace(email)))
+	if remoteInboundId > 0 {
+		q = q.Where("remote_inbound_id = ?", remoteInboundId)
+	}
+	return q.Update("enable", enable).Error
+}
+
 // ---------------------------------------------------------------------------
 // Pairing: pointing at a node is not enough — the node's OPERATOR approves the
 // connection. The request lands on the node as a pending row the operator
@@ -2305,86 +2339,112 @@ type NodeInboundOption struct {
 // disabled, unapproved, down, or empty is still listed — with State set — so the
 // form can offer the next step instead of silently hiding it.
 //
-// The fetch is parallel (bounded) because the client form waits for it before it
-// opens: a fleet of ten nodes must not become ten sequential round trips. Only
-// protocols nodeMintable accepts are offered, so the form cannot present an
-// inbound the node API would refuse to provision into.
+// The inbound list comes from the node_inbounds MIRROR, not a live call: the
+// 5s CheckNodesJob keeps it aligned with the node, so an inbound the operator
+// creates (or deletes) on the destination appears (or disappears) here within
+// one tick — the "both sides in sync" contract — and a momentarily unreachable
+// node no longer blanks the form's choices. The pre-mirror design dialed every
+// node live on every form open AND dropped every protocol nodeMintable refused
+// (mtproxy, wireguard, gre, ...), which is exactly the "my destination inbound
+// never shows up on the source" report. Every mirrored inbound is offered; a
+// protocol the node API cannot provision into answers with its own error when
+// actually ticked, which beats hiding it.
+//
+// A node whose mirror is empty (a fresh boot before the first tick, or a node
+// added seconds ago) falls back to one live read so the form is never empty
+// purely because the mirror has not caught up yet.
 func (s *NodeService) NodeInboundOptions() []NodeOption {
 	nodes, err := s.List()
 	if err != nil {
 		return nil
 	}
-	options := make([]*NodeOption, len(nodes))
-	sem := make(chan struct{}, 4)
-	var wg sync.WaitGroup
+	options := make([]NodeOption, 0, len(nodes))
 	for i := range nodes {
 		n := nodes[i]
 		// Every node gets an entry, even the ones that cannot be used right now.
-		opt := &NodeOption{Node: n, Inbounds: []model.Inbound{}}
-		options[i] = opt
+		opt := NodeOption{Node: n, Inbounds: []model.Inbound{}}
 
 		switch {
 		case !n.Enable:
 			opt.State = NodeOptionDisabled
+			options = append(options, opt)
 			continue
 		case !n.PairingApproved || n.Token == "":
 			// No token means this panel has nothing to authenticate WITH, which
 			// the operator fixes the same way as an unapproved pairing: on the
 			// node's own page (approve the request) or on ours (request pairing).
 			opt.State = NodeOptionApproval
+			options = append(options, opt)
 			continue
 		}
 
-		wg.Add(1)
-		go func(opt *NodeOption, node model.Node) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			inbounds, ierr := s.RemoteInbounds(&node)
+		var mirrored []model.NodeInbound
+		database.GetDB().Where("node_id = ? AND enable = ?", n.Id, true).
+			Order("port asc").Find(&mirrored)
+
+		if len(mirrored) == 0 {
+			// Mirror not populated yet for this node: one live read, exactly the
+			// pre-mirror behaviour, so a just-paired node is usable immediately.
+			inbounds, ierr := s.RemoteInbounds(&n)
 			if ierr != nil {
 				opt.State = NodeOptionOffline
 				opt.Error = ierr.Error()
-				return
+				options = append(options, opt)
+				continue
 			}
-			kept := make([]model.Inbound, 0, len(inbounds))
-			all := make([]NodeInboundOption, 0, len(inbounds))
 			for j := range inbounds {
-				if !inbounds[j].Enable {
-					continue
-				}
-				all = append(all, NodeInboundOption{Inbound: inbounds[j], Mintable: nodeMintable(inbounds[j].Protocol)})
-				if nodeMintable(inbounds[j].Protocol) {
-					kept = append(kept, inbounds[j])
+				if inbounds[j].Enable {
+					opt.Inbounds = append(opt.Inbounds, inbounds[j])
 				}
 			}
-			opt.AllInbounds = all
-			opt.Inbounds = kept
-			if len(all) == 0 {
-				// Reachable, but nothing on it can hold an account yet. The form
-				// offers "prepare this node", which creates the two federation
-				// inbounds (EnsureFedInbounds) and reloads this list.
-				opt.State = NodeOptionEmpty
-				return
+		} else {
+			for _, row := range mirrored {
+				// Id must be the node's OWN inbound id: the provisioning calls
+				// address the node's inbounds by it. The mirror row's other
+				// fields are the display surface.
+				opt.Inbounds = append(opt.Inbounds, model.Inbound{
+					Id:       row.RemoteInboundId,
+					Remark:   row.Remark,
+					Protocol: model.Protocol(row.Protocol),
+					Port:     row.Port,
+					Enable:   true,
+				})
 			}
-			opt.State = NodeOptionReady
-		}(opt, n)
-	}
-	wg.Wait()
-	out := make([]NodeOption, 0, len(options))
-	for _, opt := range options {
-		if opt != nil {
-			// SECURITY: this answer reaches every caller who may create a client,
-			// which includes resellers. The embedded model.Node carries the node's
-			// admin-level API token and its pinned CA — credentials the fleet
-			// owner keeps, not the reseller selling a config. The client form uses
-			// only name/baseUrl/state and the inbound list, so the secrets are
-			// cleared on the way out.
-			opt.Node.Token = ""
-			opt.Node.ApiCaPem = ""
-			out = append(out, *opt)
 		}
+
+		// AllInbounds is the same list plus the mintable flag. It answers the
+		// OTHER question the form asks: not "can I mint a new credential here"
+		// but "which inbounds exist on this node at all", so an operator can
+		// attach accounts that already live on an mtproxy/wireguard inbound.
+		// Built from whichever source filled Inbounds above, so the two lists
+		// never disagree about what the node serves.
+		opt.AllInbounds = make([]NodeInboundOption, 0, len(opt.Inbounds))
+		for _, in := range opt.Inbounds {
+			opt.AllInbounds = append(opt.AllInbounds,
+				NodeInboundOption{Inbound: in, Mintable: nodeMintable(in.Protocol)})
+		}
+
+		if len(opt.Inbounds) == 0 {
+			// Reachable, but nothing on it can hold an account yet. The form
+			// offers "prepare this node", which creates the two federation
+			// inbounds (EnsureFedInbounds) and reloads this list.
+			opt.State = NodeOptionEmpty
+		} else {
+			opt.State = NodeOptionReady
+		}
+		options = append(options, opt)
 	}
-	return out
+	// SECURITY: this answer reaches every caller who may create a client,
+	// which includes resellers. The embedded model.Node carries the node's
+	// admin-level API token and its pinned CA — credentials the fleet owner
+	// keeps, not the reseller selling a config. The client form uses only
+	// name/baseUrl/state and the inbound list, so the secrets are cleared on
+	// the way out.
+	for i := range options {
+		options[i].Node.Token = ""
+		options[i].Node.ApiCaPem = ""
+	}
+	return options
 }
 
 // NodeAccountLinker computes the importable link for one hub-owned, node-hosted

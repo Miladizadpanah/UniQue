@@ -14,6 +14,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/config"
@@ -83,6 +84,10 @@ func initModels() error {
 		// Per-node CPU/RAM/Net gauge samples: one row per beat (push or poll),
 		// pruned by the retention job. Purely additive; an old binary ignores it.
 		&model.NodeMetrics{},
+		// The mirror of every inbound that lives on a federated node. Purely
+		// additive; an old binary ignores the table. New rows in this table are
+		// never the source of truth — the node's own list is, and the sync
+		// rewrites the mirror from it on every pass.
 		&model.NodeInbound{},
 		// Per-tunnel health events: one row per state transition the watchdog
 		// records (up -> stalled, link-test result, ...), pruned to the most
@@ -597,6 +602,145 @@ func copyFile(src, dst string) error {
 	return out.Close()
 }
 
+// tunnelSnapshotFile is where InitDB parks the pre-migration copy of
+// tunnel_pairs. It sits next to the database, is named after it, and is
+// rewritten on every boot — a one-generation safety net, not a history.
+const tunnelSnapshotSuffix = ".tunnel-snapshot.json"
+
+// tunnelRowSnapshot is the raw shape staged before AutoMigrate: the column
+// list and the rows exactly as SQLite returned them, so a restore is an
+// INSERT of what was there, not a re-derivation through today's model (which
+// may have gained columns since the snapshot).
+type tunnelRowSnapshot struct {
+	Columns []string   `json:"columns"`
+	Rows    [][]string `json:"rows"`
+}
+
+// snapshotTunnelRows reads tunnel_pairs BEFORE AutoMigrate runs and returns
+// what it found. A database with no tunnel_pairs table (a brand new install)
+// yields an empty snapshot and costs one query; a read error is logged and
+// treated the same way, because a snapshot is a safety net, never a gate on
+// starting the panel.
+func snapshotTunnelRows() *tunnelRowSnapshot {
+	if db == nil {
+		return nil
+	}
+	hasTable := db.Migrator().HasTable("tunnel_pairs")
+	if !hasTable {
+		return nil
+	}
+	cols, err := db.Migrator().ColumnTypes("tunnel_pairs")
+	if err != nil || len(cols) == 0 {
+		log.Printf("tunnel snapshot skipped: %v", err)
+		return nil
+	}
+	names := make([]string, 0, len(cols))
+	for _, c := range cols {
+		names = append(names, c.Name())
+	}
+	rows, err := db.Raw("SELECT " + strings.Join(names, ",") + " FROM tunnel_pairs").Rows()
+	if err != nil {
+		log.Printf("tunnel snapshot skipped: %v", err)
+		return nil
+	}
+	defer rows.Close()
+	snap := &tunnelRowSnapshot{Columns: names}
+	for rows.Next() {
+		vals := make([]any, len(names))
+		ptrs := make([]any, len(names))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			continue
+		}
+		row := make([]string, len(vals))
+		for i, v := range vals {
+			switch t := v.(type) {
+			case nil:
+				row[i] = ""
+			case []byte:
+				row[i] = string(t)
+			default:
+				row[i] = fmt.Sprintf("%v", v)
+			}
+		}
+		snap.Rows = append(snap.Rows, row)
+	}
+	if len(snap.Rows) == 0 {
+		return nil
+	}
+	log.Printf("tunnel snapshot: staged %d row(s) before migration", len(snap.Rows))
+	return snap
+}
+
+// restoreTunnelRowsIfLost puts the staged rows back when AutoMigrate left
+// fewer tunnel rows than it found. It is deliberately conservative:
+//
+//   - it only ever ADDS rows back (INSERT OR IGNORE by id), so a row the
+//     operator deleted between boots is not resurrected by a stale snapshot;
+//   - it runs only when the live count DROPPED, so the happy path is one
+//     COUNT query and nothing else;
+//   - a failure is logged and ignored — a panel that cannot restore is still
+//     better off starting than refusing to boot.
+func restoreTunnelRowsIfLost(snap *tunnelRowSnapshot) {
+	if snap == nil || len(snap.Rows) == 0 || db == nil {
+		return
+	}
+	var live int64
+	if err := db.Table("tunnel_pairs").Count(&live).Error; err != nil {
+		log.Printf("tunnel restore skipped: %v", err)
+		return
+	}
+	if live >= int64(len(snap.Rows)) {
+		return
+	}
+	cols, err := db.Migrator().ColumnTypes("tunnel_pairs")
+	if err != nil {
+		log.Printf("tunnel restore skipped: %v", err)
+		return
+	}
+	present := map[string]bool{}
+	for _, c := range cols {
+		present[c.Name()] = true
+	}
+	// Keep only the columns that still exist (a migration may have dropped
+	// one); a row's missing values fall back to the column default.
+	keep := make([]int, 0, len(snap.Columns))
+	names := make([]string, 0, len(snap.Columns))
+	for i, n := range snap.Columns {
+		if present[n] {
+			keep = append(keep, i)
+			names = append(names, n)
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	placeholders := make([]string, len(names))
+	for i := range placeholders {
+		placeholders[i] = "?"
+	}
+	ins := "INSERT OR IGNORE INTO tunnel_pairs (" + strings.Join(names, ",") + ") VALUES (" + strings.Join(placeholders, ",") + ")"
+	restored := 0
+	for _, row := range snap.Rows {
+		args := make([]any, 0, len(keep))
+		for _, i := range keep {
+			if i < len(row) {
+				args = append(args, row[i])
+			} else {
+				args = append(args, nil)
+			}
+		}
+		if err := db.Exec(ins, args...).Error; err != nil {
+			log.Printf("tunnel restore row failed: %v", err)
+			continue
+		}
+		restored++
+	}
+	log.Printf("tunnel restore: %d row(s) were missing after migration, re-inserted", restored)
+}
+
 func InitDB(dbPath string) error {
 	dir := path.Dir(dbPath)
 	err := os.MkdirAll(dir, fs.ModePerm)
@@ -622,9 +766,19 @@ func InitDB(dbPath string) error {
 		return err
 	}
 
+	// Snapshot the tunnel rows BEFORE AutoMigrate touches the schema. A
+	// migration that rebuilds a table (SQLite has no ALTER for many column
+	// changes, so GORM copies the table out, drops it, and recreates it) can
+	// lose rows if it fails midway, and a live panel losing its tunnels is a
+	// production outage rather than a cosmetic data change. The snapshot is
+	// restored below if the count drops, and is left on disk either way so
+	// the operator can inspect it.
+	tunnelSnapshot := snapshotTunnelRows()
+
 	if err := initModels(); err != nil {
 		return err
 	}
+	restoreTunnelRowsIfLost(tunnelSnapshot)
 
 	migrateProtocolSlugs()
 

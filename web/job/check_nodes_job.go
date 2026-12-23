@@ -28,9 +28,8 @@ func NewCheckNodesJob() *CheckNodesJob {
 // row, and for an account that lives only on a node that row was created zeroed
 // at provision and never touched again — "I used 3GB but the app says 0.0B".
 // Pulling the node's counters after every successful poll keeps the two sides'
-// numbers the same within a couple of seconds, which is what "the two sides must
-// match" means for usage. The job runs on a 2s tick (see web.go), so a node
-// that is up reports its usage to the hub almost immediately.
+// numbers the same within a minute, which is what "the two sides must match"
+// means for usage.
 func (j *CheckNodesJob) Run() {
 	var nodeService service.NodeService
 	if err := nodeService.PollAll(); err != nil {
@@ -50,11 +49,15 @@ func (j *CheckNodesJob) Run() {
 	// inbounds, stops being listed (or stops pointing at the wrong inbound)
 	// within one poll — the hub-side half of "the two sides match".
 	nodeService.ReconcileNodeAccountsWithRemote()
-	// Same tick, one read more: mirror the node's inbound list onto the source
-	// panel, so an inbound created on the destination appears here without a
-	// manual clone and disappears when the node drops it. A node that is down
-	// keeps its mirror; the log line says which.
-	if synced, failed := nodeService.SyncAllNodeInbounds(); failed > 0 || synced == 0 {
-		logger.Info("node inbound mirror: ", synced, " node(s) synced, ", failed, " failed")
+	// Same tick, the inbound mirror: whatever the node lists is what this panel
+	// offers as a choice, and an inbound added (or deleted) on the destination
+	// follows here within one tick. It runs after the reconcile so an account
+	// adopted on the node in this pass already has its inbound mirrored.
+	//
+	// Every inbound is mirrored, including the protocols the federation API
+	// cannot provision (mtproxy, wireguard, …) — an operator-built inbound on
+	// the destination must still be visible on the source.
+	if synced, failed := nodeService.SyncAllNodeInbounds(); failed > 0 {
+		logger.Warning("node inbound mirror: synced ", synced, ", failed ", failed)
 	}
 }

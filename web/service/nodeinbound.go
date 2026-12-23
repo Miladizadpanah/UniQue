@@ -1,7 +1,6 @@
 package service
 
 import (
-	"sort"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
@@ -10,9 +9,10 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/util/common"
 )
 
-// NodeInboundView is one mirrored remote inbound as the Inbounds page renders
-// it. Id is the hub-side mirror row; RemoteInboundId is the id ON THE NODE and
-// must never be used as a local inbound id.
+// NodeInboundView is one mirrored remote inbound as the hub renders it.
+//
+// Id is the HUB-side mirror row; RemoteInboundId is the id ON THE NODE and must
+// never be used as a local inbound id.
 type NodeInboundView struct {
 	Id              int    `json:"id"`
 	NodeId          int    `json:"nodeId"`
@@ -23,60 +23,60 @@ type NodeInboundView struct {
 	Protocol        string `json:"protocol"`
 	Port            int    `json:"port"`
 	Enable          bool   `json:"enable"`
-	// OnlineCount is how many of this inbound's node-hosted accounts the node
-	// reports as connected inside the online window. It is what the row's lamp
-	// shows: the same question the local inbounds' lamp answers, for the ones
-	// that live on another panel.
+	// OnlineCount is how many of the node's accounts on this inbound are inside
+	// the online window. It is what the row's lamp shows — the same question the
+	// local inbounds' lamp answers, asked of the ones that live on another panel.
 	OnlineCount int   `json:"onlineCount"`
 	LastSeen    int64 `json:"lastSeen"`
 }
 
-// SyncNodeInbounds mirrors one node's enabled inbounds into node_inbounds.
+// SyncNodeInbounds mirrors one node's inbounds into node_inbounds.
 //
 // It is a reconciliation against the node's own answer, not a diff of memory:
-// whatever the node lists is what the hub should show. An insert/update for
-// every id it returns, and a delete for every mirrored id it does not — which
-// is the "if it was deleted on the destination, remove it on the source" half.
+// whatever the node lists is what the hub shows. An insert/update for every id
+// returned, and a delete for every mirrored id it does not — which is the
+// "deleted on the destination ⇒ removed on the source" half.
 //
-// A node that cannot be reached is an error and leaves the mirror untouched:
-// a failed read must never look like "the node has no inbounds" and wipe the
-// list. An empty list from a reachable node is a real answer and does clear
-// the mirror (an emptied node shows nothing).
+// Every inbound is mirrored, including the ones the federation API cannot
+// provision (mtproxy, wireguard, …). Refusing to mirror those is what made an
+// operator-built inbound on the destination invisible on the source.
 //
-// Best effort by design: the caller logs and continues, one bad node must not
-// stop the tick or the other nodes.
+// A node that cannot be reached is an error and leaves the mirror untouched: a
+// failed read must never look like "the node has no inbounds" and wipe the
+// list. An empty list from a REACHABLE node is a real answer and does clear the
+// mirror.
+//
+// A node's own `enable` column is deliberately ignored: a disabled node is
+// still a node whose inbounds the operator wants to see (dimmed), and hiding
+// them made a temporarily disabled node look like it had been wiped.
 func (s *NodeService) SyncNodeInbounds(n *model.Node) (int, error) {
 	remote, err := s.RemoteInbounds(n)
 	if err != nil {
 		return 0, err
 	}
 	now := time.Now().UnixMilli()
+	db := database.GetDB()
 
 	seen := make(map[int]model.Inbound, len(remote))
 	for i := range remote {
-		if !remote[i].Enable {
-			continue
-		}
 		seen[remote[i].Id] = remote[i]
 	}
 
-	ids := make([]int, 0, len(seen))
-	for id := range seen {
-		ids = append(ids, id)
-	}
-	sort.Ints(ids)
-
-	db := database.GetDB()
-	if len(ids) == 0 {
-		// Reachable and genuinely empty: nothing is hosted there any more.
+	if len(seen) == 0 {
 		if err := db.Where("node_id = ?", n.Id).Delete(&model.NodeInbound{}).Error; err != nil {
 			return 0, err
 		}
 		return 0, nil
 	}
 
+	ids := make([]int, 0, len(seen))
+	for id := range seen {
+		ids = append(ids, id)
+	}
+
 	var existing []model.NodeInbound
-	if err := db.Where("node_id = ? AND remote_inbound_id IN ?", n.Id, ids).Find(&existing).Error; err != nil {
+	if err := db.Where("node_id = ? AND remote_inbound_id IN ?", n.Id, ids).
+		Find(&existing).Error; err != nil {
 		return 0, err
 	}
 	byKey := make(map[int]*model.NodeInbound, len(existing))
@@ -84,8 +84,7 @@ func (s *NodeService) SyncNodeInbounds(n *model.Node) (int, error) {
 		byKey[existing[i].RemoteInboundId] = &existing[i]
 	}
 
-	for _, id := range ids {
-		ib := seen[id]
+	for id, ib := range seen {
 		row, ok := byKey[id]
 		if !ok {
 			if err := db.Create(&model.NodeInbound{
@@ -118,12 +117,9 @@ func (s *NodeService) SyncNodeInbounds(n *model.Node) (int, error) {
 		if row.Enable != ib.Enable {
 			changed["enable"] = ib.Enable
 		}
-		if len(changed) > 0 {
-			if err := db.Model(&model.NodeInbound{}).Where("id = ?", row.Id).Updates(changed).Error; err != nil {
-				return 0, err
-			}
-		}
-		if err := db.Model(&model.NodeInbound{}).Where("id = ?", row.Id).Update("last_seen", now).Error; err != nil {
+		changed["last_seen"] = now
+		if err := db.Model(&model.NodeInbound{}).Where("id = ?", row.Id).
+			Updates(changed).Error; err != nil {
 			return 0, err
 		}
 	}
@@ -133,11 +129,12 @@ func (s *NodeService) SyncNodeInbounds(n *model.Node) (int, error) {
 		Delete(&model.NodeInbound{}).Error; err != nil {
 		return 0, err
 	}
-	return len(ids), nil
+	return len(seen), nil
 }
 
-// SyncAllNodeInbounds refreshes the mirror for every usable node. Counts the
-// nodes that answered and the ones that did not; the caller logs them.
+// SyncAllNodeInbounds refreshes the mirror for every usable node, and reports
+// how many answered. One unreachable node never stops the others: the mirror of
+// a node that did not answer is left exactly as it was.
 func (s *NodeService) SyncAllNodeInbounds() (synced int, failed int) {
 	nodes, err := s.List()
 	if err != nil {
@@ -150,7 +147,7 @@ func (s *NodeService) SyncAllNodeInbounds() (synced int, failed int) {
 		}
 		if _, err := s.SyncNodeInbounds(n); err != nil {
 			failed++
-			logNodeRemoteWarning(n, "inbound mirror", err)
+			logger.Warning("node inbound mirror:", n.Name, "failed:", err)
 			continue
 		}
 		synced++
@@ -158,8 +155,8 @@ func (s *NodeService) SyncAllNodeInbounds() (synced int, failed int) {
 	return synced, failed
 }
 
-// ListNodeInbounds returns the mirror with the node name and each inbound's
-// current online-account count, for the Inbounds page's node section.
+// ListNodeInbounds returns the whole mirror, node name resolved and the live
+// online count per inbound, which is what the Inbounds page renders.
 func (s *NodeService) ListNodeInbounds() []NodeInboundView {
 	db := database.GetDB()
 	var rows []model.NodeInbound
@@ -178,9 +175,7 @@ func (s *NodeService) ListNodeInbounds() []NodeInboundView {
 		}
 	}
 
-	type key struct {
-		nodeId, remoteId int
-	}
+	type key struct{ nodeId, remoteId int }
 	counts := map[key]int{}
 	type rollup struct {
 		NodeId          int `gorm:"column:node_id"`
@@ -219,7 +214,22 @@ func (s *NodeService) ListNodeInbounds() []NodeInboundView {
 	return out
 }
 
-// SyncNodeInboundsManual is the handler-side wrapper kept separate so the job
+// NodeInboundKey resolves (nodeId, remoteInboundId) to whether that remote
+// inbound is enabled, so a membership pill can be dimmed when the destination
+// inbound itself is switched off. A miss means the mirror has not synced it yet
+// and the caller should treat it as enabled rather than hiding the row.
+func NodeInboundEnabled(nodeId, remoteInboundId int) (enable bool, known bool) {
+	var row model.NodeInbound
+	err := database.GetDB().
+		Where("node_id = ? AND remote_inbound_id = ?", nodeId, remoteInboundId).
+		First(&row).Error
+	if err != nil {
+		return true, false
+	}
+	return row.Enable, true
+}
+
+// SyncNodeInboundsManual is the handler-side wrapper, kept separate so the job
 // and the HTTP action share one implementation and one error surface.
 func (s *NodeService) SyncNodeInboundsManual(nodeId int) (int, error) {
 	n, err := s.Get(nodeId)
@@ -227,17 +237,7 @@ func (s *NodeService) SyncNodeInboundsManual(nodeId int) (int, error) {
 		return 0, err
 	}
 	if n == nil {
-		return 0, errNotFoundNode(nodeId)
+		return 0, common.NewError("node ", nodeId, " not found")
 	}
 	return s.SyncNodeInbounds(n)
-}
-
-func errNotFoundNode(nodeId int) error {
-	return common.NewError("node ", nodeId, " not found")
-}
-
-// logNodeMirrorResult is a tiny helper so the job log line stays readable
-// without a struct in the hot path.
-func logNodeMirrorResult(synced, failed int) {
-	logger.Info("node inbound mirror: ", synced, " node(s) synced, ", failed, " failed")
 }

@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 )
 
@@ -129,6 +130,37 @@ func DescribeNodeAccount(na *model.NodeAccount) NodeAccountConnection {
 				out.Username = na.Email
 			}
 			out.Password = match.Password
+		}
+	}
+
+	// The snapshot is captured when the account is provisioned, and it is not
+	// always complete: an account adopted onto an inbound that already carried
+	// it, or one whose snapshot was written by an older build, can arrive with
+	// an empty clients list. That is exactly the "SSTP/L2TP shows no username or
+	// password on the source panel while the destination shows them" report —
+	// the destination knows, because it holds the live inbound.
+	//
+	// So when the snapshot yields nothing, fall back to what the hub itself
+	// stored: ClientId is the credential the protocol keys on (the login name of
+	// every username/password VPN), and the account row carries the password.
+	if out.Username == "" {
+		out.Username = strings.TrimSpace(na.ClientId)
+	}
+	if out.Username == "" {
+		out.Username = na.Email
+	}
+	if out.Password == "" {
+		// The hub's own account row is the last resort: Account carries the
+		// credential VPN's login name and password directly (VpnUsername /
+		// Password), so a snapshot that lost its clients list still yields the
+		// fields the customer types into their VPN client.
+		var acct model.Account
+		if err := database.GetDB().Where("LOWER(TRIM(email)) = ?", accountKey(na.Email)).
+			First(&acct).Error; err == nil {
+			if out.Username == "" {
+				out.Username = strings.TrimSpace(acct.VpnUsername)
+			}
+			out.Password = acct.Password
 		}
 	}
 

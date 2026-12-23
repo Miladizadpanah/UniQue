@@ -686,6 +686,7 @@
 "renewDesc" = "Extend this account's data or time without touching its credentials. The next sync picks it up."
 
 [pages.clients]
+"enableSaved" = "Saved"
 "summaryTarget" = "Inbound"
 "sourceInbounds" = "Also on"
 "lastOnline" = "Last online"
@@ -696,6 +697,8 @@
 "allClients" = "All clients"
 "email" = "Email"
 "inbounds" = "Inbounds"
+
+"rate" = "Rate"
 "noInbounds" = "Not on any inbound"
 "noInboundsExist" = "No inbounds exist yet. Create one first, then come back and add clients to it."
 "accountInfo" = "Account info"
@@ -1931,9 +1934,9 @@
 "disable" = "Disable"
 "name" = "Name"
 "namePlaceholder" = "e.g. node2-tcp"
-"role" = "Role"
-"roleServer" = "Server"
-"roleClient" = "Client"
+"direction" = "Direction"
+"reverse" = "Reverse (abroad → Iran)"
+"direct" = "Direct (Iran → abroad)"
 "transport" = "Transport"
 "tuning" = "Tuning"
 "fallbacks" = "Fallbacks"

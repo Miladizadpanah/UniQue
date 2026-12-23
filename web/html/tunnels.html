@@ -97,13 +97,13 @@
                     :class="!row.enable ? 'bo-lamp--off' : (row.status === 'up' ? 'bo-lamp--ok' : row.status === 'error' ? 'bo-lamp--error' : row.status === 'stalled' ? 'bo-lamp--warn' : 'bo-lamp--idle')"></span>
                   <span class="bo-node-title">[[ row.name ]]</span>
                 </div>
-                <span class="bo-node-role">[[ row.role === 'server' ? labels.roleServer : labels.roleClient ]]</span>
+                <span class="bo-node-role">[[ row.direction === 'direct' ? labels.direct : labels.reverse ]]</span>
               </header>
               <!-- Where the peer-approval handshake stands, on a client row:
                    the tunnel is only up when the destination approved it, so
                    the card says WHICH step is missing instead of a bare
                    "down". -->
-              <div v-if="row.role === 'client' && row.peerRequestState && row.status !== 'up'"
+              <div v-if="row.peerRequestState && row.status !== 'up'"
                 class="bo-node-url" :title="row.peerRequestState">
                 [[ peerStateLabel(row.peerRequestState) ]]
               </div>
@@ -172,10 +172,10 @@
         </a-form-item>
       </a-col>
       <a-col :xs="24" :md="12">
-        <a-form-item :label="labels.role">
-          <a-select v-model="modal.role">
-            <a-select-option value="server">{{ i18n "pages.tunnels.roleServer" }}</a-select-option>
-            <a-select-option value="client">{{ i18n "pages.tunnels.roleClient" }}</a-select-option>
+        <a-form-item :label="labels.direction">
+          <a-select v-model="modal.direction">
+            <a-select-option value="reverse">{{ i18n "pages.tunnels.reverse" }}</a-select-option>
+            <a-select-option value="direct">{{ i18n "pages.tunnels.direct" }}</a-select-option>
           </a-select>
         </a-form-item>
       </a-col>
@@ -342,7 +342,7 @@
         disable: '{{ i18n "pages.tunnels.disable" }}',
         name: '{{ i18n "pages.tunnels.name" }}',
         namePlaceholder: '{{ i18n "pages.tunnels.namePlaceholder" }}',
-        role: '{{ i18n "pages.tunnels.role" }}',
+        direction: '{{ i18n "pages.tunnels.direction" }}',
         transport: '{{ i18n "pages.tunnels.transport" }}',
         tuning: '{{ i18n "pages.tunnels.tuning" }}',
         fallbacks: '{{ i18n "pages.tunnels.fallbacks" }}',
@@ -368,8 +368,8 @@
         required: '{{ i18n "pages.tunnels.required" }}',
         health: '{{ i18n "pages.tunnels.health" }}',
         healthHint: '{{ i18n "pages.tunnels.healthHint" }}',
-        roleServer: '{{ i18n "pages.tunnels.roleServer" }}',
-        roleClient: '{{ i18n "pages.tunnels.roleClient" }}',
+        direct: '{{ i18n "pages.tunnels.direct" }}',
+        reverse: '{{ i18n "pages.tunnels.reverse" }}',
         speed: '{{ i18n "pages.tunnels.speed" }}',
         requests: '{{ i18n "pages.tunnels.requests" }}',
         approve: '{{ i18n "pages.tunnels.approve" }}',
@@ -386,7 +386,7 @@
     methods: {
       blankModal() {
         return {
-          visible: false, id: 0, name: '', role: 'client', transport: 'tcp', tuning: 'turbo',
+          visible: false, id: 0, name: '', direction: 'reverse', transport: 'tcp', tuning: 'turbo',
           host: '', port: null, token: '', ports: '', fingerprint: '', proxyV2: false,
           fallbacks: [],
           saving: false,
@@ -441,7 +441,7 @@
       },
       openEdit(row) {
         this.modal = {
-          visible: true, id: row.id, name: row.name, role: row.role || 'client',
+          visible: true, id: row.id, name: row.name, direction: row.direction || 'reverse',
           transport: row.transport || 'tcp', tuning: row.tuning || 'balance',
           host: row.serverAddr ? row.serverAddr.host : '', port: row.serverAddr ? row.serverAddr.port : null,
           token: row.token || '', ports: this.portsFromRow(row), fingerprint: row.tlsFingerprint || '',
@@ -495,7 +495,7 @@
         }
         m.saving = true;
         const payload = {
-          name: m.name, role: m.role, transport: m.transport, tuning: m.tuning,
+          name: m.name, direction: m.direction, transport: m.transport, tuning: m.tuning,
           serverAddr: { host: m.host || '', port: m.port || 0 },
           // The panel posts url-encoded (axios-init.js), where the nested
           // serverAddr object cannot ride one field — the controller reads

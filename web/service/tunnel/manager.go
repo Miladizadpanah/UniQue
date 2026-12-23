@@ -27,6 +27,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -38,6 +40,55 @@ import (
 
 // ErrTokenLength is a token that cannot be a 64-char secret.
 var ErrTokenLength = errors.New("tunnel token must be 64 characters")
+
+// isRemoteOnlyHost reports whether host cannot be bound on THIS machine, so the
+// listener falls back to the wildcard address.
+//
+// The row's ServerAddr is the PEER's address (see runServerOne). Binding it
+// verbatim is what produced "bind: cannot assign requested address" on a
+// healthy panel: the listener tried to claim an IP belonging to the other
+// machine. A host is remote-only when it is a literal IP that is not configured
+// locally, or a name that resolves only to such addresses.
+//
+// Resolution is best effort by design: an unresolvable name is treated as
+// remote-only (bind the wildcard) rather than failing the start, because the
+// listen side never needed the peer's name in the first place.
+func isRemoteOnlyHost(host string) bool {
+	if host == "" {
+		return true
+	}
+	addrs, err := net.LookupIP(host)
+	if err != nil || len(addrs) == 0 {
+		// Not resolvable here: certainly not bindable here.
+		return !net.ParseIP(host).IsLoopback() && net.ParseIP(host) == nil
+	}
+	local := localInterfaceAddrs()
+	for _, a := range addrs {
+		if a.IsLoopback() || a.IsUnspecified() {
+			continue
+		}
+		if _, ok := local[a.String()]; ok {
+			return false
+		}
+	}
+	return true
+}
+
+// localInterfaceAddrs collects the addresses this host actually holds, so the
+// listener can tell "my own IP" from "the peer's IP" without guessing.
+func localInterfaceAddrs() map[string]struct{} {
+	out := map[string]struct{}{}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return out
+	}
+	for _, addr := range addrs {
+		if ipnet, ok := addr.(*net.IPNet); ok && ipnet.IP != nil {
+			out[ipnet.IP.String()] = struct{}{}
+		}
+	}
+	return out
+}
 
 // Manager owns every running tunnel on this panel. One process, one Manager:
 // the panel's boot (web.go) constructs it and wires the watchdog. A panel in
@@ -360,9 +411,11 @@ func (m *Manager) start(t *model.TunnelPair) error {
 		}
 	}()
 
-	// A server start waits for its listener: a busy port, a bad
-	// certificate or a malformed address is a real configuration failure
-	// and the UI needs the concrete error, not a row that briefly says up.
+	// The wire role is derived from Direction, never read from the stored
+	// Role column: that column is a compatibility mirror of an older binary's
+	// model, and a row edited through the Direct/Reverse UI updates Direction
+	// only. Deriving here is what makes a Direct tunnel actually dial.
+	t.Normalize()
 	if t.Role == model.TunnelRoleServer {
 		select {
 		case err := <-h.ready:
@@ -434,6 +487,8 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 		return errors.New("udp is a forwarded-port mode, not a standalone tunnel transport; use tcp, tcp-tls, ws, or wss")
 	}
 	reg := newStreamReg()
+	// Same derivation as start(): Direction decides, Role is the mirror.
+	t.Normalize()
 	if t.Role == model.TunnelRoleServer {
 		return m.runServerChain(ctx, t, h, token, reg)
 	}
@@ -545,7 +600,21 @@ func (m *Manager) runServerOne(ctx context.Context, t *model.TunnelPair, h *hand
 			return err
 		}
 	}
-	ln, err := net.Listen("tcp", t.ServerAddr.String())
+	// Listen on THIS panel, never on the peer's address.
+	//
+	// ServerAddr carries where the PEER is — the address the dialing side
+	// connects to. Binding it directly (the old code) made the listener try to
+	// claim an IP that belongs to the other machine, so every start failed with
+	// "bind: cannot assign requested address" on a perfectly healthy panel, and
+	// the operator only saw "listener did not become ready within 3s". The
+	// listen side takes the PORT from the row and binds the wildcard address,
+	// which is what "this panel listens" means; an explicit non-wildcard host
+	// is still honoured when the operator typed one that is local.
+	host := strings.TrimSpace(t.ServerAddr.Host)
+	if host == "" || isRemoteOnlyHost(host) {
+		host = "0.0.0.0"
+	}
+	ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(t.ServerAddr.Port)))
 	if err != nil {
 		return err
 	}

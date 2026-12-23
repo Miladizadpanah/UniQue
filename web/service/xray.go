@@ -777,6 +777,44 @@ func (s *XrayService) GetXrayTraffic() ([]*xray.Traffic, []*xray.ClientTraffic, 
 	return traffic, clientTraffic, nil
 }
 
+// SampleClientRates reads the core's CUMULATIVE per-user counters (reset=false)
+// and folds them into the rate tracker, which turns the delta against the
+// previous sample into bytes/second per account.
+//
+// This is deliberately a SEPARATE read from GetTraffic above: that one resets
+// the counters, because it exists to bill the delta into client_traffics. A
+// reset here would make the next billing read see zero and lose the customer's
+// usage, so the rate sampler must never share that path.
+//
+// Best effort: a core that is not running or not reachable simply leaves the
+// previous rates in place. A rate is a live gauge, not a durable record.
+func (s *XrayService) SampleClientRates() {
+	if p == nil || !s.IsXrayRunning() {
+		return
+	}
+	apiPort := p.GetAPIPort()
+	if err := s.xrayAPI.Init(apiPort); err != nil {
+		return
+	}
+	defer s.xrayAPI.Close()
+
+	_, clients, err := s.xrayAPI.GetTraffic(false)
+	if err != nil || len(clients) == 0 {
+		return
+	}
+	samples := make(map[string]struct{ Up, Down int64 }, len(clients))
+	for _, c := range clients {
+		if c == nil || c.Email == "" {
+			continue
+		}
+		samples[accountKey(c.Email)] = struct{ Up, Down int64 }{Up: c.Up, Down: c.Down}
+	}
+	if len(samples) == 0 {
+		return
+	}
+	clientRates.Observe(samples, time.Now())
+}
+
 // RestartXray restarts the Xray process, optionally forcing a restart even if config unchanged.
 func (s *XrayService) RestartXray(isForce bool) error {
 	lock.Lock()

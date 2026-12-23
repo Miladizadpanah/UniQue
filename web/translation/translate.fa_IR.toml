@@ -777,6 +777,7 @@
 "renewDesc" = "داده یا زمان این حساب را بدون دست‌زدن به احراز هویتش تمدید کنید."
 
 [pages.clients]
+"enableSaved" = "ذخیره شد"
 "summaryTarget" = "ورودی"
 "sourceInbounds" = "هم روی"
 "lastOnline" = "آخرین آنلاین"
@@ -787,6 +788,8 @@
 "allClients" = "همه مشتریان"
 "email" = "ایمیل"
 "inbounds" = "ورودی‌ها"
+
+"rate" = "سرعت"
 "noInbounds" = "روی هیچ ورودی‌ای نیست"
 "unknownOnline" = "وضعیت نامعلوم"
 "noInboundsExist" = "هنوز هیچ ورودی‌ای وجود ندارد. اول یکی بسازید، بعد بیایید و مشتری اضافه کنید."
@@ -2053,9 +2056,9 @@
 "edit" = "ویرایش تونل"
 "name" = "نام"
 "namePlaceholder" = "مثلاً tehran-hub"
-"role" = "نقش"
-"roleServer" = "سرور"
-"roleClient" = "مقصد"
+"direction" = "جهت"
+"reverse" = "ریورس (خارج به ایران)"
+"direct" = "دایرکت (ایران به خارج)"
 "transport" = "انتقال"
 "hostPlaceholder" = "host.example.com"
 "portPlaceholder" = "443"

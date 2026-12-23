@@ -1671,6 +1671,12 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
    now --info for exactly this state. Green here and blue two cells to the left
    would be two colours for one fact. */
 .bo-lg-seen--live { color:var(--info); }
+/* Live throughput cell: two tight figures, up then down, in the same mono
+   voice as the other numeric cells. It sits immediately before the last-seen
+   stamp, so an idle row reads as a dash there instead of a fake 0. */
+.bo-lg-rate { display:inline-flex; gap:6px; font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.bo-lg-rate-up { color:var(--ok); }
+.bo-lg-rate-down { color:var(--info); }
 
 .bo-lg-acts { display:inline-flex; align-items:center; gap:6px; justify-content:flex-end; flex-wrap:nowrap; }
 

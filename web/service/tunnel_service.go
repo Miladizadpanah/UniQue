@@ -259,6 +259,64 @@ func (s *TunnelService) validate(t *model.TunnelPair) error {
 			return fmt.Errorf("TLS tunnel server needs a usable certificate: %w", err)
 		}
 	}
+	// Forwarded ports are checked BEFORE the tunnel is stored or started.
+	//
+	// The listening half of a pair binds every forwarded port on THIS host, so
+	// a port the panel already serves on (the web UI, the core's inbound
+	// listeners, sshd) cannot also be a tunnel port — bind fails, the listener
+	// never comes up, and the operator sees only "listener did not become ready
+	// within 3s" while the tunnel row sits at down with 0 B. Refusing the port
+	// list at save time turns that silence into a sentence naming the port.
+	//
+	// A client half does not bind these ports, so it is exempt: its map
+	// describes what the PEER exposes, and those ports live on the other host.
+	if t.Role == model.TunnelRoleServer {
+		if err := validateForwardedPorts(t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateForwardedPorts rejects a forwarded-port map this host cannot serve:
+// an out-of-range or duplicated port, or one already bound by something else.
+//
+// Listening is the honest test — a port is free exactly when a listener can
+// take it — and it is cheap because it only runs on a save. A port already in
+// use is reported with the port number, which is the one fact the operator
+// needs to pick another.
+func validateForwardedPorts(t *model.TunnelPair) error {
+	maps, err := t.ForwardedPortsJSON()
+	if err != nil {
+		return fmt.Errorf("forwarded ports are not valid: %w", err)
+	}
+	seen := make(map[int]struct{}, len(maps))
+	for _, m := range maps {
+		if m.Local <= 0 || m.Local > 65535 {
+			return fmt.Errorf("forwarded port must be 1-65535, got %d", m.Local)
+		}
+		if _, dup := seen[m.Local]; dup {
+			return fmt.Errorf("forwarded port %d is listed twice", m.Local)
+		}
+		seen[m.Local] = struct{}{}
+	}
+	// Bind the whole set at once, then release it: checking one port at a time
+	// would let a map with two identical-but-distinct bindings slip through,
+	// and holding them all while checking proves they can coexist.
+	held := make([]net.Listener, 0, len(maps))
+	defer func() {
+		for _, ln := range held {
+			_ = ln.Close()
+		}
+	}()
+	for _, m := range maps {
+		ln, lerr := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", m.Local))
+		if lerr != nil {
+			return fmt.Errorf("forwarded port %d is already in use on this panel (%v) — pick another port",
+				m.Local, lerr)
+		}
+		held = append(held, ln)
+	}
 	return nil
 }
 

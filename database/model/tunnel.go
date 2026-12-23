@@ -447,6 +447,29 @@ func (TunnelPair) TableName() string { return "tunnel_pairs" }
 //   - an unknown/blank pair falls back to Reverse, the historical default
 //     (the Iran box listening), which is what every pre-Direction row meant.
 func (t *TunnelPair) Normalize() {
+	// Direction decides what the tunnel MEANS; Role decides which half THIS
+	// row is. They are not the same question, and conflating them broke every
+	// reverse tunnel: RoleFor(reverse) is always "server", so both ends of a
+	// reverse pair resolved to server, neither dialed, and the tunnel sat at
+	// "up" with 0 bytes forever.
+	//
+	// A row that already carries a role keeps it — one side of a pair is the
+	// listener and the other is the dialer regardless of direction. Only an
+	// unset role falls back to the direction's default, which is what keeps
+	// rows written by older binaries working.
+	if t.Role == TunnelRoleClient || t.Role == TunnelRoleServer {
+		switch t.Direction {
+		case TunnelDirectionDirect, TunnelDirectionReverse:
+			return
+		}
+		switch t.Role {
+		case TunnelRoleClient:
+			t.Direction = TunnelDirectionDirect
+		case TunnelRoleServer:
+			t.Direction = TunnelDirectionReverse
+		}
+		return
+	}
 	switch t.Direction {
 	case TunnelDirectionDirect, TunnelDirectionReverse:
 		t.Role = RoleFor(t.Direction)

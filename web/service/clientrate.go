@@ -118,6 +118,45 @@ func (t *clientRateTracker) ObserveNodeAccounts(samples map[string]struct{ Up, D
 	}
 }
 
+// ObserveFallbackRates is the public entry for a SECOND sample source: accounts
+// the primary source (the core) has no observation for yet.
+//
+// The core is authoritative while it reports an account, so this only ever ADDS
+// observations; it never overwrites a fresher one. That keeps two sources —
+// the core's live stats and the panel's own counters — from fighting over the
+// same account while still covering the accounts only one of them can see
+// (a node-hosted account, or one the core has not emitted stats for yet).
+func ObserveFallbackRates(samples map[string]struct{ Up, Down int64 }, at time.Time) {
+	clientRates.observeFillsMissing(samples, at)
+}
+
+// observeFillsMissing feeds a SECOND sample source into accounts the core has
+// nothing for yet.
+//
+// The core is the primary source, but it answers for accounts the core is
+// actively metering; an account served only over a node, or one whose stats the
+// core has not emitted yet, is absent from that answer entirely. Writing those
+// accounts from a second source (the panel's own cumulative counters) fills the
+// gap without disturbing the accounts the core already covers — a fallback must
+// only ever ADD observations, never overwrite a fresher one.
+func (t *clientRateTracker) observeFillsMissing(samples map[string]struct{ Up, Down int64 }, at time.Time) {
+	if len(samples) == 0 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.prev == nil {
+		t.prev = make(map[string]rateSample, len(samples))
+		t.rate = make(map[string]ClientRate, len(samples))
+	}
+	for email, cur := range samples {
+		if _, tracked := t.prev[email]; tracked {
+			continue // the primary source owns this account
+		}
+		t.prev[email] = rateSample{up: cur.Up, down: cur.Down, at: at}
+	}
+}
+
 // Snapshot returns a copy of the current rates, safe to hand to a handler.
 func (t *clientRateTracker) Snapshot() map[string]ClientRate {
 	t.mu.RLock()

@@ -3,7 +3,9 @@ package job
 import (
 	"encoding/json"
 	"strings"
+	"time"
 
+	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/web/service"
 	"github.com/mhsanaei/3x-ui/v2/web/service/rbridge"
@@ -12,6 +14,13 @@ import (
 
 	"github.com/valyala/fasthttp"
 )
+
+// rateAccountKey normalises an account email into the key the rate tracker uses.
+// It must stay identical to the service package's accountKey — both sides key
+// one map, so a different rule here would silently split an account in two.
+func rateAccountKey(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
 
 // XrayTrafficJob collects and processes traffic statistics from Xray, updating the database and optionally informing external APIs.
 type XrayTrafficJob struct {
@@ -104,24 +113,59 @@ func appendUnrecorded(existing, fallback []*xray.ClientTraffic) []*xray.ClientTr
 	return existing
 }
 
+// samplePanelCounters feeds the rate tracker from the panel's OWN cumulative
+// counters as a second source.
+//
+// The core hand-off above covers the accounts the core meters. This covers the
+// rest: a node-hosted account, or one whose stats the core has not emitted yet,
+// produces no core observation at all and would read as a permanent 0. The
+// numbers here are the same cumulative up/down the Clients page prints, so an
+// account visibly moving traffic in the table can never show an empty rate.
+func (j *XrayTrafficJob) samplePanelCounters() {
+	var rows []xray.ClientTraffic
+	if err := database.GetDB().
+		Select("email", "up", "down").
+		Where("email <> ''").
+		Find(&rows).Error; err != nil || len(rows) == 0 {
+		return
+	}
+	samples := make(map[string]struct{ Up, Down int64 }, len(rows))
+	for _, r := range rows {
+		samples[rateAccountKey(r.Email)] = struct{ Up, Down int64 }{Up: r.Up, Down: r.Down}
+	}
+	service.ObserveFallbackRates(samples, time.Now())
+}
+
 // Run collects traffic statistics from Xray and updates the database, triggering restart if needed.
 func (j *XrayTrafficJob) Run() {
 	var traffics []*xray.Traffic
 	var clientTraffics []*xray.ClientTraffic
 
 	if j.xrayService.IsXrayRunning() {
+		// ORDER IS LOAD-BEARING: sample BEFORE the billing read.
+		//
+		// GetXrayTraffic bills by reading WITH reset (Reset_: true), so it zeroes
+		// every counter. Sampling after it (the previous order) meant the tracker
+		// always observed ~0 for both samples: the "previous" value was taken
+		// after a reset and the "current" value one tick later was still the
+		// traffic of a single interval, so the delta — and therefore every
+		// account's reported rate — was permanently 0 while the counters in the
+		// table visibly climbed. Observing first keeps the cumulative value
+		// intact for the rate and lets the billing read reset it afterwards.
+		j.xrayService.SampleClientRates()
+
 		var err error
 		traffics, clientTraffics, err = j.xrayService.GetXrayTraffic()
 		if err != nil {
 			traffics = nil
 			clientTraffics = nil
 		}
-		// Live per-account throughput, on the SAME tick as the billing read but
-		// from a non-resetting sample: GetXrayTraffic above zeroes the counters
-		// because it bills the delta, so a rate computed from its answer would
-		// always be the whole interval's traffic, never a rate. This sample only
-		// observes, and the tracker turns consecutive observations into B/s.
-		j.xrayService.SampleClientRates()
+
+		// Second source, AFTER the billing read: the panel's own cumulative
+		// counters for the accounts the core did not report (node-hosted, or
+		// not yet emitted). It only fills gaps, so it cannot overwrite the
+		// fresher core sample taken above.
+		j.samplePanelCounters()
 	}
 
 	// Collect L2TP, PPTP, and OpenVPN per-client traffic from nftables counters (atomic read+reset)

@@ -79,6 +79,45 @@ func (t *clientRateTracker) Observe(samples map[string]struct{ Up, Down int64 },
 	t.rate = next
 }
 
+// ObserveNodeAccounts feeds the counters of accounts hosted on a NODE into the
+// same tracker the local core feeds.
+//
+// Why this exists: the local sampler reads this panel's core only. An account
+// provisioned onto a node never appears in that core, so its rate stayed empty
+// (the page showed a permanent zero) no matter how much traffic it moved. The
+// hub already fetches every node-hosted account's cumulative uplink/downlink on
+// the 5s node poll for usage sync — those are exactly the two samples a rate
+// needs, so they are fed here instead of dialing the node a second time.
+//
+// Counters are cumulative per account on the node, so the same
+// delta-over-elapsed rule applies; a node restart that rewinds a counter is
+// adopted as a new baseline rather than reported as a negative rate.
+func (t *clientRateTracker) ObserveNodeAccounts(samples map[string]struct{ Up, Down int64 }, at time.Time) {
+	if len(samples) == 0 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.prev == nil {
+		t.prev = make(map[string]rateSample, len(samples))
+		t.rate = make(map[string]ClientRate, len(samples))
+	}
+	for email, cur := range samples {
+		old, ok := t.prev[email]
+		if ok {
+			elapsed := at.Sub(old.at).Seconds()
+			if elapsed > 0.05 && cur.Up >= old.up && cur.Down >= old.down {
+				t.rate[email] = ClientRate{
+					UpBps:     int64(float64(cur.Up-old.up) / elapsed),
+					DownBps:   int64(float64(cur.Down-old.down) / elapsed),
+					SampledAt: at.UnixMilli(),
+				}
+			}
+		}
+		t.prev[email] = rateSample{up: cur.Up, down: cur.Down, at: at}
+	}
+}
+
 // Snapshot returns a copy of the current rates, safe to hand to a handler.
 func (t *clientRateTracker) Snapshot() map[string]ClientRate {
 	t.mu.RLock()

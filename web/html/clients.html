@@ -457,13 +457,22 @@
 
                       <div class="bo-mb-actions">
                         <a-space :size="10">
-                          <!-- Per-membership enable is supported only for a local
-                               inbound. There is no equivalent node-membership
-                               route, so no inert switch is shown for a node. -->
+                          <!-- Per-membership enable for BOTH kinds. A node
+                               membership flips through the node's own route
+                               (/nodes/:id/clientEnable): the node is written
+                               first and the hub row after it, because the 5s
+                               usage sweep copies the node's flag back — a
+                               hub-only write would be reverted within one tick
+                               and the switch would spring back. -->
                           <a-tooltip v-if="membership.kind === 'local'">
                             <template slot="title">{{ i18n "pages.inbounds.enable" }}</template>
                             <a-switch size="small" :checked="!!membership.client.enable"
                               @change="v => switchEnableClient(membership.record.id, membership.client, v)"></a-switch>
+                          </a-tooltip>
+                          <a-tooltip v-else>
+                            <template slot="title">{{ i18n "pages.inbounds.enable" }}</template>
+                            <a-switch size="small" :checked="!!membership.node.enable"
+                              @change="v => switchEnableNodeMembership(membership, v)"></a-switch>
                           </a-tooltip>
                           {{template "component/clientActionIcons"}}
                         </a-space>
@@ -904,6 +913,65 @@
         if (v <= 0) return '0';
         return SizeFormatter.sizeFormat(v) + '/s';
       },
+      // The membership lamp answers "is the customer connected over THIS
+      // config right now", never "is the account online somewhere". The two
+      // questions have different answers whenever an account is served by more
+      // than one inbound: the row lamp above the expander is the account-wide
+      // one, and reusing it here lit every membership of a customer connected
+      // over one of them — an account riding its fifth config showed the first
+      // one live, and an account riding a node showed its local row live too.
+      //
+      // The stamp is per membership: a local inbound carries the client's own
+      // lastOnline, a node membership carries the node's stamp for that
+      // inbound. Both are compared against the same liveness window the backend
+      // uses (five minutes), so the two panels cannot disagree about "now".
+      membershipLastOnline(membership) {
+        if (!membership) return 0;
+        if (membership.kind === 'node') {
+          return Number(membership.node && membership.node.lastOnline) || 0;
+        }
+        const client = membership.client;
+        if (!client) return 0;
+        return Number(client.lastOnline) || 0;
+      },
+      // A dimmed (disabled) membership can never read as connected: the lamp
+      // follows the switch, which is what "this config is serving" means.
+      //
+      // Two signals, because neither answers alone:
+      //
+      //   LIVE TRAFFIC - the account's rate right now. This is the only signal
+      //   that is truly "connected a second ago": an account that opened a
+      //   session at 09:02 and idled kept its lastOnline fresh for the whole
+      //   five-minute window, so every config of that account read "online"
+      //   while nothing was actually flowing.
+      //
+      //   LAST SEEN - the stamp, within the same five-minute window the backend
+      //   uses. It covers the case the rate cannot: a connection that is up but
+      //   passing no bytes (an idle tunnel, a parked TCP session) still has a
+      //   live stamp, and a customer who just disconnected reads online for the
+      //   window instead of flickering off mid-session.
+      membershipIsOnline(membership) {
+        if (!membership || !membership.enabled) return false;
+        // A positive rate on this account means bytes are moving NOW.
+        const rate = membership.row ? this.rateOf(membership.row.email) : null;
+        if (rate && ((Number(rate.upBps) || 0) + (Number(rate.downBps) || 0)) > 0) return true;
+        const ts = this.membershipLastOnline(membership);
+        if (!ts) return false;
+        const now = Date.now();
+        if (ts > now + 60 * 1000) return false; // clock skew guard
+        return (now - ts) <= 5 * 60 * 1000;
+      },
+      membershipLampClass(membership) {
+        return this.membershipIsOnline(membership) ? 'on' : 'off';
+      },
+      membershipOnlineText(membership) {
+        if (this.membershipIsOnline(membership)) return '{{ i18n "online" }}';
+        if (!membership || !membership.enabled) return '{{ i18n "disabled" }}';
+        const ts = this.membershipLastOnline(membership);
+        if (!ts) return '{{ i18n "pages.clients.summaryNever" }}';
+        if (typeof IntlUtil !== 'undefined' && IntlUtil.formatAgo) return IntlUtil.formatAgo(ts);
+        return IntlUtil.formatRelativeTime(ts);
+      },
       lastSeen(row) {
         if (this.isClientOnline(row.email)) return '{{ i18n "online" }}';
         const ts = this.getLastOnline(row.email);
@@ -1214,7 +1282,7 @@
           this.accountClientIn(row, record).forEach(client => {
             const up = this.getInboundUpStats(record, client.email);
             const down = this.getInboundDownStats(record, client.email);
-            out.push({
+            const membership = {
               key: 'local-' + record.id + '-' + client.email,
               kind: 'local',
               row: row,
@@ -1225,8 +1293,6 @@
               protocol: record.protocol,
               port: record.port,
               enabled: this.membershipEnabled(row, record),
-              lamp: this.membershipLampClass(record, client.email),
-              onlineText: this.membershipOnlineText(record, client.email),
               credentials: this.membershipCredentials(record, client),
               up: up,
               down: down,
@@ -1240,13 +1306,18 @@
               canGre: record.protocol === Protocols.GRE,
               canSsh: record.protocol === Protocols.SSH,
               canRemove: this.isRemovable(record.id),
-            });
+            };
+            // Lamp and tooltip are derived AFTER the object exists: both read
+            // the membership's own stamp, so they need the finished row.
+            membership.lamp = this.membershipLampClass(membership);
+            membership.onlineText = this.membershipOnlineText(membership);
+            out.push(membership);
           });
         });
         (row.nodeMemberships || []).forEach(node => {
           const up = Number(node.up) || 0;
           const down = Number(node.down) || 0;
-          out.push({
+          const nodeMembership = {
             key: 'node-' + node.nodeAccountId,
             kind: 'node',
             row: row,
@@ -1257,11 +1328,7 @@
             protocol: node.protocol,
             port: node.port,
             enabled: !!node.enable,
-            // The node's OWN stamp for this membership decides the lamp — the
-            // same per-inbound semantics the local lamp has. `online` comes
-            // windowed from the hub's node read model; a dimmed (disabled)
-            // membership can never read as connected.
-            lamp: (node.enable && node.online) ? 'on' : 'off',
+            lamp: 'off',
             onlineText: (node.enable && node.online)
               ? '{{ i18n "online" }}'
               : (node.lastOnline
@@ -1308,7 +1375,12 @@
             canGre: false,
             canSsh: false,
             canRemove: false,
-          });
+          };
+          // Same rule as a local membership: the lamp is decided by THIS
+          // node membership's own last-online stamp, after the object exists.
+          nodeMembership.lamp = this.membershipLampClass(nodeMembership);
+          nodeMembership.onlineText = this.membershipOnlineText(nodeMembership);
+          out.push(nodeMembership);
         });
         return out;
       },
@@ -1675,6 +1747,62 @@
           if (client) out[m.inboundId] = client;
         }
         return out;
+      },
+      // Toggle ONE local membership's client, leaving the account's other
+      // memberships alone. The account-wide switch in the row is a different
+      // control on purpose: this one answers "stop serving this config", which
+      // an operator reaches for when one inbound is being retired.
+      async switchEnableClient(inboundId, client, next) {
+        const want = typeof next === 'boolean' ? next : !(client && client.enable);
+        const dbInbound = this.dbInbounds.find(r => r.id === inboundId);
+        if (!dbInbound || !client) return;
+        // Optimistic so the switch does not spring back under the cursor; the
+        // reload below is what corrects it if the write is refused.
+        client.enable = want;
+        const stored = JSON.parse(JSON.stringify(
+          typeof client.toJson === 'function' ? client.toJson() : client));
+        stored.enable = want;
+        const body = {
+          id: inboundId,
+          settings: JSON.stringify({ clients: [stored] }),
+        };
+        const clientId = client.id || client.password || client.auth || client.email;
+        try {
+          await HttpUtil.post('/panel/api/inbounds/updateClient/' + encodeURIComponent(clientId), body);
+        } finally {
+          if (this.getDBInbounds) await this.getDBInbounds();
+        }
+      },
+      // Toggle one NODE membership. The node is the side that meters and
+      // enforces the customer, so its route is the write: it pushes the change
+      // to the node first and only then records it on the hub row. A hub-only
+      // write would be overwritten by the next 5s usage sweep.
+      async switchEnableNodeMembership(membership, next) {
+        const node = membership && membership.node;
+        if (!node) return;
+        const want = typeof next === 'boolean' ? next : !node.enable;
+        // Optimistic, then reload from the server's answer.
+        node.enable = want;
+        try {
+          const res = await HttpUtil.post(
+            '/panel/api/nodes/' + encodeURIComponent(node.nodeId) + '/clientEnable',
+            {
+              inboundId: node.inboundId,
+              email: node.email || (membership.row && membership.row.email),
+              enable: want,
+            });
+          if (res && res.success === false) {
+            node.enable = !want;
+            this.$message.error(res.msg || '{{ i18n "somethingWentWrong" }}');
+            return;
+          }
+        } catch (e) {
+          node.enable = !want;
+          if (this.$message) this.$message.error('{{ i18n "somethingWentWrong" }}');
+          return;
+        } finally {
+          if (this.getDBInbounds) await this.getDBInbounds();
+        }
       },
       // One account can be on several inbounds, so a change has to reach all of
       // them. updateClient carries inboundIds and re-projects, which is why this

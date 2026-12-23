@@ -1281,6 +1281,9 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 	}
 	byEmail := make(map[string]*stat)
 	byRef := make(map[string]*stat) // "node:inbound:email"
+	// nodeSamples feeds the rate tracker once the sweep finishes, so the Clients
+	// page's rate column also covers accounts hosted on a node.
+	nodeSamples := make(map[string]struct{ Up, Down int64 })
 	done := map[string]bool{}
 	now := time.Now().UnixMilli()
 	var firstErr error
@@ -1312,6 +1315,13 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 				continue
 			}
 			ek := accountKey(c.Email)
+			// Live throughput for a NODE-hosted account. These counters are the
+			// only per-account traffic the hub ever sees for such an account, and
+			// this sweep already fetches them every 5s — so they are the sample
+			// source for the Clients page's rate column. Without this, the column
+			// read the local core's map, which never contains a node account, and
+			// showed a permanent zero.
+			nodeSamples[ek] = struct{ Up, Down int64 }{Up: c.Uplink, Down: c.Downlink}
 			acc := byEmail[ek]
 			if acc == nil {
 				acc = &stat{}
@@ -1421,6 +1431,13 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 			Updates(map[string]any{"up": acc.up, "down": acc.down}).Error; err != nil && firstErr == nil {
 			firstErr = err
 		}
+	}
+
+	// Hand the node-hosted counters to the rate tracker: the Clients page's
+	// rate column reads one map for local and node accounts alike, and this
+	// sweep is where the node counters are freshest (same 5s tick as usage).
+	if len(nodeSamples) > 0 {
+		clientRates.ObserveNodeAccounts(nodeSamples, time.Now())
 	}
 	return firstErr
 }
@@ -1945,6 +1962,23 @@ func (s *NodeService) DelNodeAccountByRef(nodeId, remoteInboundId int, email str
 	return database.GetDB().
 		Where("node_id = ? AND remote_inbound_id = ? AND email = ?", nodeId, remoteInboundId, email).
 		Delete(&model.NodeAccount{}).Error
+}
+
+// SetNodeAccountEnable records an enable/disable the node has ALREADY accepted.
+//
+// Callers must write the node first: the 5s usage sweep re-reads every
+// node-hosted client and copies its enable flag back onto this row, so a
+// hub-side write made before (or without) the remote one would be silently
+// reverted on the next tick and the Clients page switch would spring back.
+// remoteInboundId of 0 means "whatever inbound on that node hosts this email",
+// which is what the Clients page knows when it flips a membership.
+func (s *NodeService) SetNodeAccountEnable(nodeId, remoteInboundId int, email string, enable bool) error {
+	q := database.GetDB().Model(&model.NodeAccount{}).
+		Where("node_id = ? AND LOWER(TRIM(email)) = ?", nodeId, strings.ToLower(strings.TrimSpace(email)))
+	if remoteInboundId > 0 {
+		q = q.Where("remote_inbound_id = ?", remoteInboundId)
+	}
+	return q.Update("enable", enable).Error
 }
 
 // ---------------------------------------------------------------------------

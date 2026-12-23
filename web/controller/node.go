@@ -97,6 +97,15 @@ func (a *NodeController) initRouter(g *gin.RouterGroup) {
 	nodes.POST("/:id/ensureInbounds", a.ensureInbounds)
 	nodes.POST("/:id/addClient", a.nodeAddClient)
 	nodes.POST("/:id/delClient", a.nodeDelClient)
+	// Turn ONE node-hosted account on or off on the node itself.
+	//
+	// The Clients page shows a switch on every membership row, including the
+	// node ones, so the operator expects it to act where the customer actually
+	// connects. Updating only the hub's NodeAccount row left the node still
+	// enforcing the old state, and the next 5s sweep overwrote the hub row from
+	// the node — the switch looked broken. This route pushes the change to the
+	// node first, then records it.
+	nodes.POST("/:id/clientEnable", a.nodeClientEnable)
 	// Liveness and membership picture for ONE node: which of its accounts are
 	// connected now, the inbound each rides, and the counters. The operator's
 	// "who is connected where" answer, and the Clients page reads the same rows
@@ -634,6 +643,58 @@ func (a *NodeController) nodeDelClient(c *gin.Context) {
 		return
 	}
 	jsonMsg(c, I18nWeb(c, "pages.nodes.nodeClientDelOk"), nil)
+}
+
+// nodeClientEnable turns one node-hosted account on or off where the customer
+// actually connects.
+//
+// Order matters: the node is written FIRST and the hub's NodeAccount row only
+// after it accepted. The 5s usage sweep copies the node's counters, last-online
+// and enable state back onto the hub row, so a hub-only write would be undone
+// within five seconds and the operator would see the switch spring back — the
+// exact symptom this route exists to remove. A failed remote write therefore
+// fails the request and leaves both sides on the old, consistent state.
+func (a *NodeController) nodeClientEnable(c *gin.Context) {
+	node, ok := a.requireApproved(c)
+	if !ok {
+		return
+	}
+	var body struct {
+		InboundId int    `json:"inboundId" form:"inboundId"`
+		Email     string `json:"email" form:"email"`
+		Enable    bool   `json:"enable" form:"enable"`
+	}
+	if err := c.ShouldBind(&body); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	if strings.TrimSpace(body.Email) == "" {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"),
+			common.NewError("node", node.Name, "the account's email is required"))
+		return
+	}
+	// The plan the hub owns travels with the flip so the node applies this one
+	// field without losing the customer's quota, expiry or subscription key.
+	plan, perr := a.nodeService.PlanForEmail(body.Email)
+	if perr != nil {
+		plan = service.NodeClientPlan{}
+	}
+	req := service.NodeClientUpdate{
+		Email:  body.Email,
+		Enable: body.Enable,
+		Plan:   plan,
+	}
+	if err := a.nodeService.RemoteUpdateClient(node, req); err != nil {
+		logger.Warning("remote client enable on node", node.Name, ":", err)
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"),
+			fmt.Errorf("could not change the account on node %s; it is unchanged there", node.Name))
+		return
+	}
+	if err := a.nodeService.SetNodeAccountEnable(node.Id, body.InboundId, body.Email, body.Enable); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	jsonMsg(c, I18nWeb(c, "pages.clients.enableSaved"), nil)
 }
 
 // listNodeAccounts returns the hub's virtual accounts (optionally scoped to a

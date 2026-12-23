@@ -768,6 +768,7 @@
 "renewDesc" = "داده یا زمان این حساب را بدون دست‌زدن به احراز هویتش تمدید کنید."
 
 [pages.clients]
+"enableSaved" = "ذخیره شد"
 "summaryTarget" = "ورودی"
 "groups" = "گروه‌ها"
 "title" = "مشتریان"

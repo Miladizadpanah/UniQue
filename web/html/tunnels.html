@@ -223,6 +223,38 @@
         </a-form-item>
       </a-col>
       <a-col :span="24">
+        <a-form-item :label="{{ i18n \"pages.tunnels.localAddr\" }}">
+          <a-row :gutter="[8,8]" type="flex">
+            <a-col :flex="1">
+              <a-input v-model="modal.localHost" :placeholder="{{ i18n \"pages.tunnels.localAddrPlaceholder\" }}"></a-input>
+            </a-col>
+            <a-col :style="{ width: 120 }">
+              <a-input-number v-model="modal.localPort" :min="0" :max="65535"
+                :placeholder="labels.portPlaceholder" style="width: 100%"></a-input-number>
+            </a-col>
+          </a-row>
+          <div :style="{ color: 'var(--text-3)', fontSize: '11px', marginTop: '4px' }">
+            {{ i18n "pages.tunnels.localAddrHint" }}
+          </div>
+        </a-form-item>
+      </a-col>
+      <a-col :span="24">
+        <a-form-item :label="{{ i18n \"pages.tunnels.peerApiUrl\" }}">
+          <a-input v-model="modal.peerApiUrl" placeholder="https://ans.uniqueme.ir:2053"></a-input>
+          <div :style="{ color: 'var(--text-3)', fontSize: '11px', marginTop: '4px' }">
+            {{ i18n "pages.tunnels.peerApiHint" }}
+          </div>
+        </a-form-item>
+      </a-col>
+      <a-col :span="24">
+        <a-form-item :label="{{ i18n \"pages.tunnels.peerApiToken\" }}">
+          <a-input v-model="modal.peerApiToken" :type="password" placeholder="Node API token"></a-input>
+          <div :style="{ color: 'var(--text-3)', fontSize: '11px', marginTop: '4px' }">
+            {{ i18n "pages.tunnels.peerApiTokenHint" }}
+          </div>
+        </a-form-item>
+      </a-col>
+      <a-col :span="24">
         <a-form-item :label="labels.token">
           <a-row :gutter="[8,8]" type="flex">
             <a-col :flex="1">
@@ -387,8 +419,8 @@
       blankModal() {
         return {
           visible: false, id: 0, name: '', direction: 'reverse', transport: 'tcp', tuning: 'turbo',
-          host: '', port: null, token: '', ports: '', fingerprint: '', proxyV2: false,
-          fallbacks: [],
+          host: '', port: null, localHost: '', localPort: null, token: '', ports: '', fingerprint: '',
+          proxyV2: false, fallbacks: [], peerApiUrl: '', peerApiToken: '',
           saving: false,
         };
       },
@@ -444,8 +476,10 @@
           visible: true, id: row.id, name: row.name, direction: row.direction || 'reverse',
           transport: row.transport || 'tcp', tuning: row.tuning || 'balance',
           host: row.serverAddr ? row.serverAddr.host : '', port: row.serverAddr ? row.serverAddr.port : null,
+          localHost: row.localAddr ? row.localAddr.host : '', localPort: row.localAddr ? row.localAddr.port : null,
           token: row.token || '', ports: this.portsFromRow(row), fingerprint: row.tlsFingerprint || '',
-          proxyV2: !!row.proxyProtoV2, fallbacks: this.fallbacksFromRow(row), saving: false,
+          proxyV2: !!row.proxyProtoV2, fallbacks: this.fallbacksFromRow(row),
+          peerApiUrl: row.peerApiUrl || '', peerApiToken: row.peerApiToken || '', saving: false,
         };
       },
       // The row stores the fallbacks as a JSON string array; the form edits
@@ -497,6 +531,14 @@
         const payload = {
           name: m.name, direction: m.direction, transport: m.transport, tuning: m.tuning,
           serverAddr: { host: m.host || '', port: m.port || 0 },
+          // The source/local endpoint is separate from the peer address:
+          // this panel's own control endpoint (what the peer dials when this
+          // half listens), sent flat because the form is url-encoded.
+          localAddr: { host: m.localHost || '', port: m.localPort || 0 },
+          localHost: m.localHost || '', localPort: m.localPort || 0,
+          // The peer panel's node API endpoint and credential, so the approval
+          // request works between panels that are not paired as nodes.
+          peerApiUrl: m.peerApiUrl || '', peerApiToken: m.peerApiToken || '',
           // The panel posts url-encoded (axios-init.js), where the nested
           // serverAddr object cannot ride one field — the controller reads
           // these flat fields instead, so the peer address survives the trip.

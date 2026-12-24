@@ -12,16 +12,16 @@ import (
 // that the operator has not retried yet still shows up in the log so they can
 // see WHY their client did not get the notification.
 type WebhookDelivery struct {
-	Id       int    `json:"id" gorm:"primaryKey;autoIncrement"`
-	Url      string `json:"url" gorm:"index"`
+	Id        int    `json:"id" gorm:"primaryKey;autoIncrement"`
+	Url       string `json:"url" gorm:"index"`
 	EventType string `json:"eventType" gorm:"index"`
-	Source   string `json:"source"`
+	Source    string `json:"source"`
 	// Status is "ok" when the receiving endpoint answered <400, or the
 	// receiver's own error string otherwise. A retry of the same event gets
 	// a fresh row (the table is an append-only log, not a queue), so the
 	// operator's view is "N attempts, the last one said M".
-	Status    string `json:"status" gorm:"type:text;default:''"`
-	ResponseCode int  `json:"responseCode" gorm:"default:0"`
+	Status       string `json:"status" gorm:"type:text;default:''"`
+	ResponseCode int    `json:"responseCode" gorm:"default:0"`
 	// At is the UnixMilli of the attempt itself.
 	At int64 `json:"at" gorm:"index"`
 }
@@ -46,8 +46,8 @@ const WebhookDeliveryRetention = 500
 // keeps the most recent N per user, and prunes revoked rows older than the
 // max session age).
 type UserSession struct {
-	Id      int    `json:"id" gorm:"primaryKey;autoIncrement"`
-	UserId  int    `json:"userId" gorm:"index"`
+	Id     int `json:"id" gorm:"primaryKey;autoIncrement"`
+	UserId int `json:"userId" gorm:"index"`
 	// Fingerprint is the session's identifying token: a random 32-hex value
 	// minted at login and stored in the session cookie's session store
 	// (a separate key from the user id), so a session the operator revokes
@@ -81,8 +81,8 @@ func (UserSession) TableName() string { return "user_sessions" }
 // the default.
 type ApiToken struct {
 	Id     int    `json:"id" gorm:"primaryKey;autoIncrement"`
-	Name   string `json:"name" gorm:"not null"`            // the operator's label, e.g. "hub-nl-1"
-	Secret string `json:"secret" gorm:"uniqueIndex"`       // 64 hex chars, the credential
+	Name   string `json:"name" gorm:"not null"`      // the operator's label, e.g. "hub-nl-1"
+	Secret string `json:"secret" gorm:"uniqueIndex"` // 64 hex chars, the credential
 	// Scope is the capability bitmask, the same reading as model.Permission's
 	// position: a scope of 0 is "no scoped routes at all" (the token still
 	// answers the shared-token path it rides on, so 0 is "read-only on the
@@ -133,14 +133,14 @@ var AllApiTokenScopes = []struct {
 // bounded: a 30s beat pruned at 24h is 288 rows per node, a 60s poll at 24h
 // is 144; both are trivial next to the inbounds table they summarize.
 type NodeMetrics struct {
-	Id      int    `json:"id" gorm:"primaryKey;autoIncrement"`
-	NodeId  int    `json:"nodeId" gorm:"index"`
-	Source  string `json:"source" gorm:"index"` // "heartbeat" | "poll" | "local"
+	Id      int     `json:"id" gorm:"primaryKey;autoIncrement"`
+	NodeId  int     `json:"nodeId" gorm:"index"`
+	Source  string  `json:"source" gorm:"index"` // "heartbeat" | "poll" | "local"
 	CpuPct  float64 `json:"cpuPct"`
 	MemPct  float64 `json:"memPct"`
-	NetUp   uint64 `json:"netUp"`
-	NetDown uint64 `json:"netDown"`
-	Ts      int64  `json:"ts" gorm:"index"` // UnixMilli
+	NetUp   uint64  `json:"netUp"`
+	NetDown uint64  `json:"netDown"`
+	Ts      int64   `json:"ts" gorm:"index"` // UnixMilli
 }
 
 // TableName pins the table name: "node_metrics".
@@ -159,8 +159,8 @@ func (NodeMetrics) TableName() string { return "node_metrics" }
 // empty detail means "no reason recorded" (a clean up, say), which the UI
 // renders as just the state flip.
 type TunnelHealthEvent struct {
-	Id       int    `json:"id" gorm:"primaryKey;autoIncrement"`
-	TunnelId int    `json:"tunnelId" gorm:"index"`
+	Id       int `json:"id" gorm:"primaryKey;autoIncrement"`
+	TunnelId int `json:"tunnelId" gorm:"index"`
 	// State is the NEW state the tunnel row carries after the event.
 	State string `json:"state"`
 	// Detail is the engine's reason for the transition: the LastError text on
@@ -354,7 +354,7 @@ func (p TunnelPortMap) String() string {
 
 // TunnelPair is one panel-managed point-to-point tunnel.
 type TunnelPair struct {
-	Id     int `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
+	Id int `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
 	// Name is the operator label, e.g. "nl-1 reverse". Unique per panel.
 	Name   string `json:"name" form:"name" gorm:"not null;uniqueIndex"`
 	Remark string `json:"remark" form:"remark" gorm:"default:''"`
@@ -383,6 +383,15 @@ type TunnelPair struct {
 	// ServerAddr is where the server ROLE listens (or, on a client row, where
 	// to dial). Port: the tunnel's own control port.
 	ServerAddr TunnelAddr `json:"serverAddr" form:"serverAddr" gorm:"type:json"`
+	// LocalAddr is this panel's own control endpoint (the source address):
+	// the address the peer dials when this half is the listener, and what
+	// the approval request carries as the requester's source. ServerAddr
+	// stays the peer/destination endpoint (what this half dials when it is
+	// the client). Keeping the two explicit lets the operator enter
+	// ans.uniqueme.ir or an IP for each end instead of overloading one
+	// field; a zero LocalAddr means "this panel's wildcard/legacy" and the
+	// engine falls back to ServerAddr's host for the bind.
+	LocalAddr TunnelAddr `json:"localAddr" form:"localAddr" gorm:"type:json"`
 	// ForwardedPorts is the JSON array of TunnelPortMap rows this tunnel
 	// exposes/uses.
 	ForwardedPorts string `json:"forwardedPorts" form:"forwardedPorts" gorm:"default:'[]'"`
@@ -431,6 +440,25 @@ type TunnelPair struct {
 	// sees WHY a tunnel is not up yet instead of guessing.
 	PeerRequestId    int    `json:"peerRequestId" form:"peerRequestId" gorm:"default:0"`
 	PeerRequestState string `json:"peerRequestState" form:"peerRequestState" gorm:"default:''"`
+
+	// PeerApiUrl / PeerApiToken are the OTHER panel's node-API endpoint and
+	// credential, held by the tunnel itself.
+	//
+	// A tunnel is not a node: the two features answer different questions
+	// (a node is a fleet member the hub provisions onto; a tunnel is a bare
+	// point-to-point link between two panels that may share nothing else).
+	// Deriving the peer from the node registry meant a tunnel could not be
+	// created at all between two panels that had never been paired as
+	// nodes — the request came back "no-peer-node" and nothing was ever sent,
+	// which is exactly the empty approval inbox an operator saw after saving
+	// a tunnel. These two columns make the handshake self-contained: the
+	// operator (or the wizard, from the address they typed) fills them in and
+	// the request goes straight to that panel's tunnel API.
+	//
+	// Stored in the clear like Node.Token: the panel needs the plaintext to
+	// authenticate its calls, and both live in the same database file.
+	PeerApiUrl   string `json:"peerApiUrl" form:"peerApiUrl" gorm:"type:text;default:''"`
+	PeerApiToken string `json:"peerApiToken" form:"peerApiToken" gorm:"type:text;default:''"`
 }
 
 // TableName pins the table name: "tunnel_pairs", distinct from the legacy
@@ -529,6 +557,22 @@ type TunnelRequest struct {
 	// build its half with the same meaning the requester has; blank is
 	// treated as reverse, the historical default.
 	Direction string `json:"direction" form:"direction" gorm:"default:'reverse'"`
+
+	// Role is the requester's wire role (client/server): the side this row
+	// is. The destination builds the opposite role. Direction alone is
+	// Iran-relative and identical on both rows, so it cannot tell the
+	// destination which half it is; without this both ends were derived to
+	// the same role — both listeners on a reverse pair, both dialers on a
+	// direct one — and neither side could complete the handshake.
+	Role string `json:"role" form:"role"`
+
+	// LocalHost/LocalPort is the requester's OWN control endpoint (the
+	// source address): where the destination dials when the requester is the
+	// listener. It is deliberately separate from PeerHost/PeerPort, which is
+	// where the requester dials THIS panel (the destination's listen port)
+	// when the requester is the client.
+	LocalHost string `json:"localHost" form:"localHost"`
+	LocalPort int    `json:"localPort" form:"localPort"`
 
 	// Status: "pending" | "approved" | "denied".
 	Status string `json:"status" form:"status" gorm:"default:'pending'"`

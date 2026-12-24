@@ -97,6 +97,16 @@ func (a *TunnelController) save(c *gin.Context) {
 			t.ServerAddr = model.TunnelAddr{Host: h, Port: p}
 		}
 	}
+	// The source/local endpoint is a separate flat field for the same reason:
+	// url-encoded forms cannot carry the nested localAddr object. A zero
+	// LocalAddr means "legacy/wildcard" and the engine falls back to
+	// ServerAddr's host.
+	if t.LocalAddr == (model.TunnelAddr{}) {
+		if h := strings.TrimSpace(c.PostForm("localHost")); h != "" {
+			p, _ := strconv.Atoi(c.PostForm("localPort"))
+			t.LocalAddr = model.TunnelAddr{Host: h, Port: p}
+		}
+	}
 	if idText := c.Param("id"); idText != "" {
 		id, perr := strconv.Atoi(idText)
 		if perr != nil || id <= 0 {

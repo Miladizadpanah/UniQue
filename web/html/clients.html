@@ -906,13 +906,19 @@
         if (!email) return null;
         return this.rateMap[String(email).trim().toLowerCase()] || null;
       },
-      // fmtRate renders a bytes/second value in the same units the rest of the
-      // page uses, without the extra decimal an idle account would show.
-      fmtRate(bps) {
-        const v = Number(bps) || 0;
-        if (v <= 0) return '0';
-        return SizeFormatter.sizeFormat(v) + '/s';
-      },
+      // fmtRate renders a bytes/second value in MB/s. Rates are rates: a
+            // kilobyte-per-second label on a fast link hides the number the
+            // operator actually wants, and a kilobyte label on a slow one reads
+            // two orders of magnitude off. Three decimals below 10 MB/s keeps a
+            // 1 KB/s session visible instead of rounding it to 0.000.
+            fmtRate(bps) {
+              const v = Number(bps) || 0;
+              if (v <= 0) return '0 MB/s';
+              const mb = v / (1024 * 1024);
+              if (mb >= 100) return mb.toFixed(1) + ' MB/s';
+              if (mb >= 10) return mb.toFixed(2) + ' MB/s';
+              return mb.toFixed(3) + ' MB/s';
+            },
       // The membership lamp answers "is the customer connected over THIS
       // config right now", never "is the account online somewhere". The two
       // questions have different answers whenever an account is served by more
@@ -962,8 +968,11 @@
         return (now - ts) <= 5 * 60 * 1000;
       },
       membershipLampClass(membership) {
-        return this.membershipIsOnline(membership) ? 'on' : 'off';
-      },
+              // The expander's lamp is its own class, not the account lamp's:
+              // .bo-mb-lamp--live is the ringed blue one and carries the blink.
+              // An offline membership stays the hollow base lamp.
+              return this.membershipIsOnline(membership) ? 'bo-mb-lamp--live' : '';
+            },
       membershipOnlineText(membership) {
         if (this.membershipIsOnline(membership)) return '{{ i18n "online" }}';
         if (!membership || !membership.enabled) return '{{ i18n "disabled" }}';

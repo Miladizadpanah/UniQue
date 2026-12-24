@@ -79,15 +79,17 @@ func (a *NodeAPIController) initRouter(g *gin.RouterGroup) {
 	gp.POST("/updatePanel", a.updatePanel)
 
 	// Tunnel requests: the requester panel asks THIS panel to stand up the
-	// destination half of a tunnel. Token-gated AND approval-gated, exactly
-	// like the federation writes — a hub whose operator was never approved
-	// here cannot ask for tunnels either. The status read stays in the plain
-	// token group: the hub polls it to learn the decision, and a poll of a
+	// destination half. Token-gated only — a hub/node approval is not
+	// required to ASK, because a tunnel is a point-to-point link between two
+	// panels and must work between panels that never paired as nodes. The
+	// destination operator's approval in DecideTunnelRequest is the human
+	// gate that actually creates the half; a request only opens an inbox
+	// row. The status read stays in the plain token group too: a poll of a
 	// pending request must not need re-approval.
-	writes := gp.Group("", a.approvalGate)
-	writes.POST("/tunnels/request", a.tunnelRequest)
+	gp.POST("/tunnels/request", a.tunnelRequest)
 	gp.GET("/tunnels/request/:id", a.tunnelRequestStatus)
 
+	writes := gp.Group("", a.approvalGate)
 	writes.POST("/inbounds", a.createInbound)
 	// Explicit clone route: the hub's "clone a local inbound onto this node"
 	// action, on its own path so the hub's RemoteCreateInboundWithSettings can
@@ -571,10 +573,17 @@ func (a *NodeAPIController) tunnelRequest(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	// The requester's name comes from the APPROVED hub identity, not from the
-	// body: a hub cannot spoof another hub's name on a decision it will not
-	// be able to poll.
-	body.Requester = c.GetString("hubName")
+	// The requester's name is the approved hub identity when the caller is a
+	// hub (a hub cannot spoof another hub's name on a decision it will not
+	// be able to poll), and the body's own name otherwise: a tunnel peer is
+	// not required to be a hub/node, and the operator approval below is the
+	// human gate. The status poll sends the same name on X-Hub-Name.
+	if hub := strings.TrimSpace(c.GetString("hubName")); hub != "" {
+		body.Requester = hub
+	} else if strings.TrimSpace(body.Requester) == "" {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("the requester's name is required"))
+		return
+	}
 	req, err := a.tunnelService.RequestTunnel(&body)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)

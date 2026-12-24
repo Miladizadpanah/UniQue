@@ -1,11 +1,16 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -154,8 +159,11 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 			"transport":           t.Transport,
 			"fallback_transports": t.FallbackTransports,
 			"server_addr":         t.ServerAddr,
+			"local_addr":          t.LocalAddr,
 			"forwarded_ports":     t.ForwardedPorts,
 			"token":               t.Token,
+			"peer_api_url":        t.PeerApiUrl,
+			"peer_api_token":      t.PeerApiToken,
 			"tls_fingerprint":     t.TLSFingerprint,
 			"tuning":              t.Tuning,
 			"proxy_proto_v2":      t.ProxyProtoV2,
@@ -559,19 +567,53 @@ func (s *TunnelService) DecideTunnelRequest(id int, approve bool, note string) (
 	//	          side is the Iran box, and that is the operator's own view of
 	//	          its row, not something the requester can dictate.
 	//
-	// Either way the peer's half listens on the port the requester asked for,
-	// and the requester's own row holds the dialer when it is a Direct tunnel
-	// it initiates. A specific bind host would only matter for a multi-homed
-	// panel; 0.0.0.0 always works.
+	// The destination's half is the other wire role from the requester. A
+	// server destination listens on the port the requester asked for on
+	// this panel (wildcard: a specific bind host would only matter for a
+	// multi-homed panel, and 0.0.0.0 always works). A client destination
+	// dials the requester's own source endpoint instead.
 	dir := model.TunnelDirection(req.Direction)
 	if dir != model.TunnelDirectionDirect && dir != model.TunnelDirectionReverse {
 		dir = model.TunnelDirectionReverse
 	}
+	// Build the destination's half. The destination takes the OPPOSITE wire
+	//
+	// role from the requester: a row that listens must be paired with a row
+	// that dials, and Direction alone is Iran-relative and identical on both
+	// rows, so it cannot decide this. The requester's explicit Role (or, for
+	// a request from an older panel, the direction's historical role) is the
+	// authority; inverting it is what makes a reverse pair one listener and
+	// one dialer instead of two listeners.
+	requesterRole := model.TunnelRole(req.Role)
+	if requesterRole != model.TunnelRoleClient && requesterRole != model.TunnelRoleServer {
+		requesterRole = model.RoleFor(model.TunnelDirection(req.Direction))
+	}
+	destRole := oppositeTunnelRole(requesterRole)
+	if destRole == "" {
+		destRole = model.TunnelRoleServer
+	}
+	// Server destination: listen on the port the requester dials, on this
+	// panel (wildcard unless the operator gave a local source address).
+	// Client destination: dial the requester's OWN source endpoint, which is
+	// the address the peer needs in order to reach this listener. Old
+	// requests carried no local endpoint, so they fall back to the peer
+	// address they did send.
+	destAddr := model.TunnelAddr{Host: "0.0.0.0", Port: req.PeerPort}
+	if destRole == model.TunnelRoleClient {
+		host := strings.TrimSpace(req.LocalHost)
+		port := req.LocalPort
+		if host == "" || port <= 0 {
+			host, port = req.PeerHost, req.PeerPort
+		}
+		destAddr = model.TunnelAddr{Host: host, Port: port}
+	}
 	row := &model.TunnelPair{
 		Name:           req.Name,
-		Direction:      dir,
+		Direction:      directionForRole(destRole),
+		Role:           destRole,
 		Transport:      model.TunnelTransport(req.Transport),
-		ServerAddr:     model.TunnelAddr{Host: "0.0.0.0", Port: req.PeerPort},
+		ServerAddr:     destAddr,
+		LocalAddr:      model.TunnelAddr{Host: "0.0.0.0", Port: req.PeerPort},
 		ForwardedPorts: req.ForwardedPorts,
 		Token:          req.Token,
 		Tuning:         req.Tuning,
@@ -588,8 +630,32 @@ func (s *TunnelService) DecideTunnelRequest(id int, approve bool, note string) (
 	if uerr := db.Save(req).Error; uerr != nil {
 		return nil, uerr
 	}
-	logger.Info("tunnel request", req.Id, "from", req.Requester, "approved: created server tunnel", saved.Name, "on port", req.PeerPort)
+	logger.Info("tunnel request", req.Id, "from", req.Requester, "approved: created", destRole, "tunnel", saved.Name, "on port", req.PeerPort)
 	return req.ScrubToken(), nil
+}
+
+// oppositeTunnelRole flips a wire role: the destination half of a pair
+// must be the other side of the link (a listener pairs with a dialer), not
+// a copy of the requester's role.
+func oppositeTunnelRole(r model.TunnelRole) model.TunnelRole {
+	switch r {
+	case model.TunnelRoleClient:
+		return model.TunnelRoleServer
+	case model.TunnelRoleServer:
+		return model.TunnelRoleClient
+	}
+	return ""
+}
+
+// directionForRole is the direction label that matches a wire role, so a
+// row created with an explicit role does not carry a label that contradicts
+// it (Normalize keeps an explicit role, but the UI and the audit read the
+// direction).
+func directionForRole(r model.TunnelRole) model.TunnelDirection {
+	if r == model.TunnelRoleClient {
+		return model.TunnelDirectionDirect
+	}
+	return model.TunnelDirectionReverse
 }
 
 // isValidTunnelToken is the same 64-hex check the tunnel save validates.
@@ -619,8 +685,12 @@ func isValidTunnelToken(tok string) bool {
 // save — the operator can still wire both halves by hand as before.
 func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 	state := TunnelReqPending
-	node := s.findPeerNode(t)
-	if node == nil {
+	// The peer is the tunnel's OWN peer address/token first, and only falls
+	// back to the node registry for rows created before those columns existed.
+	// A tunnel does not need to be a node — that conflation is what made the
+	// destination's approval inbox permanently empty.
+	peer := s.resolveTunnelPeer(t)
+	if peer == nil {
 		state = TunnelReqNoPeerNode
 	} else {
 		body := map[string]any{
@@ -635,21 +705,24 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 			"forwardedPorts": t.ForwardedPorts,
 			// The direction travels with the request: the peer builds its
 			// half with the same meaning, so a Direct tunnel does not become
-			// a Reverse one on the other side.
+			// a Reverse one on the other side. The requester's wire role
+			// travels too, because the destination must build the opposite
+			// role and Direction alone cannot express which half it is.
 			"direction": string(t.Direction),
+			"role":      string(t.Role),
+			"localHost": t.LocalAddr.Host,
+			"localPort": t.LocalAddr.Port,
 		}
 		var created model.TunnelRequest
-		if err := nodeAPIRoundTrip(node, "POST", nodeTunnelRequestPath, body, &created); err != nil {
-			logger.Warning("tunnel", t.Name, ": the peer panel", node.Name, "could not be asked for approval:", err)
+		if err := tunnelPeerRoundTrip(peer, "POST", nodeTunnelRequestPath, body, &created); err != nil {
+			logger.Warning("tunnel", t.Name, ": the peer panel", peer.Label, "could not be asked for approval:", err)
 			state = TunnelReqUnreachable
 			// A refusal from the PEER is not "unreachable" to the operator:
 			// the request got there and was answered no-for-a-reason. Carry
 			// the peer's own words onto the row, so the dashboard shows the
-			// actual reason ("the shared token must be 64 hex characters",
-			// "this node requires an approved hub identity", ...) instead of
-			// a generic label.
+			// actual reason instead of a generic label.
 			database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", t.Id).
-				Update("last_error", "peer "+node.Name+" refused the tunnel request: "+err.Error())
+				Update("last_error", "peer "+peer.Label+" refused the tunnel request: "+err.Error())
 		} else {
 			db := database.GetDB()
 			db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).
@@ -661,7 +734,7 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 			for time.Now().Before(deadline) {
 				time.Sleep(2 * time.Second)
 				var cur model.TunnelRequest
-				if err := nodeAPIRoundTrip(node, "GET", nodeTunnelRequestStatusOf+fmt.Sprintf("%d", created.Id), nil, &cur); err != nil {
+				if err := tunnelPeerRoundTrip(peer, "GET", nodeTunnelRequestStatusOf+fmt.Sprintf("%d", created.Id), nil, &cur); err != nil {
 					continue // a blip must not end the wait
 				}
 				state = cur.Status
@@ -695,6 +768,99 @@ func (s *TunnelService) findPeerNode(t *model.TunnelPair) *model.Node {
 		}
 	}
 	return nil
+}
+
+// tunnelPeer is the OTHER panel as a tunnel sees it: its node-API base url and
+// the credential to call it with. It is deliberately NOT a model.Node — a
+// tunnel and a node are different relations between two panels, and requiring
+// the node registry made a plain tunnel impossible to set up.
+type tunnelPeer struct {
+	BaseUrl string
+	Token   string
+	Label   string
+}
+
+// resolveTunnelPeer answers "which panel do I ask to build the other half".
+//
+// Order matters. The tunnel's OWN columns win: an operator who typed a peer
+// address on the tunnel meant that panel, whether or not it also happens to be
+// registered as a node. Only when the tunnel carries none do we fall back to
+// the node registry (matching by host), which keeps every tunnel created
+// before these columns existed working without a migration step.
+func (s *TunnelService) resolveTunnelPeer(t *model.TunnelPair) *tunnelPeer {
+	if url := strings.TrimSpace(t.PeerApiUrl); url != "" && strings.TrimSpace(t.PeerApiToken) != "" {
+		return &tunnelPeer{
+			BaseUrl: url,
+			Token:   strings.TrimSpace(t.PeerApiToken),
+			Label:   t.PeerApiUrl,
+		}
+	}
+	if n := s.findPeerNode(t); n != nil {
+		return &tunnelPeer{BaseUrl: n.BaseUrl, Token: n.Token, Label: n.Name}
+	}
+	return nil
+}
+
+// tunnelPeerRoundTrip calls one route on the PEER panel's node API using the
+// tunnel's own credential.
+//
+// It mirrors nodeAPIRoundTrip on purpose instead of reusing it: that helper
+// takes a model.Node and stamps the NODE pairing headers, which a tunnel has no
+// business sending. Everything else — JSON body, token header, the hub-name
+// header the destination records as the requester, and the response envelope —
+// is the same protocol, so the destination needs no separate endpoint.
+func tunnelPeerRoundTrip(p *tunnelPeer, method, path string, body any, out any) error {
+	if p == nil || strings.TrimSpace(p.BaseUrl) == "" {
+		return common.NewError("the peer panel's API address is not set on this tunnel")
+	}
+	var reader io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		reader = bytes.NewReader(b)
+	}
+	u := strings.TrimRight(p.BaseUrl, "/") + path
+	req, err := http.NewRequest(method, u, reader)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Node-Token", p.Token)
+	req.Header.Set("X-Hub-Name", NodeHubIdentity())
+	client := &http.Client{Timeout: nodePollTimeout}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return common.NewError("the peer panel refused this panel's tunnel credential (HTTP ",
+			strconv.Itoa(resp.StatusCode), "); set the peer API token on the tunnel")
+	}
+	if out == nil {
+		return nil
+	}
+	var env struct {
+		Success bool            `json:"success"`
+		Msg     string          `json:"msg"`
+		Obj     json.RawMessage `json:"obj"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return err
+	}
+	if !env.Success {
+		return common.NewError(strings.TrimSpace(env.Msg))
+	}
+	if len(env.Obj) == 0 {
+		return nil
+	}
+	return json.Unmarshal(env.Obj, out)
 }
 
 // panelSelfBaseUrl is THIS panel's own base url as the peer should see it,

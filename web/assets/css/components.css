@@ -1572,7 +1572,12 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-lamp--warn { background:var(--warn); }
 .bo-lamp--error { background:var(--error); }
 .bo-lamp--off { background:var(--off); }
-.bo-lamp--live { background:var(--info); box-shadow:0 0 0 3px var(--info-weak); }
+.bo-lamp--live {
+  background: var(--info);
+  box-shadow: 0 0 0 3px var(--info-weak);
+  /* Visible and blinking: the online lamp beats at a resting heart rate. */
+  animation: bo-lamp-beat 1.1s ease-in-out infinite;
+}
 /* An account whose clock has not started yet: sold, never connected. It carries
    NO hue on purpose. It is neither healthy nor unhealthy, and painting it green
    with everything else is what made "this customer has never once connected"
@@ -1585,13 +1590,11 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
    sits in a flex row with the email beside it, so animating width or transform
    would jitter the text of every row it is in.
 
-   Two speeds carry meaning. Non-online states drift at less than half
-   a resting heart rate, enough to read as live without a table of fifty
-   rows becoming a strobe. An ONLINE lamp does not move at all: the whole
-   point of the blue is "lit and connected right now", and a lamp that
-   fades on a 1.1s beat asks the operator to re-read a state that has not
-   changed. The idle lamp does not pulse either, which is the whole point
-   of it.
+   Two speeds carry meaning. Online beats at a resting heart rate
+   (1.1s) because there is a session behind it right now; every other
+   coloured state drifts at less than half that (2.6s), enough to read as
+   live without a table of fifty rows becoming a strobe. The idle lamp
+   does not pulse at all, which is the whole point of it.
 
    Every selector below is qualified with .bo-lamp rather than keying off the
    modifier alone. The account panel's own lamp (.ai-lamp, further down this
@@ -1748,7 +1751,13 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
    one is read inside an expander they opened on purpose, and a lamp that
    fades is a second signal the operator has to re-read for a state that
    has not changed. */
-.bo-mb-lamp--live { border-color:var(--info); background:var(--info); box-shadow:0 0 0 2px var(--info-weak); }
+.bo-mb-lamp--live {
+  border-color: var(--info);
+  background: var(--info);
+  box-shadow: 0 0 0 2px var(--info-weak);
+  /* Visible and blinking, a touch slower than the account lamp. */
+  animation: bo-lamp-beat 1.6s ease-in-out infinite;
+}
 /* Connected, but on one of this account's Xray-native inbounds and the core does
    not say which. Filled in the same hue with no ring: it is the same evidence,
    held less certainly, and giving it a second colour would read as a third state

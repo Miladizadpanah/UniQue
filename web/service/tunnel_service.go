@@ -90,7 +90,23 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 	// that filled only Role (an older form, a script, an imported row) gets
 	// Direction recovered instead of silently flipping the tunnel.
 	t.Normalize()
-	if err := s.validate(t); err != nil {
+	// On edit, the old row's forwarded ports are ignored by the bind check:
+	// the engine for this same id is still running while the form validates,
+	// so a port this very tunnel already serves looks "in use". The update
+	// path stops that engine before restarting, so the port is free by the
+	// time the new config binds it. Other hosts' listeners are still rejected.
+	ignorePorts := map[int]struct{}{}
+	if t.Id > 0 {
+		var old model.TunnelPair
+		if err := database.GetDB().First(&old, t.Id); err == nil {
+			if oldMaps, err := old.ForwardedPortsJSON(); err == nil {
+				for _, m := range oldMaps {
+					ignorePorts[m.Local] = struct{}{}
+				}
+			}
+		}
+	}
+	if err := s.validate(t, ignorePorts); err != nil {
 		return nil, err
 	}
 	db := database.GetDB()
@@ -237,7 +253,7 @@ func (s *TunnelService) SetEnable(id int, enable bool) error {
 
 // validate is the pre-save check: a usable address, a valid transport, and a
 // token that is either absent (new, will be minted) or a clean 64-hex.
-func (s *TunnelService) validate(t *model.TunnelPair) error {
+func (s *TunnelService) validate(t *model.TunnelPair, ignorePorts map[int]struct{}) error {
 	if t.ServerAddr.Port <= 0 || t.ServerAddr.Port > 65535 {
 		return fmt.Errorf("%w: port must be 1-65535, got %d", ErrTunnelAddr, t.ServerAddr.Port)
 	}
@@ -279,7 +295,7 @@ func (s *TunnelService) validate(t *model.TunnelPair) error {
 	// A client half does not bind these ports, so it is exempt: its map
 	// describes what the PEER exposes, and those ports live on the other host.
 	if t.Role == model.TunnelRoleServer {
-		if err := validateForwardedPorts(t); err != nil {
+		if err := validateForwardedPorts(t, ignorePorts); err != nil {
 			return err
 		}
 	}
@@ -293,7 +309,7 @@ func (s *TunnelService) validate(t *model.TunnelPair) error {
 // take it — and it is cheap because it only runs on a save. A port already in
 // use is reported with the port number, which is the one fact the operator
 // needs to pick another.
-func validateForwardedPorts(t *model.TunnelPair) error {
+func validateForwardedPorts(t *model.TunnelPair, ignorePorts map[int]struct{}) error {
 	maps, err := t.ForwardedPortsJSON()
 	if err != nil {
 		return fmt.Errorf("forwarded ports are not valid: %w", err)
@@ -318,6 +334,11 @@ func validateForwardedPorts(t *model.TunnelPair) error {
 		}
 	}()
 	for _, m := range maps {
+		if _, skip := ignorePorts[m.Local]; skip {
+			// This tunnel's own live listener (edit in progress); the update
+			// path stops it before binding the new config.
+			continue
+		}
 		ln, lerr := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", m.Local))
 		if lerr != nil {
 			return fmt.Errorf("forwarded port %d is already in use on this panel (%v) — pick another port",

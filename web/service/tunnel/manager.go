@@ -605,12 +605,15 @@ func (m *Manager) runServerOne(ctx context.Context, t *model.TunnelPair, h *hand
 	// ServerAddr carries where the PEER is — the address the dialing side
 	// connects to. Binding it directly (the old code) made the listener try to
 	// claim an IP that belongs to the other machine, so every start failed with
-	// "bind: cannot assign requested address" on a perfectly healthy panel, and
-	// the operator only saw "listener did not become ready within 3s". The
-	// listen side takes the PORT from the row and binds the wildcard address,
-	// which is what "this panel listens" means; an explicit non-wildcard host
-	// is still honoured when the operator typed one that is local.
-	host := strings.TrimSpace(t.ServerAddr.Host)
+	// "bind: cannot assign requested address" on a perfectly healthy panel.
+	// The listen side takes the PORT from the row and binds this panel's own
+	// address: LocalAddr when the operator gave one (an IP or a domain that
+	// resolves here), otherwise ServerAddr's host, otherwise the wildcard.
+	// A non-local host falls back to wildcard rather than failing the start.
+	host := strings.TrimSpace(t.LocalAddr.Host)
+	if host == "" {
+		host = strings.TrimSpace(t.ServerAddr.Host)
+	}
 	if host == "" || isRemoteOnlyHost(host) {
 		host = "0.0.0.0"
 	}

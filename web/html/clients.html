@@ -969,7 +969,8 @@
       },
       membershipLampClass(membership) {
               // The expander's lamp is its own class, not the account lamp's:
-              // .bo-mb-lamp--live is the ringed blue one and carries the blink.
+              // .bo-mb-lamp--live is the ringed blue one and beats (blink), slower
+              // than the account lamp.
               // An offline membership stays the hollow base lamp.
               return this.membershipIsOnline(membership) ? 'bo-mb-lamp--live' : '';
             },

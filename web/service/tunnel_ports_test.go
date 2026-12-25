@@ -25,14 +25,14 @@ func TestForwardedPortInUseIsRefused(t *testing.T) {
 
 	s := &TunnelService{}
 	tun := &model.TunnelPair{
-		Name:      "busy",
-		Transport: model.TunnelTransportTCP,
-		Role:      model.TunnelRoleServer,
+		Name:       "busy",
+		Transport:  model.TunnelTransportTCP,
+		Role:       model.TunnelRoleServer,
 		ServerAddr: model.TunnelAddr{Port: freePort(t)},
 		ForwardedPorts: `[{"local":` + strconv.Itoa(port) +
 			`,"backend":"127.0.0.1:22","udp":false}]`,
 	}
-	err = s.validate(tun)
+	err = s.validate(tun, nil)
 	if err == nil {
 		t.Fatalf("a forwarded port already bound by the panel was accepted")
 	}
@@ -46,14 +46,14 @@ func TestForwardedPortInUseIsRefused(t *testing.T) {
 func TestFreeForwardedPortIsAccepted(t *testing.T) {
 	s := &TunnelService{}
 	tun := &model.TunnelPair{
-		Name:      "free",
-		Transport: model.TunnelTransportTCP,
-		Role:      model.TunnelRoleServer,
+		Name:       "free",
+		Transport:  model.TunnelTransportTCP,
+		Role:       model.TunnelRoleServer,
 		ServerAddr: model.TunnelAddr{Port: freePort(t)},
 		ForwardedPorts: `[{"local":` + strconv.Itoa(freePort(t)) +
 			`,"backend":"127.0.0.1:22","udp":false}]`,
 	}
-	if err := s.validate(tun); err != nil {
+	if err := s.validate(tun, nil); err != nil {
 		t.Fatalf("a free forwarded port was refused: %v", err)
 	}
 }
@@ -65,14 +65,14 @@ func TestDuplicateForwardedPortIsRefused(t *testing.T) {
 	p := freePort(t)
 	s := &TunnelService{}
 	tun := &model.TunnelPair{
-		Name:      "dup",
-		Transport: model.TunnelTransportTCP,
-		Role:      model.TunnelRoleServer,
+		Name:       "dup",
+		Transport:  model.TunnelTransportTCP,
+		Role:       model.TunnelRoleServer,
 		ServerAddr: model.TunnelAddr{Port: freePort(t)},
 		ForwardedPorts: `[{"local":` + strconv.Itoa(p) + `,"backend":"127.0.0.1:22"},` +
 			`{"local":` + strconv.Itoa(p) + `,"backend":"127.0.0.1:22"}]`,
 	}
-	if err := s.validate(tun); err == nil {
+	if err := s.validate(tun, nil); err == nil {
 		t.Fatalf("a duplicated forwarded port was accepted")
 	}
 }
@@ -90,14 +90,14 @@ func TestClientHalfDoesNotBindForwardedPorts(t *testing.T) {
 
 	s := &TunnelService{}
 	tun := &model.TunnelPair{
-		Name:      "client",
-		Transport: model.TunnelTransportTCP,
-		Role:      model.TunnelRoleClient,
+		Name:       "client",
+		Transport:  model.TunnelTransportTCP,
+		Role:       model.TunnelRoleClient,
 		ServerAddr: model.TunnelAddr{Port: freePort(t)},
 		ForwardedPorts: `[{"local":` + strconv.Itoa(port) +
 			`,"backend":"127.0.0.1:22","udp":false}]`,
 	}
-	if err := s.validate(tun); err != nil {
+	if err := s.validate(tun, nil); err != nil {
 		t.Fatalf("the dialing half must not be blocked by a port busy locally: %v", err)
 	}
 }

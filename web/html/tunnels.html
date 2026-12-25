@@ -223,10 +223,10 @@
         </a-form-item>
       </a-col>
       <a-col :span="24">
-        <a-form-item :label="{{ i18n \"pages.tunnels.localAddr\" }}">
+        <a-form-item :label="labels.localAddr">
           <a-row :gutter="[8,8]" type="flex">
             <a-col :flex="1">
-              <a-input v-model="modal.localHost" :placeholder="{{ i18n \"pages.tunnels.localAddrPlaceholder\" }}"></a-input>
+              <a-input v-model="modal.localHost" :placeholder="labels.localAddrPlaceholder"></a-input>
             </a-col>
             <a-col :style="{ width: 120 }">
               <a-input-number v-model="modal.localPort" :min="0" :max="65535"
@@ -239,7 +239,7 @@
         </a-form-item>
       </a-col>
       <a-col :span="24">
-        <a-form-item :label="{{ i18n \"pages.tunnels.peerApiUrl\" }}">
+        <a-form-item :label="labels.peerApiUrl">
           <a-input v-model="modal.peerApiUrl" placeholder="https://ans.uniqueme.ir:2053"></a-input>
           <div :style="{ color: 'var(--text-3)', fontSize: '11px', marginTop: '4px' }">
             {{ i18n "pages.tunnels.peerApiHint" }}
@@ -247,7 +247,7 @@
         </a-form-item>
       </a-col>
       <a-col :span="24">
-        <a-form-item :label="{{ i18n \"pages.tunnels.peerApiToken\" }}">
+        <a-form-item :label="labels.peerApiToken">
           <a-input v-model="modal.peerApiToken" :type="password" placeholder="Node API token"></a-input>
           <div :style="{ color: 'var(--text-3)', fontSize: '11px', marginTop: '4px' }">
             {{ i18n "pages.tunnels.peerApiTokenHint" }}
@@ -380,6 +380,10 @@
         fallbacks: '{{ i18n "pages.tunnels.fallbacks" }}',
         fallbacksPlaceholder: '{{ i18n "pages.tunnels.fallbacksPlaceholder" }}',
         peer: '{{ i18n "pages.tunnels.peer" }}',
+        localAddr: '{{ i18n "pages.tunnels.localAddr" }}',
+        localAddrPlaceholder: '{{ i18n "pages.tunnels.localAddrPlaceholder" }}',
+        peerApiUrl: '{{ i18n "pages.tunnels.peerApiUrl" }}',
+        peerApiToken: '{{ i18n "pages.tunnels.peerApiToken" }}',
         hostPlaceholder: '{{ i18n "pages.tunnels.hostPlaceholder" }}',
         portPlaceholder: '{{ i18n "pages.tunnels.portPlaceholder" }}',
         token: '{{ i18n "pages.tunnels.token" }}',

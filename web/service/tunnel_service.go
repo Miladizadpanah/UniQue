@@ -104,6 +104,16 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 					ignorePorts[m.Local] = struct{}{}
 				}
 			}
+			// The old control port is free again once this same row's engine is
+			// stopped before the restart. If the edit keeps the same control
+			// port, it is not ignored: forwarding that same number on top of
+			// the listener would be a real conflict, not a stale one.
+			if t.ServerAddr.Port != old.ServerAddr.Port && old.ServerAddr.Port > 0 {
+				ignorePorts[old.ServerAddr.Port] = struct{}{}
+			}
+			if t.LocalAddr.Port != old.LocalAddr.Port && old.LocalAddr.Port > 0 {
+				ignorePorts[old.LocalAddr.Port] = struct{}{}
+			}
 		}
 	}
 	if err := s.validate(t, ignorePorts); err != nil {
@@ -339,10 +349,14 @@ func validateForwardedPorts(t *model.TunnelPair, ignorePorts map[int]struct{}) e
 			// path stops it before binding the new config.
 			continue
 		}
-		ln, lerr := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", m.Local))
+		network := "tcp"
+		if m.UDP {
+			network = "udp"
+		}
+		ln, lerr := net.Listen(network, fmt.Sprintf("0.0.0.0:%d", m.Local))
 		if lerr != nil {
-			return fmt.Errorf("forwarded port %d is already in use on this panel (%v) — pick another port",
-				m.Local, lerr)
+			return fmt.Errorf("forwarded port %d (%s) is already in use on this panel (%v) — pick another port",
+				m.Local, network, lerr)
 		}
 		held = append(held, ln)
 	}

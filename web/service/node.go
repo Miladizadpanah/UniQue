@@ -2702,6 +2702,16 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 			}
 			continue
 		}
+		// Carry over cumulative usage so the new node's counters start where
+		// the customer left off instead of resetting to zero.
+		var usedBytes int64
+		{
+			var ct xray.ClientTraffic
+			if db := database.GetDB(); db != nil {
+				db.Where("LOWER(TRIM(email)) = ?", strings.ToLower(strings.TrimSpace(email))).First(&ct)
+				usedBytes = ct.Up + ct.Down
+			}
+		}
 		req := NodeClientCreate{
 			InboundId:  r.RemoteInboundId,
 			Email:      email,
@@ -2712,7 +2722,8 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 			// same login the customer already uses on the hub, and the
 			// destination's subscription and limits read the same values the
 			// hub's row holds. A form-only write carries the form's subId.
-			Plan: plan,
+			Plan:      plan,
+			UsedBytes: usedBytes,
 		}
 		res, cerr := s.RemoteCreateClient(node, req)
 		if cerr != nil {

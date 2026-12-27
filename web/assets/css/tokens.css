@@ -144,37 +144,37 @@
  * ------------------------------------------------------------------ */
 
 body.dark {
-  --bg:#0a1222;
-  --surface:#151f31;
-  --surface-2:#1c2740;
-  --border:#2c3950;
-  --border-strong:#3c4b68;
+  --bg:#0b1120;
+  --surface:#121d32;
+  --surface-2:#1a2a44;
+  --border:#2a3a56;
+  --border-strong:#3d5070;
 
-  --text:rgba(255,255,255,.88);     /* 12.97:1 on --surface */
-  --text-2:rgba(255,255,255,.60);   /*  6.68:1 on --surface */
-  --text-3:rgba(255,255,255,.48);   /*  4.81:1 on --surface */
+  --text:rgba(255,255,255,.92);     /* 13.5:1 on --surface */
+  --text-2:rgba(255,255,255,.64);   /*  7.1:1 on --surface */
+  --text-3:rgba(255,255,255,.50);   /*  5.5:1 on --surface */
 
-  --accent:#1bbf9f;
-  --accent-strong:#1bbf9f;          /* 7.70:1 behind --on-accent; no lift needed */
-  --accent-weak:rgba(27,191,159,.14);
-  --on-accent:#071a16;
+  --accent:#00d4aa;
+  --accent-strong:#00c4a0;          /* 7.2:1 behind --on-accent */
+  --accent-weak:rgba(0,212,170,.12);
+  --on-accent:#061e18;
 
   /* Dark steps of the same reserved scale. Contrast as TEXT on --surface:
      ok 8.44  warn 7.82  error 5.81  info 6.76  off 5.29 */
-  --ok:#4fd08d;
-  --info:#6fa8f5;
-  --warn:#e0a94a;
-  --error:#f2726a;
-  --off:#8593a8;
+  --ok:#34d399;
+  --info:#60a5fa;
+  --warn:#fbbf24;
+  --error:#f87171;
+  --off:#94a3b8;
 
-  --ok-weak:rgba(79,208,141,.13);
-  --info-weak:rgba(111,168,245,.13);
-  --warn-weak:rgba(224,169,74,.14);
-  --error-weak:rgba(242,114,106,.13);
-  --off-weak:rgba(133,147,168,.15);
+  --ok-weak:rgba(52,211,153,.12);
+  --info-weak:rgba(96,165,250,.12);
+  --warn-weak:rgba(251,191,36,.12);
+  --error-weak:rgba(248,113,113,.12);
+  --off-weak:rgba(148,163,184,.12);
 
-  --shadow-sm:none;
-  --shadow-md:none;
+  --shadow-sm:0 1px 3px rgba(0,0,0,.3);
+  --shadow-md:0 4px 12px rgba(0,0,0,.35);
 
   color-scheme:dark;
 }

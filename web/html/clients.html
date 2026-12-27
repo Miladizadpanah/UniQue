@@ -806,7 +806,17 @@
         if (!row.enable) return '{{ i18n "disabled" }}';
         if (!this.isServed(row)) return '{{ i18n "pages.clients.noInbounds" }}';
         if (this.notStarted(row)) return '{{ i18n "pages.client.delayedStart" }}';
-        return this.isClientOnline(row.email) ? '{{ i18n "online" }}' : '{{ i18n "offline" }}';
+        if (this.isClientOnline(row.email)) {
+          const active = [];
+          if (row.memberships) row.memberships.forEach(m => {
+            if (m.enabled && this.membershipIsOnline(m)) active.push(m.name || m.inboundId);
+          });
+          if (row.nodeMemberships) row.nodeMemberships.forEach(m => {
+            if (m.enabled && this.membershipIsOnline(m)) active.push((m.node ? m.node.nodeName : 'node') + ':' + (m.name || ''));
+          });
+          return '{{ i18n "online" }}' + (active.length ? ' — ' + active.join(', ') : '');
+        }
+        return '{{ i18n "offline" }}';
       },
       // Is any inbound serving this account. An account may deliberately be on none:
       // it keeps its credentials, quota and usage history and simply carries no

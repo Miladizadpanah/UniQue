@@ -265,7 +265,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-bento {
   display:grid; grid-template-columns:1fr; gap:var(--gap-sm);
   grid-template-areas:
-    "ident" "flow" "xray" "users" "manage" "vpnui" "vit" "svc";
+    "ident" "flow" "xray" "users" "manage" "uqui" "vit" "svc";
 }
 @media (min-width:760px) {
   .bo-bento {
@@ -274,7 +274,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
       "ident ident ident ident"
       "flow flow flow flow"
       "xray xray users users"
-      "manage manage vpnui vpnui"
+      "manage manage uqui uqui"
       "vit vit vit vit"
       "svc svc svc svc";
   }
@@ -285,7 +285,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
     grid-template-areas:
       "ident ident ident ident flow flow flow flow vit vit vit vit"
       "xray xray xray xray users users users users vit vit vit vit"
-      "manage manage manage manage vpnui vpnui vpnui vpnui vit vit vit vit"
+      "manage manage manage manage uqui uqui uqui uqui vit vit vit vit"
       "svc svc svc svc svc svc svc svc svc svc svc svc";
     /* Tiles STRETCH to fill their row (grid's default) rather than sizing to
        content. align-items:start was tried and is worse: it removes the dead
@@ -302,7 +302,7 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-t-vit { grid-area:vit; }
 .bo-t-svc { grid-area:svc; }
 .bo-t-xray { grid-area:xray; }
-.bo-t-vpnui { grid-area:vpnui; }
+.bo-t-uqui { grid-area:uqui; }
 .bo-t-users { grid-area:users; }
 .bo-t-manage { grid-area:manage; }
 
@@ -617,8 +617,8 @@ body.dark .bo-theme-toggle .bo-i-moon { display:block; }
 .bo-btn--ghost:hover { color:var(--accent); border-color:var(--accent); transform:translateY(-1px); }
 .bo-btn[disabled] { opacity:.5; cursor:not-allowed; transform:none; filter:none; }
 
-.bo-vpnui-body { display:flex; flex-direction:column; justify-content:space-between; gap:18px; flex:1; }
-.bo-vpnui-version { font-size:23px; font-weight:var(--fw-bold); color:var(--text); }
+.bo-uqui-body { display:flex; flex-direction:column; justify-content:space-between; gap:18px; flex:1; }
+.bo-uqui-version { font-size:23px; font-weight:var(--fw-bold); color:var(--text); }
 .bo-status-line { display:flex; align-items:center; gap:6px; font-size:13px; font-weight:var(--fw-semibold); margin-top:var(--sp-2); }
 .bo-status-line--ok { color:var(--ok); }
 .bo-status-line--warn { color:var(--warn); }
@@ -1574,7 +1574,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 .bo-lamp--off { background:var(--off); }
 .bo-lamp--live {
   background: var(--info);
-  box-shadow: 0 0 0 3px var(--info-weak);
+  box-shadow: 0 0 0 3px var(--info-weak), 0 0 8px 1px var(--info-weak);
   /* Visible and blinking: the online lamp beats at a resting heart rate. */
   animation: bo-lamp-beat 1.1s ease-in-out infinite;
 }

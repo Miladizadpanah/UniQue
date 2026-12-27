@@ -12,7 +12,7 @@ func TestInitDBEnablesWAL(t *testing.T) {
 		t.Skip("SQLite WAL tests require Linux with CGO-backed sqlite3")
 	}
 	dir := t.TempDir()
-	p := filepath.Join(dir, "vpn-ui.db")
+	p := filepath.Join(dir, "uq-ui.db")
 	if err := InitDB(p); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestInitDBEnablesWAL(t *testing.T) {
 
 func TestRemoveSidecars(t *testing.T) {
 	dir := t.TempDir()
-	p := filepath.Join(dir, "vpn-ui.db")
+	p := filepath.Join(dir, "uq-ui.db")
 	for _, s := range []string{"", "-wal", "-shm"} {
 		if err := os.WriteFile(p+s, []byte("x"), 0o644); err != nil {
 			t.Fatal(err)

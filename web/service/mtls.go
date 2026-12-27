@@ -48,7 +48,7 @@ func (s *SettingService) MTLSGenerate() (*MTLSKeyPair, error) {
 	}
 	privPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: privDER})
 
-	hubCN := "vpnui-hub"
+	hubCN := "uqui-hub"
 	if name, _ := s.GetServerName(); strings.TrimSpace(name) != "" {
 		hubCN = strings.TrimSpace(name)
 	}
@@ -129,7 +129,7 @@ func (s *SettingService) buildSelfSignedCert(priv *ecdsa.PrivateKey, subjectCN s
 		SerialNumber: serial,
 		Subject: pkix.Name{
 			CommonName:   subjectCN,
-			Organization: []string{"vpn-ui"},
+			Organization: []string{"uq-ui"},
 		},
 		NotBefore:   time.Now().Add(-time.Hour),
 		NotAfter:    time.Now().AddDate(10, 0, 0),
@@ -179,7 +179,7 @@ func (s *SettingService) SignClientCert(subjectCN string, ttl time.Duration) ([]
 	serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: subjectCN, Organization: []string{"vpn-ui"}},
+		Subject:      pkix.Name{CommonName: subjectCN, Organization: []string{"uq-ui"}},
 		NotBefore:    time.Now().Add(-time.Minute),
 		NotAfter:     time.Now().Add(ttl),
 		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,

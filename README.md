@@ -27,7 +27,7 @@ command with `VPNUI_REF=<tag>` to pin a release.
   kernel-checked free port.
 - **Live monitoring** — per-node connection status, exit IP, latency and up/down
   speed; Prometheus metrics at `/panel/metrics` plus a Grafana fleet dashboard
-  (`monitoring/grafana/vpnui-fleet.json`); webhooks for node online/offline,
+  (`monitoring/grafana/uqui-fleet.json`); webhooks for node online/offline,
   disk and memory events.
 - **Security** — node pairing gate (an operator must approve each hub), mTLS CA
   generated automatically on every boot, anti-flapping offline detection.

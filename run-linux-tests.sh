@@ -28,7 +28,7 @@
 # Exit status is go test's, so this can be used from CI or a pre-push hook.
 set -euo pipefail
 
-DISTRO="${VPNUI_WSL_DISTRO:-vpnuites}"
+DISTRO="${VPNUI_WSL_DISTRO:-uquites}"
 ROOTFS_DIR_WIN='C:\wsl'
 ROOTFS_DIR='/c/wsl'
 ROOTFS_TAR="$ROOTFS_DIR/ubuntu-noble-rootfs.tar.gz"

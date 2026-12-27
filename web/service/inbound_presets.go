@@ -979,7 +979,7 @@ func presetSelfSignedPEM(host string) (string, string, error) {
 	template := &x509.Certificate{
 		SerialNumber: serial,
 		Subject: pkix.Name{
-			Organization: []string{"vpn-ui"},
+			Organization: []string{"uq-ui"},
 			CommonName:   host,
 		},
 		NotBefore:             time.Now().Add(-time.Hour),
@@ -1540,8 +1540,8 @@ func (s *InboundService) presetOpenVPNCerts() (string, string, string, string, s
 	caTemplate := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject: pkix.Name{
-			Organization: []string{"vpn-ui"},
-			CommonName:   "vpn-ui OpenVPN CA",
+			Organization: []string{"uq-ui"},
+			CommonName:   "uq-ui OpenVPN CA",
 		},
 		NotBefore:             time.Now(),
 		NotAfter:              time.Now().Add(10 * 365 * 24 * time.Hour),
@@ -1557,8 +1557,8 @@ func (s *InboundService) presetOpenVPNCerts() (string, string, string, string, s
 	srvTemplate := &x509.Certificate{
 		SerialNumber: big.NewInt(2),
 		Subject: pkix.Name{
-			Organization: []string{"vpn-ui"},
-			CommonName:   "vpn-ui OpenVPN Server",
+			Organization: []string{"uq-ui"},
+			CommonName:   "uq-ui OpenVPN Server",
 		},
 		NotBefore:   time.Now(),
 		NotAfter:    time.Now().Add(10 * 365 * 24 * time.Hour),
@@ -1611,8 +1611,8 @@ func (s *InboundService) presetOCServCert() (string, string) {
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(time.Now().UnixNano()),
 		Subject: pkix.Name{
-			Organization: []string{"vpn-ui"},
-			CommonName:   "vpn-ui OpenConnect Server",
+			Organization: []string{"uq-ui"},
+			CommonName:   "uq-ui OpenConnect Server",
 		},
 		NotBefore:   time.Now(),
 		NotAfter:    time.Now().Add(10 * 365 * 24 * time.Hour),
@@ -1660,8 +1660,8 @@ func (s *InboundService) presetSSTPCert() (string, string) {
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(time.Now().UnixNano()),
 		Subject: pkix.Name{
-			Organization: []string{"vpn-ui"},
-			CommonName:   "vpn-ui SSTP Server",
+			Organization: []string{"uq-ui"},
+			CommonName:   "uq-ui SSTP Server",
 		},
 		NotBefore:   time.Now(),
 		NotAfter:    time.Now().Add(10 * 365 * 24 * time.Hour),
@@ -1709,7 +1709,7 @@ func (s *InboundService) presetIKEv2Certs() (string, string, string) {
 	caKey, _ := rsa.GenerateKey(crand.Reader, 2048)
 	caTmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(time.Now().UnixNano()),
-		Subject:               pkix.Name{Organization: []string{"vpn-ui"}, CommonName: "vpn-ui IKEv2 CA"},
+		Subject:               pkix.Name{Organization: []string{"uq-ui"}, CommonName: "uq-ui IKEv2 CA"},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(10 * 365 * 24 * time.Hour),
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
@@ -1724,7 +1724,7 @@ func (s *InboundService) presetIKEv2Certs() (string, string, string) {
 	host := "localhost"
 	leafTmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(time.Now().UnixNano() + 1),
-		Subject:               pkix.Name{Organization: []string{"vpn-ui"}, CommonName: host},
+		Subject:               pkix.Name{Organization: []string{"uq-ui"}, CommonName: host},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(10 * 365 * 24 * time.Hour),
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,

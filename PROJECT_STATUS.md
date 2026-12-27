@@ -95,7 +95,7 @@ quic-go/kcp/PCK/EBPF و لایسنس AGPL)، یک موتور تونل **بومی
 - **Backup encryption**: `EncryptBackupAES`/`DecryptBackupAES` (scrypt ۶۰۰k
   + AES-256-GCM) در `web/service/server.go`. مسیر
   `GET /panel/getDbEncrypted?passphrase=` و `POST /panel/importDBEncrypted`
-  (فایل .vpnui + passphrase). خروجی یک فایل self-contained با header نسخه‌دار
+  (فایل .uqui + passphrase). خروجی یک فایل self-contained با header نسخه‌دار
   `[0x01][32 salt][12 nonce][ciphertext+tag]`.
 - **Ctrl-K command palette**: `web/html/component/aSidebar.html` — دکمه‌ی
   `⌘K`/`Ctrl-K` یک جست‌وجوگر از تمام tabs مجاز (permission-gated) + اکشن‌های
@@ -282,7 +282,7 @@ idاش source port است؛ همتا آن port را با map خودش resolve و
 | # | باگ | ریشه | رفع |
 |---|-----|------|-----|
 | 1 | **Test step** شکست | `TestDonateAddressesMatchReadme` — README.md به یک 줄 تقلص کرده بود و بخش «## Donate» را نداشت | بازسازی README با ۷ آدرس donate که با `donateAddresses` در کد مطابق دارد |
-| 2 | **Logger permission** | تست‌ها `logger.InitLogger` را بدون root صدا می‌زدند و `/var/log/vpn-ui` قابل‌ساخت نبود | `initTestLogger(t)` در `web/controller` + `VPNUI_LOG_FOLDER` به temp dir + `ensureLogger()` nil-safe در `logger/logger.go` |
+| 2 | **Logger permission** | تست‌ها `logger.InitLogger` را بدون root صدا می‌زدند و `/var/log/uq-ui` قابل‌ساخت نبود | `initTestLogger(t)` در `web/controller` + `VPNUI_LOG_FOLDER` به temp dir + `ensureLogger()` nil-safe در `logger/logger.go` |
 | 3 | **Build step** — `unexpected EOF while looking for matching '"'` | خط `STAMP_REPO="${VPNUI_REPO:-$(... sed -E '...')}"` در `build.sh` — single-quote داخل `$(...)` داخل `"..."` parse bash را خراب می‌کرد | بازنویسی با `${var#prefix}` / `${var%.git}` خالص بدون quote تودرتو |
 | 4 | **404 toasts** با base_path | interceptor دستی `basePath` را دوباره به URL اضافه می‌کرد و axios هم `baseURL` را اعمال می‌کرد؛ نتیجه `/subs/subs/panel/...` | حذف interceptor و اتکا به `axios.defaults.baseURL` + تست regression + بی‌صدا کردن ۴۰۴ در HttpUtil |
 
@@ -294,7 +294,7 @@ idاش source port است؛ همتا آن port را با map خودش resolve و
 
 - **کد**: همه‌چیز روی `unique/main` (آخرین commit: `f9f170f`)
 - **تگ**: `v3.0.0`
-- **Release**: `https://github.com/Miladizadpanah/UniQue/releases/tag/v3.0.0` با binary `vpn-ui-amd64`
+- **Release**: `https://github.com/Miladizadpanah/UniQue/releases/tag/v3.0.0` با binary `uq-ui-amd64`
 - **نصب یک‌خطی**:
   ```bash
   curl -fsSL https://raw.githubusercontent.com/Miladizadpanah/UniQue/main/install.sh | sudo bash
@@ -343,7 +343,7 @@ idاش source port است؛ همتا آن port را با map خودش resolve و
 1. روی سرور `sudo bash install.sh` بزنید یا `curl -fsSL https://raw.githubusercontent.com/Miladizadpanah/UniQue/main/install.sh | sudo bash`
 2. مرورگر را **hard refresh** کنید (Ctrl+Shift+R) تا assets قدیمی پاک شوند
 3. Overview → باید بدون toast قرمز ۴۰۴ بالا بیاید
-4. Nodes → یه نود جدید با **Name + Token** اضافه کن → pairing approve → `vpnui-fed-vless` با `security: reality`
+4. Nodes → یه نود جدید با **Name + Token** اضافه کن → pairing approve → `uqui-fed-vless` با `security: reality`
 5. Clients → چند کاربر بساز + به نود attach → لینک اشتراک `security=reality&pbk=...&flow=xtls-rprx-vision` با **exit IP نود**
 6. گروه‌بندی → چند کاربر انتخاب + **Add to group** → همه در یک commit
 7. Connection modal نود → سرعت زنده + IP خروجی + latency

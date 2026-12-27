@@ -1,4 +1,4 @@
-// Command uipreview serves the vpn-ui panel's own pages on any machine, so the
+// Command uipreview serves the uq-ui panel's own pages on any machine, so the
 // interface can be looked at without a Linux host.
 //
 // The panel binary is Linux-only: web/service reaches for netlink, unix and
@@ -407,7 +407,7 @@ func (s *store) defaultSettings() map[string]any {
 	return map[string]any{
 		"expireDiff": 0, "trafficDiff": 0, "tgBotEnable": false, "ipLimitEnable": true,
 		"remarkModel": "-ieo", "datepicker": "gregorian",
-		"subEnable": false, "subTitle": "vpn-ui", "subURI": "", "subJsonURI": "", "subJsonEnable": false,
+		"subEnable": false, "subTitle": "uq-ui", "subURI": "", "subJsonURI": "", "subJsonEnable": false,
 		"xrayAccessLogEnable": false, "geofileAutoUpdate": true,
 	}
 }
@@ -911,7 +911,7 @@ func (p *preview) handleAPI(w http.ResponseWriter, r *http.Request) {
 	case path == "/panel/api/server/userStats":
 		writeJSON(w, map[string]any{"totalUsers": 4, "activeUsers": 2, "expiredUsers": 0, "depletedUsers": 0}, true, "")
 	case path == "/panel/api/server/serverName":
-		writeJSON(w, map[string]any{"name": "vpn-ui preview"}, true, "")
+		writeJSON(w, map[string]any{"name": "uq-ui preview"}, true, "")
 	case path == "/panel/api/server/panelLocation":
 		writeJSON(w, map[string]any{"ip": "203.0.113.10", "country": "DE", "city": "Frankfurt"}, true, "")
 	case path == "/panel/api/server/geofileStatus":

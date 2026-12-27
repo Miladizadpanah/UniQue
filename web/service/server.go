@@ -1021,12 +1021,12 @@ func (s *ServerService) GetLogs(count string, level string, syslog string) []str
 		}
 
 		// Use hardcoded command with validated parameters
-		cmd := exec.Command("journalctl", "-u", "vpn-ui", "--no-pager", "-n", strconv.Itoa(countInt), "-p", level)
+		cmd := exec.Command("journalctl", "-u", "uq-ui", "--no-pager", "-n", strconv.Itoa(countInt), "-p", level)
 		var out bytes.Buffer
 		cmd.Stdout = &out
 		err = cmd.Run()
 		if err != nil {
-			return []string{"Failed to run journalctl command! Make sure systemd is available and vpn-ui service is registered."}
+			return []string{"Failed to run journalctl command! Make sure systemd is available and uq-ui service is registered."}
 		}
 		lines = strings.Split(out.String(), "\n")
 	} else {
@@ -1201,7 +1201,7 @@ func (s *ServerService) GetDb() ([]byte, error) {
 // derive the 32-byte key, so a stored passphrase cannot be turned into a
 // key by a single SHA-256.
 //
-// The output is a .vpnui (not .db) so a backup tool that globs *.db does
+// The output is a .uqui (not .db) so a backup tool that globs *.db does
 // not pick it up as a readable SQLite file, and the operator's own restore
 // path knows to unwrap it. A .db the operator downloads without encryption
 // is still a plain SQLite file, exactly as before.
@@ -1245,12 +1245,12 @@ func (s *ServerService) EncryptBackupAES(db []byte, passphrase string) ([]byte, 
 	return out, nil
 }
 
-// DecryptBackupAES unwraps an AES-GCM .vpnui envelope back to its .db
+// DecryptBackupAES unwraps an AES-GCM .uqui envelope back to its .db
 // plaintext. The passphrase must match the one that encrypted the file; a
 // wrong passphrase fails the GCM authentication tag check, which is the
 // "corrupt or wrong passphrase" answer the operator gets rather than a
 // silently-plaintext file. A file that is not a v0/v1 envelope at all
-// (an operator who pasted a .db with the .vpnui extension on it) fails the
+// (an operator who pasted a .db with the .uqui extension on it) fails the
 // version-byte check with a concrete error.
 func (s *ServerService) DecryptBackupAES(envelope []byte, passphrase string) ([]byte, error) {
 	if len(envelope) < 1+32+12+16 {
@@ -1300,7 +1300,7 @@ type BackupNameOptions struct {
 const (
 	// backupNameStem is what a backup is called before any component is added, and
 	// is the whole answer when the operator ticks nothing.
-	backupNameStem = "vpn-ui"
+	backupNameStem = "uq-ui"
 	// backupNameComponentMax caps a free-text component. serverName and webDomain
 	// are operator-typed and unbounded, while most filesystems stop at 255 bytes
 	// for the whole name.
@@ -1314,7 +1314,7 @@ var backupNameDisallowed = regexp.MustCompile(`[^a-zA-Z0-9_\-.]+`)
 // BuildBackupFilename assembles the name a .db backup is offered under: the stem
 // plus the requested components joined by "_", in a fixed order so two backups of
 // the same panel sort next to each other. Everything false gives a bare
-// "vpn-ui.db", which is the point of the picker's all-unticked case.
+// "uq-ui.db", which is the point of the picker's all-unticked case.
 //
 // host is the browser's Host header and is only ever a last resort, for the panel
 // name and the domain alike. Callers with no request behind them (the pre-update
@@ -1326,7 +1326,7 @@ func (s *ServerService) BuildBackupFilename(opts BackupNameOptions, host string)
 	add := func(value string) {
 		// A component that sanitizes to nothing is DROPPED, not kept as an empty
 		// slot: a server labelled entirely in Persian must not name its backup
-		// "vpn-ui__20260804.db".
+		// "uq-ui__20260804.db".
 		if value = sanitizeBackupNamePart(value); value != "" {
 			parts = append(parts, value)
 		}
@@ -1569,7 +1569,7 @@ func (s *ServerService) ImportDBBytes(db []byte) error {
 	}
 	// Validate the SQLite header before the rename: a GCM-valid envelope that
 	// unwraps to something that is not a .db (an operator's hand-edited
-	// backup, a .db with the .vpnui extension on it) must not overwrite the
+	// backup, a .db with the .uqui extension on it) must not overwrite the
 	// live database.
 	if err := database.ValidateSQLiteDB(tempPath); err != nil {
 		_ = os.Remove(tempPath)

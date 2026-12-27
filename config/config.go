@@ -1,4 +1,4 @@
-// Package config provides configuration management utilities for the vpn-ui panel,
+// Package config provides configuration management utilities for the uq-ui panel,
 // including version information, logging levels, database paths, and environment variable handling.
 package config
 
@@ -28,7 +28,7 @@ const (
 	Error   LogLevel = "error"
 )
 
-// GetVersion returns the version string of the vpn-ui application.
+// GetVersion returns the version string of the uq-ui application.
 func GetVersion() string {
 	return strings.TrimSpace(version)
 }
@@ -57,7 +57,7 @@ func GetPanelRepo() string {
 	return "Miladizadpanah/UniQue"
 }
 
-// GetName returns the name of the vpn-ui application.
+// GetName returns the name of the uq-ui application.
 func GetName() string {
 	return strings.TrimSpace(name)
 }
@@ -136,7 +136,7 @@ func getBaseDir() string {
 // GetDBFolderPath returns the folder that holds the database file. It defaults to
 // the directory of the binary (overridable with VPNUI_DB_FOLDER) so a copied or
 // moved install carries its data with it, rather than silently sharing a fixed
-// /etc/vpn-ui. Legacy installs are migrated from LegacyDBPath on first init.
+// /etc/uq-ui. Legacy installs are migrated from LegacyDBPath on first init.
 func GetDBFolderPath() string {
 	dbFolderPath := os.Getenv("VPNUI_DB_FOLDER")
 	if dbFolderPath != "" {
@@ -146,8 +146,8 @@ func GetDBFolderPath() string {
 }
 
 // dbBaseName is the database file's base name (without extension). It is fixed
-// rather than derived from GetName() so the on-disk DB is always "vpn-ui.db".
-const dbBaseName = "vpn-ui"
+// rather than derived from GetName() so the on-disk DB is always "uq-ui.db".
+const dbBaseName = "uq-ui"
 
 // GetDBPath returns the full path to the database file (next to the binary).
 func GetDBPath() string {
@@ -159,7 +159,7 @@ func GetDBPath() string {
 //
 // It covers more than "next to the binary" on purpose. The panel's DB lives next
 // to the executable, so ANY change to where the executable is installed — a
-// deploy.sh update from an older layout, a move to /opt/vpn-ui, an operator
+// deploy.sh update from an older layout, a move to /opt/uq-ui, an operator
 // dropping the binary somewhere new — silently starts the new binary on a fresh,
 // empty database next to itself. The operator then sees an empty panel, zero
 // inbounds and none of their clients, with no error anywhere. Discovered-but-
@@ -180,10 +180,10 @@ func LegacyDBPaths() []string {
 	dirs := []string{
 		bin,
 		filepath.Dir(bin),
-		"/opt/vpn-ui",
-		"/usr/local/vpn-ui",
-		"/etc/vpn-ui",
-		"/var/lib/vpn-ui",
+		"/opt/uq-ui",
+		"/usr/local/uq-ui",
+		"/etc/uq-ui",
+		"/var/lib/uq-ui",
 		"/usr/local/x-ui",
 		"/etc/x-ui",
 		"/var/lib/x-ui",
@@ -192,7 +192,7 @@ func LegacyDBPaths() []string {
 	seen := map[string]bool{current: true}
 	var out []string
 	for _, dir := range dirs {
-		for _, name := range []string{"vpn-ui.db", "x-ui.db"} {
+		for _, name := range []string{"uq-ui.db", "x-ui.db"} {
 			p := filepath.Join(dir, name)
 			if seen[p] {
 				continue
@@ -210,7 +210,7 @@ func GetLogFolder() string {
 	if logFolderPath != "" {
 		return logFolderPath
 	}
-	return "/var/log/vpn-ui"
+	return "/var/log/uq-ui"
 }
 
 // DB migration (moving/renaming a legacy database to GetDBPath) is handled

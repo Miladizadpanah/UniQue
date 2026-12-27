@@ -56,7 +56,7 @@ func GetPrometheus() *PrometheusService {
 }
 
 func (s *PrometheusService) register() {
-	namespace := "vpnui"
+	namespace := "uqui"
 
 	// Node gauges, keyed by node name
 	s.NodeOnline = registerGauge(prometheus.GaugeOpts{

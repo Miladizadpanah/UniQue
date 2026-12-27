@@ -67,7 +67,7 @@
         <a-input :value="peer.ipsecPsk" read-only @click="copy(peer.ipsecPsk)"></a-input>
       </a-form-item>
 
-      <!-- Another vpn-ui panel dialling this inbound as a GRE OUTBOUND.
+      <!-- Another uq-ui panel dialling this inbound as a GRE OUTBOUND.
 
            This is a different question from the two recipes below, which set up a
            router. The far side here is a panel with thirteen labelled boxes, and
@@ -86,7 +86,7 @@
            stay empty is worth a row: blank is a decision here, not an omission. -->
       <div class="gre-out">
         <div class="gre-out-h">
-          <b>Point another vpn-ui panel at this inbound</b>
+          <b>Point another uq-ui panel at this inbound</b>
           <span>its Outbound form, box by box</span>
         </div>
         <div class="gre-out-row" v-for="f in greConfigModal.outboundFields(peer)" :key="f.label"

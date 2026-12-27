@@ -39,7 +39,7 @@
 
 ## Status
 
-Release: **2.8.0** (`config/version`, tag `v2.8.0`, asset `vpn-ui-amd64`).
+Release: **2.8.0** (`config/version`, tag `v2.8.0`, asset `uq-ui-amd64`).
 
 - [x] Phase 7a: design system (tokens + components restored, no orphan `bo-*`
       class left unstyled) + index / inbounds / clients

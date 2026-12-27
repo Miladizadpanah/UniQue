@@ -153,7 +153,7 @@
             {{ i18n "pages.index.upload" }}
           </div>
           <div class="bo-flow-value num" aria-live="polite">
-            [[ SizeFormatter.sizeFormat(ifaceRate('up')) ]]<span class="bo-unit">/s</span>
+            [[ (ifaceRate('up') / 1048576).toFixed(2) ]]<span class="bo-unit"> MB/s</span>
           </div>
           <!-- height matches .bo-flow-chart's 96px in components.css. The prop said
                130 while the CSS forced the <svg> to 96, and preserveAspectRatio="none"
@@ -172,7 +172,7 @@
             {{ i18n "pages.index.download" }}
           </div>
           <div class="bo-flow-value num" aria-live="polite">
-            [[ SizeFormatter.sizeFormat(ifaceRate('down')) ]]<span class="bo-unit">/s</span>
+            [[ (ifaceRate('down') / 1048576).toFixed(2) ]]<span class="bo-unit"> MB/s</span>
           </div>
           <div class="bo-flow-chart">
             <sparkline :data="history.down" :vb-width="420" :height="96" :autoscale="true" :log-scale="true"
@@ -434,7 +434,7 @@
     {{ end }}
 
     <!-- ===== VPN-UI panel + updater ===== -->
-    <article class="bo-tile bo-t-vpnui" aria-label="VPN-UI">
+    <article class="bo-tile bo-t-uqui" aria-label="VPN-UI">
       <div class="bo-tile-head">
         <h3 class="bo-tile-title">VPN-UI</h3>
         <button type="button" class="bo-icon-btn bo-icon-btn--accent"
@@ -443,11 +443,11 @@
           {{ i18n "pages.index.checkUpdate" }}
         </button>
       </div>
-      <div class="bo-vpnui-body">
+      <div class="bo-uqui-body">
         <div>
           <a rel="noopener" href="https://github.com/Miladizadpanah/UniQue" target="_blank"
             :style="{ color: 'inherit', textDecoration: 'none' }">
-            <div class="bo-vpnui-version num">v{{ .cur_ver }}</div>
+            <div class="bo-uqui-version num">v{{ .cur_ver }}</div>
           </a>
           <p v-if="panelUpdate.checked && !panelUpdate.available && !panelUpdate.checking"
             class="bo-status-line bo-status-line--ok">
@@ -618,7 +618,7 @@
     @ok="fetchPanelBinaryFromUrl">
     <p :style="{ color: 'var(--text-3)' }">{{ i18n "pages.index.updateFromUrlIntro" }}</p>
     <a-input v-model="urlModal.url" :disabled="urlModal.fetching"
-      placeholder="https://example.com/vpn-ui-amd64"
+      placeholder="https://example.com/uq-ui-amd64"
       @pressEnter="urlModal.url.trim() && !urlModal.fetching && fetchPanelBinaryFromUrl()"></a-input>
   </a-modal>
 
@@ -934,7 +934,7 @@
       </a-form-item>
 
       <a-form-item style="float: right;">
-        <a-button type="primary" icon="download" @click="FileManager.downloadTextFile(logModal.plain, 'vpn-ui.log')"></a-button>
+        <a-button type="primary" icon="download" @click="FileManager.downloadTextFile(logModal.plain, 'uq-ui.log')"></a-button>
       </a-form-item>
     </a-form>
     <!-- Core filter. Client-side over the already-fetched lines, so ticking a
@@ -1025,7 +1025,7 @@
        ticks have to reach the server as query params.
 
        The preview is the point of the dialog, not decoration: unticking every box
-       is a legitimate choice and it produces a bare vpn-ui.db, which reads as a
+       is a legitimate choice and it produces a bare uq-ui.db, which reads as a
        bug unless the resulting name is on screen while you tick. -->
   <a-modal id="backup-name-modal" v-model="backupNameModal.visible"
     title='{{ i18n "pages.index.backupNameTitle" }}' :closable="true"
@@ -1082,7 +1082,7 @@
     </template>
     <div style="padding:4px 2px">
       <p style="margin-bottom:10px">
-        <b>[[ distroModal.pretty ]]</b> is not on vpn-ui's officially tested distro list.
+        <b>[[ distroModal.pretty ]]</b> is not on uq-ui's officially tested distro list.
         The panel may still run, but <b style="color:#cf1322">expect errors</b>.
       </p>
       <p style="margin-bottom:0;opacity:0.7;font-size:12px;line-height:1.5">
@@ -1578,7 +1578,7 @@
       this.visible = true;
       this.mode = 'panel';
       this.logs = logs;
-      this.render([{ source: 'vpn-ui', text: (logs || []).join('\n') }]);
+      this.render([{ source: 'uq-ui', text: (logs || []).join('\n') }]);
     },
     // Every log the panel shows goes through LogFormatter, so the panel's own
     // lines, Xray's and each daemon's are coloured and laid out identically.
@@ -1936,7 +1936,7 @@
       // and time are the browser's clock while the file carries the server's, so
       // those digits can differ by a timezone. That is fine for what this is for:
       // showing WHICH parts appear, and above all that unticking every box is a
-      // real choice that really does yield a bare vpn-ui.db.
+      // real choice that really does yield a bare uq-ui.db.
       backupFilename() {
         const now = new Date();
         const pad = n => String(n).padStart(2, '0');
@@ -1950,7 +1950,7 @@
           .filter(part => this.backupNameModal.parts.includes(part))
           .map(part => values[part])
           .filter(Boolean);
-        return 'vpn-ui' + (picked.length ? '_' + picked.join('_') : '') + '.db';
+        return 'uq-ui' + (picked.length ? '_' + picked.join('_') : '') + '.db';
       },
       // "Ubuntu 24.04 - kernel 6.8.0-31-generic", degrading gracefully when the
       // backend has not supplied a field.
@@ -2921,7 +2921,7 @@
           if (msg.obj.supported) return;
           // "don't show again" is keyed by the distro name, so moving to a
           // different unsupported distro warns again.
-          if (localStorage.getItem('vpnui.distroWarnDismissed') === msg.obj.pretty) return;
+          if (localStorage.getItem('uqui.distroWarnDismissed') === msg.obj.pretty) return;
           this.distroModal.pretty = msg.obj.pretty || 'This system';
           this.distroModal.tested = msg.obj.tested || '';
           this.distroModal.visible = true;
@@ -2929,7 +2929,7 @@
       },
       dismissDistroWarning(forever) {
         if (forever) {
-          try { localStorage.setItem('vpnui.distroWarnDismissed', this.distroModal.pretty); } catch (e) { /* ignore */ }
+          try { localStorage.setItem('uqui.distroWarnDismissed', this.distroModal.pretty); } catch (e) { /* ignore */ }
         }
         this.distroModal.visible = false;
       },
@@ -3358,7 +3358,7 @@
       },
       downloadXrayLogs() {
         if (!Array.isArray(this.xraylogModal.logs) || this.xraylogModal.logs.length === 0) {
-          FileManager.downloadTextFile('', 'vpn-ui.log');
+          FileManager.downloadTextFile('', 'uq-ui.log');
           return;
         }
         const lines = this.xraylogModal.logs.map(l => {
@@ -3373,7 +3373,7 @@
             return JSON.stringify(l);
           }
         }).join('\n');
-        FileManager.downloadTextFile(lines, 'vpn-ui.log');
+        FileManager.downloadTextFile(lines, 'uq-ui.log');
       },
       async openConfig() {
         this.loading(true);
@@ -3436,7 +3436,7 @@
         });
         fileInput.click();
       },
-      // Import a stock 3x-ui (or vpn-ui) backup over the current data, keeping this
+      // Import a stock 3x-ui (or uq-ui) backup over the current data, keeping this
       // panel's own address/cert/secret. Distinct from importDatabase (a like-for-like
       // restore): the admin accounts come from the backup, so the operator re-logs-in
       // with the imported panel's credentials afterwards.

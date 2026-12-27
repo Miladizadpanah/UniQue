@@ -42,7 +42,7 @@ const (
 func newSubTestDB(t *testing.T) {
 	t.Helper()
 	// Point the file backend at a temp dir: config.GetLogFolder defaults to
-	// /var/log/vpn-ui which the CI runner cannot create without root. The
+	// /var/log/uq-ui which the CI runner cannot create without root. The
 	// logger's nil-safe wrapper makes the init failure a no-op, but pointing
 	// it at a writable dir keeps the "handlers log, don't panic" contract.
 	if err := os.Setenv("VPNUI_LOG_FOLDER", t.TempDir()); err != nil {

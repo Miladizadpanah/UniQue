@@ -1036,6 +1036,8 @@
       // Withheld by getDefaultSettings from callers without PermPanelSettings, so
       // an empty list here is the normal state for a reseller, not a failure.
       sslCertificates: [],
+      // Active tunnels for the "Route via Tunnel" option in the inbound form.
+      tunnelOptions: [],
       defaultKey: '',
       clientCount: [],
       onlineClients: [],
@@ -2513,6 +2515,13 @@
       // Groups render as a filter beside the search box, so they are fetched with
       // the list rather than only when the manage dialog opens.
       this.loadGroups();
+
+      // Fetch active tunnels for the "Route via Tunnel" inbound form option.
+      HttpUtil.get('/panel/tunnel/list').then(res => {
+        if (res && res.success && Array.isArray(res.obj)) {
+          this.tunnelOptions = res.obj.filter(t => t.enable && t.status === 'up');
+        }
+      }).catch(() => {});
 
       // Initial data fetch
       this.getDBInbounds().then(() => {

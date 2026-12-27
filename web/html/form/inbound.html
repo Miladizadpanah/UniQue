@@ -139,6 +139,28 @@
                       :style="{ width: '120px' }"
                   ></a-input-number>
               </a-form-item>
+              <!-- Tunnel routing: when active tunnels exist, the operator can
+                   pin this inbound to one of their forwarded ports so the
+                   inbound is reachable through the tunnel instead of (or in
+                   addition to) its own local port. -->
+              <a-form-item v-if="tunnelOptions.length" class="bo-tunnel-route">
+                  <template slot="label">
+                      <a-tooltip>
+                          <template slot="title">
+                              Route this inbound's traffic through an active tunnel's
+                              forwarded port. The port shown is the tunnel's LOCAL port
+                              on this panel — connect to it to reach this inbound.
+                          </template>
+                          Route via Tunnel
+                          <a-icon type="question-circle"></a-icon>
+                      </a-tooltip>
+                  </template>
+                  <a-select v-model="inbound.tunnelRouteId" placeholder="Direct (no tunnel)" allow-clear :dropdown-class-name="themeSwitcher.currentTheme">
+                      <a-select-option v-for="t in tunnelOptions" :key="t.id" :value="t.id">
+                        [[ t.name ]] ([[ t.direction ]]) — port [[ t.localPort ]]
+                      </a-select-option>
+                  </a-select>
+              </a-form-item>
               <a-form-item>
                   <template slot="label">
                       <a-tooltip>

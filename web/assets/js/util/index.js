@@ -19,7 +19,7 @@ class HttpUtil {
             return;
         }
         this._failedEndpoints.add(url);
-        console.error('vpn-ui: ' + url + ': ' + detail);
+        console.error('uq-ui: ' + url + ': ' + detail);
         if (alsoToast && typeof Vue !== 'undefined' && Vue.prototype.$message) {
             Vue.prototype.$message.error('Endpoint not found: ' + url);
         }
@@ -796,11 +796,11 @@ class CookieManager {
 // Xray.
 //
 // Storage follows the convention already set by the unsupported-distro warning
-// on the dashboard: a `vpnui.`-namespaced localStorage key, written inside a
+// on the dashboard: a `uqui.`-namespaced localStorage key, written inside a
 // try/catch because a browser with storage denied (private mode, blocked
 // third-party context) throws on setItem and must not take the page with it.
 class SecAlertDismissal {
-    static KEY = 'vpnui.secAlertDismissed';
+    static KEY = 'uqui.secAlertDismissed';
 
     static isDismissed() {
         try {

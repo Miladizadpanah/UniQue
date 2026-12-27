@@ -1,4 +1,4 @@
-// Package service provides business logic services for the vpn-ui web panel,
+// Package service provides business logic services for the uq-ui web panel,
 // including inbound/outbound management, user administration, settings, and Xray integration.
 package service
 
@@ -5923,7 +5923,7 @@ func (s *InboundService) MigrateDB() {
 	// clients and onto the inbound itself. It also runs on every start (from
 	// GenerateAllConfigs, which is where a plain binary upgrade gets it), so this is
 	// specifically for a database that arrives ALREADY OLD: a restored backup, an
-	// imported foreign DB, or `vpn-ui migrate`. Nothing between here and the first
+	// imported foreign DB, or `uq-ui migrate`. Nothing between here and the first
 	// GenerateAllConfigs would otherwise lift it, and an mtproto reader is tolerant of
 	// the old shape but a WRITER through the panel's form is not: it would post back what
 	// it read. Idempotent and cheap, like every other pass here.
@@ -6458,7 +6458,7 @@ type NodeClientCreate struct {
 	// local model's "days from first use" meaning (the magnitude is the delay).
 	// The client form sends this so an account created here and one created on
 	// the hub age identically.
-	ExpiryTime int64  `json:"expiryTime" form:"expiryTime"`
+	ExpiryTime int64 `json:"expiryTime" form:"expiryTime"`
 	Flow       string `json:"flow" form:"flow"`
 	// Enable is optional so the Nodes page's older provision call (which does not
 	// send it) still creates an enabled account. nil means enabled.
@@ -6467,6 +6467,12 @@ type NodeClientCreate struct {
 	// expiry that keep the node's copy byte-identical to the hub's row (subId,
 	// comment, limits, and the credential the account already owns).
 	Plan NodeClientPlan `json:"plan"`
+	// UsedBytes is the cumulative traffic this account has already consumed
+	// across ALL its memberships. When provisioning a NEW node membership for
+	// an account that already carries traffic, the hub sends this offset so
+	// the destination's counters start where the customer left off instead
+	// of resetting to zero. Zero means "start fresh" (brand-new account).
+	UsedBytes int64 `json:"usedBytes" form:"usedBytes"`
 }
 
 // NodeExpiry resolves the deadline this request actually provisions, which is the
@@ -6550,7 +6556,7 @@ type NodeInboundCloneResult struct {
 // NodeFedTagPrefix marks the inbounds the federation creates on a node, so a
 // re-check finds them by name instead of guessing, and an operator can tell a
 // hub-made inbound from a hand-made one at a glance.
-const NodeFedTagPrefix = "vpnui-fed-"
+const NodeFedTagPrefix = "uqui-fed-"
 
 // CreateNodeFedInbound provisions ONE dedicated federation inbound on THIS
 // panel: a free port (the kernel picks it), enabled and hot-applied, so the
@@ -7243,6 +7249,27 @@ func (s *InboundService) NodeAddClient(req NodeClientCreate) (model.Client, erro
 		// not hold is recorded, not fatal: the client still works, it is just
 		// not yet addressable from the node's own pages.
 		logger.Warning("mirroring node inbound", inbound.Id, "for", email, "onto the accounts layer:", err)
+	}
+	// If the hub sent a cumulative usage offset, seed the node's traffic
+	// counters so the customer's data does not reset when provisioned onto
+	// a second node.
+	if req.UsedBytes > 0 {
+		var ct xray.ClientTraffic
+		db := database.GetDB()
+		if err := db.Where("LOWER(TRIM(email)) = ?", strings.ToLower(strings.TrimSpace(email))).First(&ct).Error; err == nil {
+			ct.Up = req.UsedBytes / 2
+			ct.Down = req.UsedBytes / 2
+			ct.AllTime = req.UsedBytes
+			db.Save(&ct)
+		} else {
+			db.Create(&xray.ClientTraffic{
+				Email:   email,
+				Up:      req.UsedBytes / 2,
+				Down:    req.UsedBytes / 2,
+				AllTime: req.UsedBytes,
+				Enable:  true,
+			})
+		}
 	}
 	// The credential VPNs are served by their own daemons, which read their
 	// accounts out of the database on their next config pass rather than through

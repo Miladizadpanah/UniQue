@@ -54,7 +54,7 @@ const (
 
 // coreConfigBanner marks where the panel's render stops and the operator's text
 // starts. Every format the panel writes here takes `#` as a line comment.
-const coreConfigBanner = "# ---- uq-ui: operator override (Core Settings -> Edit config) ----"
+const coreConfigBanner = "# ---- vpn-ui: operator override (Core Settings -> Edit config) ----"
 
 // CoreConfigOverride is one stored edit.
 type CoreConfigOverride struct {

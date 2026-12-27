@@ -9,7 +9,7 @@ import (
 )
 
 // initTestLogger points the file backend at a throwaway dir before the first
-// log write. config.GetLogFolder defaults to /var/log/uq-ui, which the CI
+// log write. config.GetLogFolder defaults to /var/log/vpn-ui, which the CI
 // runner (and most dev boxes) cannot create without root — that made the whole
 // package's tests fail on a permission error, not on a real assertion. Pointing
 // VPNUI_LOG_FOLDER at t.TempDir() keeps InitLogger happy on every platform.

@@ -19,7 +19,7 @@ class HttpUtil {
             return;
         }
         this._failedEndpoints.add(url);
-        console.error('uq-ui: ' + url + ': ' + detail);
+        console.error('vpn-ui: ' + url + ': ' + detail);
         if (alsoToast && typeof Vue !== 'undefined' && Vue.prototype.$message) {
             Vue.prototype.$message.error('Endpoint not found: ' + url);
         }

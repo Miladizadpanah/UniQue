@@ -58,7 +58,7 @@ var defaultValueMap = map[string]string{
 	"nodeApiToken":                "",
 	"nodeHubUrl":                  "",
 	"nodeHubToken":                "",
-	"systemdServiceName":          "uq-ui",
+	"systemdServiceName":          "vpn-ui",
 	"subEnable":                   "false",
 	"subJsonEnable":               "false",
 	"subTitle":                    "",

@@ -1,4 +1,4 @@
-// uq-ui service worker: caches the panel's STATIC ASSETS so a repeat visit
+// vpn-ui service worker: caches the panel's STATIC ASSETS so a repeat visit
 // boots without re-downloading 9MB of CSS/JS on a slow link.
 //
 // What it must never do (and used to, until 2.8.1):
@@ -26,7 +26,7 @@
 // CACHE_NAME is bumped on a behaviour change so a worker that cached API
 // responses self-evicts on its next activation.
 
-const CACHE_NAME = 'uq-ui-v2';
+const CACHE_NAME = 'vpn-ui-v2';
 
 // The asset prefixes that are safe to cache-first: every URL the panel
 // stamps with ?v=<fingerprint> is under one of these.

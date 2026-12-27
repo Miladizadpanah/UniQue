@@ -110,7 +110,7 @@
 | **Domain fronts / CDN wildcard (`*.cdn`) per-inbound** | ما cloudflare.go داریم؛ wildcard front | ⭐ |
 | **IPv6 wildcard bind** | بررسی کنیم | ⭐ |
 | **License system** | خارج از دامنه | — |
-| **Recovery CLI (admin reset-password offline)** | ما uq-ui.sh CLI داریم | ⭐ |
+| **Recovery CLI (admin reset-password offline)** | ما vpn-ui.sh CLI داریم | ⭐ |
 
 ### ۲.۶ مانیتورینگ (3X-UI)
 
@@ -134,7 +134,7 @@
 ### ۳.۲ نقشه‌ی اجزای پنل ما
 
 ```
-uq-ui
+vpn-ui
 ├── web/html/tunnels.html          ← UI جدید: لیست تونل‌ها + فرم wizard
 ├── web/controller/tunnel.go       ← REST: /panel/api/tunnels/*
 ├── web/service/tunnel/            ← service layer
@@ -299,7 +299,7 @@ type Tunnel struct {
 | 3X-UI tunnel monitor | `3x-ui-main/internal/tunnelmonitor/monitor.go` |
 | 3X-UI node mTLS | `3x-ui-main/internal/web/service/node_mtls.go` + `setting_mtls.go` |
 | NX control plane | `panel-main/` (install.sh + docs; کد مخفی است — فقط الگو) |
-| پنل ما: nodes | `uq-ui-main 3/web/html/nodes.html` + `web/controller/node.go` + `node_api.go` + `web/service/node.go` |
-| پنل ما: sub page | `uq-ui-main 3/web/html/settings/panel/subscription/subpage.html` + `web/assets/js/subscription.js` |
-| پنل ما: sub engine | `uq-ui-main 3/sub/` (sub.go, subService.go, subClashService.go, subJsonService.go, subController.go) |
-| پنل ما: tunnel carrier | `uq-ui-main 3/web/service/vpnoutcarrier.go` + `tunnel-carrier-plan.md` |
+| پنل ما: nodes | `vpn-ui-main 3/web/html/nodes.html` + `web/controller/node.go` + `node_api.go` + `web/service/node.go` |
+| پنل ما: sub page | `vpn-ui-main 3/web/html/settings/panel/subscription/subpage.html` + `web/assets/js/subscription.js` |
+| پنل ما: sub engine | `vpn-ui-main 3/sub/` (sub.go, subService.go, subClashService.go, subJsonService.go, subController.go) |
+| پنل ما: tunnel carrier | `vpn-ui-main 3/web/service/vpnoutcarrier.go` + `tunnel-carrier-plan.md` |

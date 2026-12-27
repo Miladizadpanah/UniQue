@@ -221,10 +221,10 @@
   // says "nothing shows". This keeps the reason on screen until it is clicked
   // away. Click to dismiss.
   window.vpnUiReportApiFailure = function (detail) {
-    var el = document.getElementById('uq-ui-api-failure');
+    var el = document.getElementById('vpn-ui-api-failure');
     if (!el) {
       el = document.createElement('div');
-      el.id = 'uq-ui-api-failure';
+      el.id = 'vpn-ui-api-failure';
       el.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:2147483647;' +
         'background:#7f1d1d;color:#fff;padding:10px 16px;font:13px/1.5 system-ui,sans-serif;' +
         'direction:ltr;text-align:left;box-shadow:0 -2px 8px rgba(0,0,0,.35);cursor:pointer';

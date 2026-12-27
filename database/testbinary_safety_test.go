@@ -13,7 +13,7 @@ import (
 //
 // This is a regression guard for a production incident: `go test ./...` run on
 // a live panel host walked config.LegacyDBPaths(), found the panel's real
-// database in /opt/uq-ui, and MOVED it into the test's temporary folder. The
+// database in /opt/vpn-ui, and MOVED it into the test's temporary folder. The
 // panel then started on an empty database and lost every inbound, account and
 // setting until an operator restored a backup.
 //
@@ -26,11 +26,11 @@ func TestInitDBNeverAdoptsARealInstallDatabaseFromATestBinary(t *testing.T) {
 	// A populated database in the shape the discovery probe looks at, sitting
 	// where the discovery list would find a real install.
 	legacyDir := t.TempDir()
-	legacy := filepath.Join(legacyDir, "uq-ui.db")
+	legacy := filepath.Join(legacyDir, "vpn-ui.db")
 	makeTestDB(t, legacy, 1, 7, 9)
 
 	// The path the panel would open in the test.
-	current := filepath.Join(t.TempDir(), "uq-ui.db")
+	current := filepath.Join(t.TempDir(), "vpn-ui.db")
 
 	// The real entry point: it consults config.LegacyDBPaths() and must
 	// refuse to touch anything when it runs as a test binary.
@@ -50,8 +50,8 @@ func TestInitDBNeverAdoptsARealInstallDatabaseFromATestBinary(t *testing.T) {
 // the upgrade path.
 func TestMigrateLegacyDBFromStillAdoptsOutsideATestBinary(t *testing.T) {
 	dir := t.TempDir()
-	current := filepath.Join(dir, "new", "uq-ui.db")
-	legacy := filepath.Join(dir, "old", "uq-ui.db")
+	current := filepath.Join(dir, "new", "vpn-ui.db")
+	legacy := filepath.Join(dir, "old", "vpn-ui.db")
 	makeTestDB(t, legacy, 1, 4, 4)
 
 	migrateLegacyDBFrom(current, []string{legacy})

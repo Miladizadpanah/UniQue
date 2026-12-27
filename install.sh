@@ -20,7 +20,7 @@
 #   VPNUI_REF=main            git ref to install from (branch or tag)
 #   PANEL_TLS=http|selfsign|letsencrypt   panel transport on a FRESH install
 #   DEPLOY_DOMAIN / DEPLOY_EMAIL / DEPLOY_CF_TOKEN   Let's Encrypt details
-#   IMPORT_DB=/root/backup.db move an existing 3x-ui/uq-ui database in
+#   IMPORT_DB=/root/backup.db move an existing 3x-ui/vpn-ui database in
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/Miladizadpanah/UniQue/main/install.sh | sudo bash

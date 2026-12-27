@@ -282,7 +282,7 @@ idاش source port است؛ همتا آن port را با map خودش resolve و
 | # | باگ | ریشه | رفع |
 |---|-----|------|-----|
 | 1 | **Test step** شکست | `TestDonateAddressesMatchReadme` — README.md به یک 줄 تقلص کرده بود و بخش «## Donate» را نداشت | بازسازی README با ۷ آدرس donate که با `donateAddresses` در کد مطابق دارد |
-| 2 | **Logger permission** | تست‌ها `logger.InitLogger` را بدون root صدا می‌زدند و `/var/log/uq-ui` قابل‌ساخت نبود | `initTestLogger(t)` در `web/controller` + `VPNUI_LOG_FOLDER` به temp dir + `ensureLogger()` nil-safe در `logger/logger.go` |
+| 2 | **Logger permission** | تست‌ها `logger.InitLogger` را بدون root صدا می‌زدند و `/var/log/vpn-ui` قابل‌ساخت نبود | `initTestLogger(t)` در `web/controller` + `VPNUI_LOG_FOLDER` به temp dir + `ensureLogger()` nil-safe در `logger/logger.go` |
 | 3 | **Build step** — `unexpected EOF while looking for matching '"'` | خط `STAMP_REPO="${VPNUI_REPO:-$(... sed -E '...')}"` در `build.sh` — single-quote داخل `$(...)` داخل `"..."` parse bash را خراب می‌کرد | بازنویسی با `${var#prefix}` / `${var%.git}` خالص بدون quote تودرتو |
 | 4 | **404 toasts** با base_path | interceptor دستی `basePath` را دوباره به URL اضافه می‌کرد و axios هم `baseURL` را اعمال می‌کرد؛ نتیجه `/subs/subs/panel/...` | حذف interceptor و اتکا به `axios.defaults.baseURL` + تست regression + بی‌صدا کردن ۴۰۴ در HttpUtil |
 
@@ -294,7 +294,7 @@ idاش source port است؛ همتا آن port را با map خودش resolve و
 
 - **کد**: همه‌چیز روی `unique/main` (آخرین commit: `f9f170f`)
 - **تگ**: `v3.0.0`
-- **Release**: `https://github.com/Miladizadpanah/UniQue/releases/tag/v3.0.0` با binary `uq-ui-amd64`
+- **Release**: `https://github.com/Miladizadpanah/UniQue/releases/tag/v3.0.0` با binary `vpn-ui-amd64`
 - **نصب یک‌خطی**:
   ```bash
   curl -fsSL https://raw.githubusercontent.com/Miladizadpanah/UniQue/main/install.sh | sudo bash

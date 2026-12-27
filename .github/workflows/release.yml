@@ -3,7 +3,7 @@ name: Release
 # Builds the self-contained panel binary and attaches it to a GitHub release.
 #
 # deploy.sh — and the panel's own in-app updater — download the asset by NAME from
-#   https://github.com/Miladizadpanah/UniQue/releases/latest/download/uq-ui-amd64
+#   https://github.com/Miladizadpanah/UniQue/releases/latest/download/vpn-ui-amd64
 # so the file uploaded here must keep exactly that name. Cut a release by tagging:
 #
 #   git tag v1.0.0 && git push origin v1.0.0
@@ -227,8 +227,8 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          test -x build/out/uq-ui-amd64
-          file build/out/uq-ui-amd64 | grep -q ELF
+          test -x build/out/vpn-ui-amd64
+          file build/out/vpn-ui-amd64 | grep -q ELF
           ls -lh build/out/
 
           if [[ "$EVENT" == "workflow_dispatch" ]]; then tag="$INPUT_TAG"; else tag="$GITHUB_REF_NAME"; fi
@@ -278,7 +278,7 @@ jobs:
             gh release edit "$tag" --draft=false --latest \
               || gh release edit "$tag" --draft=false
           fi
-          gh release upload "$tag" build/out/uq-ui-amd64 --clobber
+          gh release upload "$tag" build/out/vpn-ui-amd64 --clobber
 
           # The API is the authority on "latest", and the write is spelled out
           # here because the CLI's --latest flag is recent: a release that is
@@ -306,5 +306,5 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: uq-ui-amd64
-          path: build/out/uq-ui-amd64
+          name: vpn-ui-amd64
+          path: build/out/vpn-ui-amd64

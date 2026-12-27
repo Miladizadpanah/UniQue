@@ -59,7 +59,7 @@ func makeTestDB(t *testing.T, path string, users, inbounds, accounts int) {
 }
 
 func TestInspectDBReadsCounts(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "uq-ui.db")
+	path := filepath.Join(t.TempDir(), "vpn-ui.db")
 	makeTestDB(t, path, 2, 3, 5)
 
 	stats, ok := inspectDB(path)
@@ -75,7 +75,7 @@ func TestInspectDBReadsCounts(t *testing.T) {
 }
 
 func TestInspectDBRejectsNonDatabase(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "uq-ui.db")
+	path := filepath.Join(t.TempDir(), "vpn-ui.db")
 	if err := os.WriteFile(path, []byte("this is not sqlite"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -91,8 +91,8 @@ func TestInspectDBRejectsNonDatabase(t *testing.T) {
 // database at all while the old one still holds the operator's inbounds.
 func TestMigrateLegacyAdoptsPopulatedDBWhenCurrentMissing(t *testing.T) {
 	dir := t.TempDir()
-	current := filepath.Join(dir, "new", "uq-ui.db")
-	legacy := filepath.Join(dir, "old", "uq-ui.db")
+	current := filepath.Join(dir, "new", "vpn-ui.db")
+	legacy := filepath.Join(dir, "old", "vpn-ui.db")
 	makeTestDB(t, legacy, 1, 7, 9)
 
 	migrateLegacyDBFrom(current, []string{legacy})
@@ -111,8 +111,8 @@ func TestMigrateLegacyAdoptsPopulatedDBWhenCurrentMissing(t *testing.T) {
 // (as a recoverable copy) and the populated one adopted.
 func TestMigrateLegacyReplacesEmptyCurrentAndKeepsItAside(t *testing.T) {
 	dir := t.TempDir()
-	current := filepath.Join(dir, "new", "uq-ui.db")
-	legacy := filepath.Join(dir, "old", "uq-ui.db")
+	current := filepath.Join(dir, "new", "vpn-ui.db")
+	legacy := filepath.Join(dir, "old", "vpn-ui.db")
 	makeTestDB(t, current, 1, 0, 0) // freshly seeded: one admin, no data
 	makeTestDB(t, legacy, 1, 4, 4)
 
@@ -136,7 +136,7 @@ func TestMigrateLegacyReplacesEmptyCurrentAndKeepsItAside(t *testing.T) {
 
 func TestMigrateLegacyNeverTouchesPopulatedCurrent(t *testing.T) {
 	dir := t.TempDir()
-	current := filepath.Join(dir, "uq-ui.db")
+	current := filepath.Join(dir, "vpn-ui.db")
 	legacy := filepath.Join(dir, "old.db")
 	makeTestDB(t, current, 1, 2, 2)
 	makeTestDB(t, legacy, 1, 50, 50) // richer, but not this panel's
@@ -154,7 +154,7 @@ func TestMigrateLegacyNeverTouchesPopulatedCurrent(t *testing.T) {
 
 func TestMigrateLegacyPrefersTheRicherCandidate(t *testing.T) {
 	dir := t.TempDir()
-	current := filepath.Join(dir, "uq-ui.db")
+	current := filepath.Join(dir, "vpn-ui.db")
 	poor := filepath.Join(dir, "poor.db")
 	rich := filepath.Join(dir, "rich.db")
 	makeTestDB(t, poor, 1, 1, 1)
@@ -170,7 +170,7 @@ func TestMigrateLegacyPrefersTheRicherCandidate(t *testing.T) {
 
 func TestMigrateLegacySkipsEmptyCandidates(t *testing.T) {
 	dir := t.TempDir()
-	current := filepath.Join(dir, "uq-ui.db")
+	current := filepath.Join(dir, "vpn-ui.db")
 	empty := filepath.Join(dir, "old.db")
 	makeTestDB(t, empty, 1, 0, 0)
 
@@ -183,7 +183,7 @@ func TestMigrateLegacySkipsEmptyCandidates(t *testing.T) {
 
 func TestMigrateLegacyLeavesUnreadableCurrentAlone(t *testing.T) {
 	dir := t.TempDir()
-	current := filepath.Join(dir, "uq-ui.db")
+	current := filepath.Join(dir, "vpn-ui.db")
 	legacy := filepath.Join(dir, "old.db")
 	if err := os.WriteFile(current, []byte("corrupt"), 0o644); err != nil {
 		t.Fatal(err)
@@ -207,7 +207,7 @@ func TestLegacyDBPathsExcludeCurrentAndHonourExplicitFolder(t *testing.T) {
 			t.Fatalf("LegacyDBPaths included the current database %s", current)
 		}
 	}
-	if !containsPath(paths, filepath.Join("/etc/uq-ui", "uq-ui.db")) {
+	if !containsPath(paths, filepath.Join("/etc/vpn-ui", "vpn-ui.db")) {
 		t.Fatalf("LegacyDBPaths must search the historical install prefixes, got %v", paths)
 	}
 	t.Setenv("VPNUI_DB_FOLDER", t.TempDir())

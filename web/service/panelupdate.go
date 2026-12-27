@@ -42,10 +42,10 @@ var (
 )
 
 // Panel self-update. The panel binary ships as a single GitHub release asset
-// (Miladizadpanah/UniQue, "uq-ui-amd64") — the same source deploy.sh installs
+// (Miladizadpanah/UniQue, "vpn-ui-amd64") — the same source deploy.sh installs
 // from — so the overview can both check for and apply updates in place.
 //
-// PanelAsset and PanelDownloadURL are exported because `uq-ui-amd64 update` (the
+// PanelAsset and PanelDownloadURL are exported because `vpn-ui-amd64 update` (the
 // CLI/menu updater in main.go) installs from the very same release asset. It
 // reuses these plus DownloadPanelBinary/IsCompatibleBinary rather than reaching
 // for UpdatePanel: that path ends in restartPanel, whose no-systemd branch
@@ -70,7 +70,7 @@ var (
 
 // PanelAsset is the release artifact name; both the installer and the updater
 // download exactly this file.
-const PanelAsset = "uq-ui-amd64"
+const PanelAsset = "vpn-ui-amd64"
 
 // defaultPanelRepo is the repository the updater falls back to when nothing
 // says otherwise: the build-time stamp, then VPNUI_REPO, then this.
@@ -205,7 +205,7 @@ func fetchLatestReleaseFromAPI(repo string) (*Release, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "uq-ui") // GitHub API rejects requests without a UA
+	req.Header.Set("User-Agent", "vpn-ui") // GitHub API rejects requests without a UA
 	req.Header.Set("Accept", "application/vnd.github+json")
 
 	resp, err := client.Do(req)
@@ -250,7 +250,7 @@ func fetchLatestReleaseFromRedirect(repo string) (*Release, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "uq-ui")
+	req.Header.Set("User-Agent", "vpn-ui")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -349,7 +349,7 @@ func panelAssetDownloadable(url string) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "uq-ui")
+	req.Header.Set("User-Agent", "vpn-ui")
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -639,7 +639,7 @@ func installPanelBinary(staged, exe string) error {
 	backupPath, _ := backupPanelDB()
 
 	// Keep a copy of the current binary next to it so a bad update can be rolled
-	// back manually (mv uq-ui.bak uq-ui): once renamed, the old inode is gone.
+	// back manually (mv vpn-ui.bak vpn-ui): once renamed, the old inode is gone.
 	if err := CopyFile(exe, exe+".bak"); err == nil {
 		_ = os.Chmod(exe+".bak", 0o755)
 	} else {
@@ -716,7 +716,7 @@ func DownloadPanelBinary(ctx context.Context, dst, url string) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "uq-ui")
+	req.Header.Set("User-Agent", "vpn-ui")
 	resp, err := client.Do(req)
 	if err != nil {
 		return err

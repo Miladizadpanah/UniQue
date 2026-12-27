@@ -1,5 +1,5 @@
 // Package database provides database initialization, migration, and management utilities
-// for the uq-ui panel using GORM with SQLite.
+// for the vpn-ui panel using GORM with SQLite.
 package database
 
 import (
@@ -33,7 +33,7 @@ var db *gorm.DB
 //
 // It exists because of a real accident: `go test ./...` run on a production
 // host walked the legacy-database discovery list, found the LIVE panel
-// database in /opt/uq-ui, and MOVED it to the test's temporary folder. The
+// database in /opt/vpn-ui, and MOVED it to the test's temporary folder. The
 // panel then started on an empty database and lost every inbound, account and
 // setting until an operator restored a backup.
 //
@@ -448,7 +448,7 @@ func inspectDB(dbPath string) (stats dbStats, ok bool) {
 // or only an EMPTY one. That second case is the upgrade trap: the panel keeps its
 // DB next to its executable, so reinstalling the binary into a different
 // directory (or a deploy that moved it) makes the new binary create a fresh,
-// empty uq-ui.db beside itself — and the operator's inbounds, clients and
+// empty vpn-ui.db beside itself — and the operator's inbounds, clients and
 // settings appear to have vanished, with nothing in the log to say why. A
 // database that carries data is never touched; one that is present but cannot be
 // inspected is never second-guessed.
@@ -456,7 +456,7 @@ func inspectDB(dbPath string) (stats dbStats, ok bool) {
 // Best-effort: any failure just leaves a fresh DB to be created at the new path.
 func migrateLegacyDB(dbPath string) {
 	// A test binary must never move or adopt a file outside its own TempDir.
-	// The discovery list holds real install paths (/opt/uq-ui and friends),
+	// The discovery list holds real install paths (/opt/vpn-ui and friends),
 	// and a test run on a production host once walked it and carried the LIVE
 	// panel database away with it, leaving the panel on an empty database.
 	if IsTestBinary() {
@@ -558,7 +558,7 @@ type DatabaseStats struct {
 }
 
 // GetDatabaseStats reports what the OPEN database holds. It is exported for
-// `uq-ui info`: a panel running on the wrong (or a brand-new) database file is
+// `vpn-ui info`: a panel running on the wrong (or a brand-new) database file is
 // otherwise indistinguishable from a panel whose pages are broken, and the
 // operator has no way to tell the two apart from the UI.
 func GetDatabaseStats(dbPath string) DatabaseStats {
@@ -581,7 +581,7 @@ func ReportDatabase(dbPath string) {
 	st := GetDatabaseStats(dbPath)
 	log.Printf("database: %s (users=%d inbounds=%d accounts=%d)", st.Path, st.Users, st.Inbounds, st.Accounts)
 	if st.Inbounds == 0 {
-		log.Printf("WARNING: this database has no inbounds. If the panel was upgraded in place and its inbounds/clients used to be here, the running binary is NOT using the old database file. Stop the panel, set VPNUI_DB_FOLDER to the directory that holds the old uq-ui.db (or x-ui.db), and start it again before adding any new data.")
+		log.Printf("WARNING: this database has no inbounds. If the panel was upgraded in place and its inbounds/clients used to be here, the running binary is NOT using the old database file. Stop the panel, set VPNUI_DB_FOLDER to the directory that holds the old vpn-ui.db (or x-ui.db), and start it again before adding any new data.")
 	}
 }
 
@@ -808,7 +808,7 @@ func InitDB(dbPath string) error {
 
 // GetSettingValue opens the DB and returns a single `settings` value via a plain
 // read-only SELECT — NO AutoMigrate and NO seeders (unlike InitDB). This lets a
-// short-lived hook process (e.g. `uq-ui openvpn-auth`, which runs on every login
+// short-lived hook process (e.g. `vpn-ui openvpn-auth`, which runs on every login
 // alongside the live panel) read a setting without migrating/seeding/locking the DB
 // the panel owns. A busy timeout tolerates the panel writing concurrently; a missing
 // key yields ("", nil).

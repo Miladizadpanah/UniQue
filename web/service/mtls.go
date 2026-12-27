@@ -129,7 +129,7 @@ func (s *SettingService) buildSelfSignedCert(priv *ecdsa.PrivateKey, subjectCN s
 		SerialNumber: serial,
 		Subject: pkix.Name{
 			CommonName:   subjectCN,
-			Organization: []string{"uq-ui"},
+			Organization: []string{"vpn-ui"},
 		},
 		NotBefore:   time.Now().Add(-time.Hour),
 		NotAfter:    time.Now().AddDate(10, 0, 0),
@@ -179,7 +179,7 @@ func (s *SettingService) SignClientCert(subjectCN string, ttl time.Duration) ([]
 	serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: subjectCN, Organization: []string{"uq-ui"}},
+		Subject:      pkix.Name{CommonName: subjectCN, Organization: []string{"vpn-ui"}},
 		NotBefore:    time.Now().Add(-time.Minute),
 		NotAfter:     time.Now().Add(ttl),
 		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,

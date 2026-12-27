@@ -3393,7 +3393,7 @@ code,
 }
 
 /* UniQue UI subtitle: small, muted, under the main title */
-.uq-ui-sub {
+.vpn-ui-sub {
   font-size: var(--fs-xs);
   font-weight: var(--fw-medium);
   color: var(--text-3);
@@ -3420,7 +3420,7 @@ code,
   margin: 0;
   letter-spacing: -0.02em;
 }
-.lgt-brand .uq-ui-sub {
+.lgt-brand .vpn-ui-sub {
   display: block;
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);

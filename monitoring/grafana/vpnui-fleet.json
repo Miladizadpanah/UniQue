@@ -1,8 +1,8 @@
 {
-  "title": "uq-ui Fleet",
+  "title": "vpn-ui Fleet",
   "uid": "uqui-fleet",
   "schemaVersion": 39,
-  "tags": ["uq-ui", "fleet", "xray"],
+  "tags": ["vpn-ui", "fleet", "xray"],
   "time": { "from": "now-6h", "to": "now" },
   "refresh": "30s",
   "timezone": "browser",

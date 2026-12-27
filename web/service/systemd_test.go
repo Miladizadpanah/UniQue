@@ -6,16 +6,16 @@ import "testing"
 
 func TestSanitizeServiceName(t *testing.T) {
 	cases := map[string]string{
-		"uq-ui":              "uq-ui",
+		"vpn-ui":              "vpn-ui",
 		"  my-panel  ":        "my-panel",
 		"my-panel.service":    "my-panel", // .service suffix stripped
 		"x_ui@1":              "x_ui@1",
-		"":                    "uq-ui", // empty falls back
+		"":                    "vpn-ui", // empty falls back
 		"../../etc/passwd":    "....etcpasswd",
 		"a/b/c":               "abc",
 		"na me/../evil":       "name..evil",
 		"foo;rm -rf /":        "foorm-rf",
-		"uq-ui.service.conf": "uq-ui.service.conf", // only a TRAILING .service is stripped
+		"vpn-ui.service.conf": "vpn-ui.service.conf", // only a TRAILING .service is stripped
 	}
 	for in, want := range cases {
 		if got := sanitizeServiceName(in); got != want {
@@ -30,8 +30,8 @@ func TestSanitizeServiceName(t *testing.T) {
 }
 
 func TestDefaultUnitShape(t *testing.T) {
-	u := DefaultUnit("uq-ui")
-	for _, must := range []string{"[Unit]", "[Service]", "ExecStart=", "WantedBy=multi-user.target", "Description=uq-ui"} {
+	u := DefaultUnit("vpn-ui")
+	for _, must := range []string{"[Unit]", "[Service]", "ExecStart=", "WantedBy=multi-user.target", "Description=vpn-ui"} {
 		if !strings.Contains(u, must) {
 			t.Errorf("DefaultUnit missing %q", must)
 		}

@@ -1602,7 +1602,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
    unqualified .bo-lamp--off rule reaches into that modal and animates something
    that is deliberately a flat 45% grey. */
 @keyframes bo-lamp-pulse { 0%,100% { opacity:1; } 50% { opacity:.45; } }
-@keyframes bo-lamp-beat  { 0%,100% { opacity:1; } 50% { opacity:.3;  } }
+@keyframes bo-lamp-beat  { 0%,100% { opacity:1; box-shadow:0 0 4px 1px var(--info-glow,rgba(96,165,250,.3)); } 50% { opacity:.55; box-shadow:0 0 14px 4px var(--info-glow,rgba(96,165,250,.3)); } }
 .bo-lamp.bo-lamp--ok,
 .bo-lamp.bo-lamp--warn,
 .bo-lamp.bo-lamp--error,
@@ -2968,4 +2968,139 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 @media (max-width:479px) {
   .bo-node-grid { grid-template-columns:1fr; }
   .bo-node-kv { grid-template-columns:1fr; }
+}
+
+/* ================================================================== *
+ * UQ-ui Modern Design Layer (v2.9.3)
+ * Glassmorphism cards, smooth page entrance, hover micro-interactions
+ * ================================================================== */
+
+/* Page entrance: fade + slide up on load */
+body.light .ant-layout-content,
+body.dark .ant-layout-content {
+  animation: uq-slide-up .4s var(--ease-out) both;
+}
+
+/* Glass card: the primary surface for bento tiles, modals, sidebars */
+.bo-tile,
+.ant-card,
+.ant-modal-content {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
+  border: 1px solid var(--glass-border) !important;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--glass-shadow);
+  transition: transform var(--dur-med) var(--ease-spring),
+              box-shadow var(--dur-med) var(--ease);
+}
+/* Hover lift on interactive cards */
+.bo-tile:hover,
+.ant-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 48px rgba(15,23,42,.12);
+}
+body.dark .bo-tile:hover,
+body.dark .ant-card:hover {
+  box-shadow: 0 16px 48px rgba(0,0,0,.5);
+}
+
+/* Sidebar: glass + subtle border */
+.ant-layout-sider {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(var(--glass-blur)) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur)) !important;
+  border-inline-end: 1px solid var(--glass-border);
+  transition: background var(--dur-slow) var(--ease);
+}
+
+/* Buttons: gradient accent for primary actions */
+.ant-btn-primary,
+.a-btn-primary {
+  background: var(--accent-gradient) !important;
+  border: none !important;
+  color: var(--on-accent) !important;
+  box-shadow: 0 4px 14px var(--accent-glow);
+  transition: all var(--dur-fast) var(--ease-spring);
+}
+.ant-btn-primary:hover,
+.a-btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px var(--accent-glow);
+  filter: brightness(1.08);
+}
+
+/* Tables: glass surface, rounded rows */
+.ant-table,
+.ant-table-wrapper {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--glass-border);
+}
+.ant-table-tbody > tr > td {
+  transition: background var(--dur-fast) var(--ease);
+}
+.ant-table-tbody > tr:hover > td {
+  background: var(--accent-weak) !important;
+}
+
+/* Tags: soft pill with glow on active */
+.ant-tag,
+.a-tag {
+  border-radius: var(--radius-pill);
+  padding: 2px 10px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  transition: all var(--dur-fast) var(--ease);
+}
+
+/* Input fields: subtle focus ring */
+.ant-input,
+.ant-input-number,
+.a-input,
+.a-input-number {
+  border-radius: var(--radius-md);
+  transition: border-color var(--dur-fast) var(--ease),
+              box-shadow var(--dur-fast) var(--ease);
+}
+.ant-input:focus,
+.ant-input-number-focused,
+.a-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-weak);
+  outline: none;
+}
+
+/* Modal: glass + scale entrance */
+.ant-modal-content {
+  animation: uq-scale-in .3s var(--ease-spring) both;
+}
+
+/* Tooltip: glass */
+.ant-tooltip-inner {
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--glass-shadow);
+}
+
+/* Scrollbar: thin, themed */
+::-webkit-scrollbar { width:6px; height:6px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb {
+  background:var(--border-strong);
+  border-radius:3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background:var(--accent);
+}
+
+/* Shimmer loading state for cards */
+.uq-shimmer {
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: uq-shimmer 1.4s ease infinite;
+  border-radius: var(--radius-md);
 }

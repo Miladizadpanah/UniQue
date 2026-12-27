@@ -1,28 +1,13 @@
 /*
- * tokens.css - the design-system layer for the panel redesign.
+ * tokens.css — UQ-ui Design System v2.9.3
  *
- * Loaded BEFORE custom.css. This file defines vocabulary only: it declares
- * custom properties and a handful of direction utilities, and styles no
- * component. Nothing here can change how the current panel renders.
- *
- * Theme selectors match component/aThemeSwitch.html exactly:
- *   light        :root            (default; body also carries class="light")
- *   dark         body.dark        (localStorage 'dark-mode', defaults to true)
- *   ultra-dark   html[data-theme='ultra-dark'] body.dark
- *                (localStorage 'isUltraDarkThemeEnabled', independent of the
- *                 dark/light flag, so it is scoped to the dark pairing only)
- *
- * Note that aThemeSwitch does setAttribute('class', theme) on <body>, which
- * REPLACES the whole class list. Never expect another class to survive there.
- *
- * The legacy --dark-color-* palette in custom.css is deliberately NOT aliased
- * to these tokens yet. See "deferred alias map" at the foot of this file.
+ * Modern glassmorphism design with smooth animations.
+ * Light mode: clean, airy, subtle gradients.
+ * Dark mode: deep navy with glowing accents.
  */
 
 /* ------------------------------------------------------------------ *
- * 1. Non-colour tiers. Theme-independent.
- *    The mockups in redesign/ hardcode every dimension; these are the
- *    scales recovered from them.
+ * 1. Non-colour tiers (theme-independent)
  * ------------------------------------------------------------------ */
 
 :root {
@@ -35,32 +20,33 @@
   --sp-6:24px;
   --sp-8:32px;
   --sp-10:40px;
+  --sp-12:48px;
+  --sp-16:64px;
 
-  /* grid gutters, as used by the bento mosaic at its three breakpoints */
+  /* grid gutters */
   --gap-sm:12px;
-  --gap-md:13px;
-  --gap-lg:12px;
+  --gap-md:14px;
+  --gap-lg:16px;
 
-  /* radii */
+  /* radii — slightly larger for a softer, modern feel */
   --radius-sm:8px;
-  --radius-md:10px;
-  --radius-lg:12px;
-  --radius-xl:16px;
+  --radius-md:12px;
+  --radius-lg:16px;
+  --radius-xl:20px;
+  --radius-2xl:24px;
   --radius-pill:999px;
 
-  /* type. Vazirmatn is @font-face'd in common/page.html and carries the
-     Persian and Arabic locales; keep it ahead of the system stack. */
-  --font-sans:'Vazirmatn UI NL',-apple-system,BlinkMacSystemFont,'Segoe UI',
-              system-ui,Roboto,'Helvetica Neue',Arial,sans-serif;
-  --font-mono:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,
-              'Liberation Mono',monospace;
+  /* type */
+  --font-sans:'Inter','Vazirmatn UI NL',-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,Roboto,'Helvetica Neue',Arial,sans-serif;
+  --font-mono:ui-monospace,'JetBrains Mono',SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace;
 
   --fs-xs:11px;
-  --fs-sm:12.5px;
+  --fs-sm:13px;
   --fs-base:14px;
   --fs-md:16px;
-  --fs-lg:20px;
-  --fs-xl:26px;
+  --fs-lg:18px;
+  --fs-xl:24px;
+  --fs-2xl:32px;
 
   --fw-normal:400;
   --fw-medium:500;
@@ -68,142 +54,175 @@
   --fw-bold:700;
 
   --lh-tight:1.2;
-  --lh-base:1.5;
+  --lh-base:1.6;
 
-  /* motion. Consumed via var() so the anti-flicker guard below can zero
-     them out without every component needing its own override. */
-  --dur-fast:.15s;
-  --dur-med:.25s;
+  /* motion — smooth, springy */
+  --dur-fast:.18s;
+  --dur-med:.3s;
+  --dur-slow:.5s;
   --ease:cubic-bezier(.4,0,.2,1);
+  --ease-spring:cubic-bezier(.175,.885,.32,1.275);
+  --ease-out:cubic-bezier(0,.0,.2,1);
+  --ease-in-out:cubic-bezier(0,.0,1,1);
 }
 
 /* ------------------------------------------------------------------ *
- * 2. Semantic colour - LIGHT (default)
- *
- *    Light mode has never had tokens: every custom property in custom.css
- *    is --dark-color-*, so light has been stock ant-design. This block is
- *    net-new.
+ * 2. Semantic colour — LIGHT
  * ------------------------------------------------------------------ */
 
 :root {
-  --bg:#f4f6f8;
-  --surface:#ffffff;
-  --surface-2:#eef2f4;
-  --border:#e4e9ee;
-  --border-strong:#d2dae1;
+  /* Surfaces: layered white with subtle warm tint */
+  --bg:#f0f4f8;
+  --bg-gradient:linear-gradient(135deg,#f0f4f8 0%,#e8edf5 100%);
+  --surface:rgba(255,255,255,.82);
+  --surface-solid:#ffffff;
+  --surface-2:#f5f7fa;
+  --surface-3:#edf1f7;
 
-  --text:#1b2430;          /* 15.65:1 on --surface */
-  --text-2:#5a6675;        /*  5.85:1 on --surface */
-  --text-3:#6b7787;        /*  4.55:1 on --surface - see contrast note */
+  /* Borders: subtle, almost invisible in light */
+  --border:rgba(0,0,0,.06);
+  --border-strong:rgba(0,0,0,.12);
 
-  /* Brand. --accent is the identity colour and is used for text, borders,
-     icons and rings. --accent-strong is ONLY for filled surfaces that carry
-     --on-accent text, where the brand green is fractionally too light. */
-  --accent:#008771;        /*  4.46:1 as text on --surface */
-  --accent-strong:#00806b; /*  4.88:1 behind white text */
-  --accent-weak:#e2f2ee;
+  /* Text: high contrast, modern */
+  --text:#0f172a;
+  --text-2:#475569;
+  --text-3:#94a3b8;
+
+  /* Brand accent: electric indigo (modern SaaS) */
+  --accent:#6366f1;
+  --accent-strong:#4f46e5;
+  --accent-weak:rgba(99,102,241,.08);
   --on-accent:#ffffff;
 
-  /* Status scale. RESERVED: these four encode state and nothing else, and
-     always ship with a text label, never colour alone.
+  /* Gradient brand: indigo → violet */
+  --accent-gradient:linear-gradient(135deg,#6366f1,#8b5cf6);
+  --accent-glow:rgba(99,102,241,.25);
 
-     Values are computed, not picked. Every one clears 4.5:1 as TEXT on this
-     surface (ant's stock #52c41a/#faad14 sit near 2:1 and were illegible on
-     the tinted pills this panel uses them in):
-       ok 5.36  warn 5.59  error 6.54  info 4.95  off 4.55
-     They are also muted relative to ant's defaults so they sit with the
-     teal/slate system instead of shouting over it. */
-  --ok:#1c7a45;
-  --info:#1f6fd0;
-  --warn:#8a6008;
-  --error:#b3261e;
-  --off:#6b7787;
+  /* Status scale: vivid, modern */
+  --ok:#10b981;
+  --info:#3b82f6;
+  --warn:#f59e0b;
+  --error:#ef4444;
+  --off:#94a3b8;
 
-  --ok-weak:rgba(28,122,69,.10);
-  --info-weak:rgba(31,111,208,.10);
-  --warn-weak:rgba(138,96,8,.12);
-  --error-weak:rgba(179,38,30,.10);
-  --off-weak:rgba(107,119,135,.12);
+  --ok-weak:rgba(16,185,129,.08);
+  --info-weak:rgba(59,130,246,.08);
+  --warn-weak:rgba(245,158,11,.10);
+  --error-weak:rgba(239,68,68,.08);
+  --off-weak:rgba(148,163,184,.10);
 
-  --shadow-sm:0 1px 2px rgba(16,24,32,.05);
-  --shadow-md:0 6px 16px -6px rgba(16,24,32,.10),0 2px 5px rgba(16,24,32,.05);
+  /* Status glow (dark mode uses these for lamp effects) */
+  --ok-glow:rgba(16,185,129,.3);
+  --info-glow:rgba(59,130,246,.3);
+  --warn-glow:rgba(245,158,11,.3);
+  --error-glow:rgba(239,68,68,.3);
+
+  /* Shadows: layered, soft */
+  --shadow-sm:0 1px 3px rgba(15,23,42,.04),0 1px 2px rgba(15,23,42,.02);
+  --shadow-md:0 4px 12px rgba(15,23,42,.06),0 2px 4px rgba(15,23,42,.04);
+  --shadow-lg:0 12px 40px rgba(15,23,42,.10),0 4px 12px rgba(15,23,42,.05);
+
+  /* Glassmorphism */
+  --glass-bg:rgba(255,255,255,.72);
+  --glass-bg-strong:rgba(255,255,255,.88);
+  --glass-blur:16px;
+  --glass-border:rgba(255,255,255,.6);
+  --glass-shadow:0 8px 32px rgba(15,23,42,.08);
 
   color-scheme:light;
 }
 
 /* ------------------------------------------------------------------ *
- * 3. Semantic colour - DARK
- *
- *    Values match the existing --dark-color-* palette where they overlap
- *    (--bg, --surface and --border are byte-identical to
- *    --dark-color-background / -surface-100 / -surface-300), so dark mode
- *    keeps its current identity.
- *
- *    Elevation is carried by borders, not shadows: both shadow tokens go
- *    to none, exactly as the mockups do.
+ * 3. Semantic colour — DARK
  * ------------------------------------------------------------------ */
 
 body.dark {
-  --bg:#0b1120;
-  --surface:#121d32;
-  --surface-2:#1a2a44;
-  --border:#2a3a56;
-  --border-strong:#3d5070;
+  /* Surfaces: deep navy with subtle layering */
+  --bg:#0a0e1a;
+  --bg-gradient:linear-gradient(180deg,#0a0e1a 0%,#0f1525 100%);
+  --surface:rgba(17,25,45,.78);
+  --surface-solid:#111930;
+  --surface-2:#1a2540;
+  --surface-3:#212d4a;
 
-  --text:rgba(255,255,255,.92);     /* 13.5:1 on --surface */
-  --text-2:rgba(255,255,255,.64);   /*  7.1:1 on --surface */
-  --text-3:rgba(255,255,255,.50);   /*  5.5:1 on --surface */
+  /* Borders: subtle glow-like */
+  --border:rgba(99,102,241,.12);
+  --border-strong:rgba(99,102,241,.25);
 
-  --accent:#00d4aa;
-  --accent-strong:#00c4a0;          /* 7.2:1 behind --on-accent */
-  --accent-weak:rgba(0,212,170,.12);
-  --on-accent:#061e18;
+  /* Text: bright, modern */
+  --text:rgba(255,255,255,.95);
+  --text-2:rgba(255,255,255,.65);
+  --text-3:rgba(255,255,255,.40);
 
-  /* Dark steps of the same reserved scale. Contrast as TEXT on --surface:
-     ok 8.44  warn 7.82  error 5.81  info 6.76  off 5.29 */
+  /* Brand accent: electric cyan-teal (glows on dark) */
+  --accent:#22d3ee;
+  --accent-strong:#06b6d4;
+  --accent-weak:rgba(34,211,238,.10);
+  --on-accent:#0a1628;
+
+  /* Gradient: cyan → violet */
+  --accent-gradient:linear-gradient(135deg,#22d3ee,#818cf8);
+  --accent-glow:rgba(34,211,238,.3);
+
+  /* Status: vivid glows */
   --ok:#34d399;
   --info:#60a5fa;
   --warn:#fbbf24;
   --error:#f87171;
-  --off:#94a3b8;
+  --off:#64748b;
 
-  --ok-weak:rgba(52,211,153,.12);
-  --info-weak:rgba(96,165,250,.12);
-  --warn-weak:rgba(251,191,36,.12);
-  --error-weak:rgba(248,113,113,.12);
-  --off-weak:rgba(148,163,184,.12);
+  --ok-weak:rgba(52,211,153,.10);
+  --info-weak:rgba(96,165,250,.10);
+  --warn-weak:rgba(251,191,36,.10);
+  --error-weak:rgba(248,113,113,.10);
+  --off-weak:rgba(100,116,139,.12);
 
+  --ok-glow:rgba(52,211,153,.35);
+  --info-glow:rgba(96,165,250,.35);
+  --warn-glow:rgba(251,191,36,.35);
+  --error-glow:rgba(248,113,113,.35);
+
+  /* Shadows: deep, layered */
   --shadow-sm:0 1px 3px rgba(0,0,0,.3);
-  --shadow-md:0 4px 12px rgba(0,0,0,.35);
+  --shadow-md:0 4px 16px rgba(0,0,0,.4);
+  --shadow-lg:0 12px 48px rgba(0,0,0,.5);
+
+  /* Glassmorphism: dark glass */
+  --glass-bg:rgba(17,25,45,.70);
+  --glass-bg-strong:rgba(17,25,45,.88);
+  --glass-blur:20px;
+  --glass-border:rgba(99,102,241,.15);
+  --glass-shadow:0 8px 32px rgba(0,0,0,.4);
 
   color-scheme:dark;
 }
 
 /* ------------------------------------------------------------------ *
- * 4. Semantic colour - ULTRA-DARK
- *
- *    Hand-authored, not derived. Ultra-dark deliberately INVERTS the
- *    surface relationship: normal dark puts cards lighter than the page
- *    (#0a1222 bg / #151f31 card), ultra-dark puts them darker
- *    (#21242a bg / #0c0e12 card). No lightness transform reproduces that,
- *    so these are written out.
+ * 4. Ultra-dark (inverted surface relationship)
  * ------------------------------------------------------------------ */
 
 html[data-theme='ultra-dark'] body.dark {
-  --bg:#21242a;
-  --surface:#0c0e12;
-  --surface-2:#222327;
-  --border:#32353b;
-  --border-strong:#505663;
+  --bg:#181c24;
+  --bg-gradient:linear-gradient(180deg,#181c24 0%,#12151c 100%);
+  --surface:rgba(10,12,16,.80);
+  --surface-solid:#0c0e12;
+  --surface-2:#1a1e26;
+  --surface-3:#222832;
 
-  --text:rgba(255,255,255,.85);
+  --border:rgba(255,255,255,.06);
+  --border-strong:rgba(255,255,255,.12);
+
+  --text:rgba(255,255,255,.92);
   --text-2:rgba(255,255,255,.58);
-  --text-3:rgba(255,255,255,.48);   /* 5.02:1 on --surface */
+  --text-3:rgba(255,255,255,.38);
 
   --accent:#59cbac;
   --accent-strong:#59cbac;
-  --accent-weak:rgba(89,203,172,.14);
+  --accent-weak:rgba(89,203,172,.12);
   --on-accent:#06140f;
+
+  --accent-gradient:linear-gradient(135deg,#59cbac,#3c89e8);
+  --accent-glow:rgba(89,203,172,.25);
 
   --ok:#59cbac;
   --info:#3c89e8;
@@ -211,112 +230,100 @@ html[data-theme='ultra-dark'] body.dark {
   --error:#e84749;
   --off:#5a5f6b;
 
-  --ok-weak:rgba(89,203,172,.14);
-  --info-weak:rgba(60,137,232,.14);
-  --warn-weak:rgba(232,154,60,.16);
-  --error-weak:rgba(232,71,73,.14);
-  --off-weak:rgba(90,95,107,.18);
+  --ok-weak:rgba(89,203,172,.12);
+  --info-weak:rgba(60,137,232,.12);
+  --warn-weak:rgba(232,154,60,.14);
+  --error-weak:rgba(232,71,73,.12);
+  --off-weak:rgba(90,95,107,.15);
+
+  --glass-bg:rgba(10,12,16,.75);
+  --glass-bg-strong:rgba(10,12,16,.90);
+  --glass-border:rgba(255,255,255,.06);
 }
 
 /* ------------------------------------------------------------------ *
- * 5. Motion
- *
- *    data-theme-animations='off' is NOT a user preference. aThemeSwitch
- *    sets it while the theme control is hovered and drops it on
- *    mouseleave/touchend, to stop every transition firing at once during a
- *    theme swap. Zeroing the duration tokens keeps new components in step
- *    with that existing guard.
+ * 5. Motion & Animation Keyframes
  * ------------------------------------------------------------------ */
 
 html[data-theme-animations='off'] {
   --dur-fast:0s;
   --dur-med:0s;
+  --dur-slow:0s;
 }
 
 @media (prefers-reduced-motion:reduce) {
   :root {
     --dur-fast:0s;
     --dur-med:0s;
+    --dur-slow:0s;
   }
 }
 
+/* Global keyframes for UQ-ui animations */
+@keyframes uq-fade-in {
+  from { opacity:0; }
+  to   { opacity:1; }
+}
+@keyframes uq-slide-up {
+  from { opacity:0; transform:translateY(12px); }
+  to   { opacity:1; transform:translateY(0); }
+}
+@keyframes uq-scale-in {
+  from { opacity:0; transform:scale(.96); }
+  to   { opacity:1; transform:scale(1); }
+}
+@keyframes uq-pulse-glow {
+  0%,100% { box-shadow:0 0 4px 0 var(--accent-glow); }
+  50%     { box-shadow:0 0 16px 4px var(--accent-glow); }
+}
+@keyframes uq-shimmer {
+  0%   { background-position:-200% 0; }
+  100% { background-position:200% 0; }
+}
+@keyframes uq-spin {
+  from { transform:rotate(0deg); }
+  to   { transform:rotate(360deg); }
+}
+/* Lamp beat — resting heart rate for live connections */
+@keyframes uq-lamp-beat {
+  0%,100% { opacity:1; box-shadow:0 0 4px 1px var(--info-glow); }
+  50%     { opacity:.55; box-shadow:0 0 12px 4px var(--info-glow); }
+}
+/* Slow drift for idle/warn/error lamps */
+@keyframes uq-lamp-drift {
+  0%,100% { opacity:1; }
+  50%     { opacity:.5; }
+}
+
 /* ------------------------------------------------------------------ *
- * 6. Direction utilities
- *
- *    The panel ships Persian and Arabic. Flexbox and grid mirror on their
- *    own, but a few classes of content must NOT mirror: a time axis reads
- *    left-to-right in every locale, and bidi reordering mangles dotted and
- *    colonned strings such as IPs, versions and MAC addresses.
- *
- *    Component CSS should use logical properties (margin-inline-start,
- *    border-inline-end, text-align:start/end) rather than physical ones.
+ * 6. Direction utilities (RTL/LTR safe)
  * ------------------------------------------------------------------ */
 
 .ltr-island {
   direction:ltr;
   unicode-bidi:isolate;
 }
-
 .tnum {
   font-variant-numeric:tabular-nums;
   font-feature-settings:'tnum';
 }
 
 /* ------------------------------------------------------------------ *
- * Deferred alias map
- *
- * The obvious next step is to point the legacy --dark-color-* names at
- * these tokens so there is one source of truth. It is deliberately NOT
- * done yet, for two reasons:
- *
- *   1. Only four legacy values map exactly (--dark-color-background,
- *      -surface-100, -surface-300, -stroke). The rest differ: the mockups
- *      run text brighter (.88 vs .75) and use a different --surface-2
- *      (#1c2740 vs #222d42). Aliasing today would restyle all seven
- *      existing pages at once, before any of them has been recomposed.
- *
- *   2. Custom properties resolve against the element that declares them.
- *      Because the semantic tokens vary at body.dark while the legacy
- *      names are declared at :root, a naive `--dark-color-x:var(--y)` on
- *      :root would capture the LIGHT value and break dark mode. The alias
- *      map has to be declared at body level.
- *
- * Do it per page as each one is recomposed, so every visual change lands
- * with a page that was actually looked at.
- * ------------------------------------------------------------------ */
-
-
-/* ------------------------------------------------------------------ *
- * 2.7.x compatibility tokens
- *
- * Pages added after 2.7.0 (the Nodes cards, the command palette) read a few
- * tokens the older palette did not define. Map them onto the existing ones
- * instead of importing the dark-first v2 palette, so restoring the 2.7.0
- * look does not reintroduce the later theme.
+ * 7. Legacy compatibility tokens
  * ------------------------------------------------------------------ */
 
 :root {
-  --surface-3:#eef2f7;
+  --surface-3:#edf1f7;
   --muted-foreground:var(--text-3);
-  --shadow-lg:0 12px 40px rgba(16,24,32,.16);
   --accent-2:var(--accent);
   --accent-2-strong:var(--accent-strong);
   --accent-2-weak:var(--accent-weak);
-  --ease-spring:cubic-bezier(.4,0,.2,1);
+  --ease-spring:cubic-bezier(.175,.885,.32,1.275);
   --ease-in-out:ease-in-out;
-  --ease-out:ease-out;
-  --dur-slow:.4s;
-  --fs-2xl:28px;
-  --sp-12:48px;
-  --sp-16:64px;
-  --glass-bg:rgba(255,255,255,.72);
-  --glass-blur:12px;
-  --glass-border:rgba(16,24,32,.08);
+  --ease-out:cubic-bezier(0,.0,.2,1);
+  --fs-2xl:32px;
 }
 
 body.dark {
-  --surface-3:#243247;
-  --shadow-lg:0 12px 40px rgba(0,0,0,.55);
-  --glass-bg:rgba(10,18,34,.72);
-  --glass-border:rgba(255,255,255,.08);
+  --surface-3:#212d4a;
 }

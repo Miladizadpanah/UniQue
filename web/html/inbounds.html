@@ -2517,7 +2517,7 @@
       this.loadGroups();
 
       // Fetch active tunnels for the "Route via Tunnel" inbound form option.
-      HttpUtil.get('/panel/tunnel/list').then(res => {
+      HttpUtil.get('/panel/api/tunnels/list').then(res => {
         if (res && res.success && Array.isArray(res.obj)) {
           this.tunnelOptions = res.obj.filter(t => t.enable && t.status === 'up');
         }

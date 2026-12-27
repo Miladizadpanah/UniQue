@@ -3391,3 +3391,13 @@ code,
   border-radius: var(--radius-md);
   border: 1px solid var(--glass-border);
 }
+
+/* UniQue UI subtitle: small, muted, under the main title */
+.uq-ui-sub {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  color: var(--text-3);
+  margin-left: 6px;
+  vertical-align: middle;
+  opacity: .8;
+}

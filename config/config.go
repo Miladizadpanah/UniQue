@@ -149,6 +149,16 @@ func GetDBFolderPath() string {
 // rather than derived from GetName() so the on-disk DB is always "uq-ui.db".
 const dbBaseName = "uq-ui"
 
+// LegacyDBNames lists the database file names an upgrade may have left behind,
+// in the order they are preferred when more than one exists.
+//
+// vpn-ui.db MUST be first: the rebrand from vpn-ui to uq-ui in v2.9.3 means
+// every existing installation has its data in vpn-ui.db. The new binary
+// creates uq-ui.db by default, so without this legacy path the panel would
+// start on an empty database and the operator would lose all inbounds,
+// clients, and traffic counters.
+var LegacyDBNames = []string{"vpn-ui.db", "uq-ui.db", "x-ui.db"}
+
 // GetDBPath returns the full path to the database file (next to the binary).
 func GetDBPath() string {
 	return fmt.Sprintf("%s/%s.db", GetDBFolderPath(), dbBaseName)
@@ -187,12 +197,13 @@ func LegacyDBPaths() []string {
 		"/usr/local/x-ui",
 		"/etc/x-ui",
 		"/var/lib/x-ui",
+		"/opt/vpn-ui",
 		"/root",
 	}
 	seen := map[string]bool{current: true}
 	var out []string
 	for _, dir := range dirs {
-		for _, name := range []string{"uq-ui.db", "x-ui.db"} {
+		for _, name := range LegacyDBNames {
 			p := filepath.Join(dir, name)
 			if seen[p] {
 				continue

@@ -153,7 +153,7 @@
             {{ i18n "pages.index.upload" }}
           </div>
           <div class="bo-flow-value num" aria-live="polite">
-            [[ (ifaceRate('up') / 1048576).toFixed(2) ]]<span class="bo-unit"> MB/s</span>
+            [[ (ifaceRate('up') / 1048576).toFixed(1) ]]<span class="bo-unit"> MB</span>
           </div>
           <!-- height matches .bo-flow-chart's 96px in components.css. The prop said
                130 while the CSS forced the <svg> to 96, and preserveAspectRatio="none"
@@ -172,7 +172,7 @@
             {{ i18n "pages.index.download" }}
           </div>
           <div class="bo-flow-value num" aria-live="polite">
-            [[ (ifaceRate('down') / 1048576).toFixed(2) ]]<span class="bo-unit"> MB/s</span>
+            [[ (ifaceRate('down') / 1048576).toFixed(1) ]]<span class="bo-unit"> MB</span>
           </div>
           <div class="bo-flow-chart">
             <sparkline :data="history.down" :vb-width="420" :height="96" :autoscale="true" :log-scale="true"
@@ -433,10 +433,10 @@
     </article>
     {{ end }}
 
-    <!-- ===== VPN-UI panel + updater ===== -->
-    <article class="bo-tile bo-t-uqui" aria-label="VPN-UI">
+    <!-- ===== UniQue UI panel + updater ===== -->
+    <article class="bo-tile bo-t-uqui" aria-label="UniQue UI">
       <div class="bo-tile-head">
-        <h3 class="bo-tile-title">VPN-UI</h3>
+        <h3 class="bo-tile-title">UniQue UI <span class="uq-ui-sub">UQ-ui</span></h3>
         <button type="button" class="bo-icon-btn bo-icon-btn--accent"
           :disabled="panelUpdate.checking" @click="checkForUpdate(true)">
           <svg class="bo-icon bo-icon-14" aria-hidden="true"><use href="#bo-i-refresh"></use></svg>

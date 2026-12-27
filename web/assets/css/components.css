@@ -3401,3 +3401,29 @@ code,
   vertical-align: middle;
   opacity: .8;
 }
+
+/* Sidebar brand text: replaces the old logo image with text-based branding */
+.bo-rail-brand .brand-text {
+  font-size: var(--fs-base);
+  font-weight: var(--fw-bold);
+  color: var(--text-1);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+/* Login brand: slightly larger, centered */
+.lgt-brand {
+  font-size: var(--fs-3xl);
+  font-weight: var(--fw-bold);
+  color: var(--text-1);
+  text-align: center;
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+.lgt-brand .uq-ui-sub {
+  display: block;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  margin-top: 4px;
+  color: var(--text-3);
+}

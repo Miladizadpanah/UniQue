@@ -3104,3 +3104,281 @@ body.dark .ant-card:hover {
   animation: uq-shimmer 1.4s ease infinite;
   border-radius: var(--radius-md);
 }
+
+/* ================================================================== *
+ * UQ-ui Premium Design Layer (v2.9.3+
+ * Animated backgrounds, glow borders, staggered entrances,
+ * micro-interactions, premium polish
+ * ================================================================== */
+
+/* --- Animated gradient background (subtle, slow drift) --- */
+body {
+  position: relative;
+}
+body::before {
+  content:'';
+  position:fixed;
+  inset:0;
+  z-index:-1;
+  background:var(--bg-gradient, var(--bg));
+  background-size:200% 200%;
+  animation:uq-bg-drift 20s ease-in-out infinite alternate;
+  pointer-events:none;
+}
+@keyframes uq-bg-drift {
+  0%   { background-position:0% 0%; }
+  100% { background-position:100% 100%; }
+}
+body.dark::before {
+  background:
+    radial-gradient(ellipse 80% 60% at 20% 0%, rgba(99,102,241,.08) 0%, transparent 70%),
+    radial-gradient(ellipse 60% 50% at 80% 100%, rgba(34,211,238,.06) 0%, transparent 70%),
+    var(--bg);
+  animation:none;
+}
+
+/* --- Card: glow border on hover (not just shadow) --- */
+.bo-tile::after,
+.ant-card::after {
+  content:'';
+  position:absolute;
+  inset:-1px;
+  border-radius:inherit;
+  background:var(--accent-gradient);
+  opacity:0;
+  z-index:-1;
+  transition:opacity var(--dur-med) var(--ease);
+}
+.bo-tile:hover::after,
+.ant-card:hover::after {
+  opacity:.25;
+}
+body.dark .bo-tile:hover::after,
+body.dark .ant-card:hover::after {
+  opacity:.35;
+}
+
+/* --- Staggered card entrance: each tile fades in with a delay --- */
+.bo-tile {
+  position:relative;
+  opacity:0;
+  animation:uq-slide-up .5s var(--ease-spring) forwards;
+}
+.bo-tile:nth-child(1) { animation-delay:.05s; }
+.bo-tile:nth-child(2) { animation-delay:.12s; }
+.bo-tile:nth-child(3) { animation-delay:.19s; }
+.bo-tile:nth-child(4) { animation-delay:.26s; }
+.bo-tile:nth-child(5) { animation-delay:.33s; }
+.bo-tile:nth-child(6) { animation-delay:.40s; }
+.bo-tile:nth-child(n+7) { animation-delay:.5s; }
+
+/* --- Sidebar: active indicator with smooth slide --- */
+.ant-menu-item-selected,
+.ant-menu-item-active {
+  position:relative;
+  color:var(--accent) !important;
+  font-weight:var(--fw-semibold);
+}
+.ant-menu-item-selected::before {
+  content:'';
+  position:absolute;
+  inset-block-start:4px;
+  inset-block-end:4px;
+  inset-inline-start:0;
+  width:3px;
+  border-radius:2px;
+  background:var(--accent-gradient);
+  animation:uq-scale-in .25s var(--ease-spring) both;
+}
+.ant-menu-item {
+  transition:all var(--dur-fast) var(--ease);
+  border-radius:var(--radius-md);
+  margin-inline:6px;
+}
+.ant-menu-item:hover {
+  background:var(--accent-weak) !important;
+}
+
+/* --- Topbar / Header: glass + subtle bottom border glow --- */
+.ant-layout-header {
+  background:var(--glass-bg) !important;
+  backdrop-filter:blur(var(--glass-blur)) saturate(1.3) !important;
+  -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(1.3) !important;
+  border-bottom:1px solid var(--glass-border);
+  box-shadow:0 1px 0 var(--accent-glow);
+}
+
+/* --- Progress bars: gradient fill + pulse on active --- */
+.ant-progress-bg,
+.ant-progress-inner .ant-progress-bg {
+  background:var(--accent-gradient) !important;
+  border-radius:999px;
+  transition:width var(--dur-slow) var(--ease);
+}
+/* When a download is active, pulse the bar */
+.ant-progress-status-active .ant-progress-bg {
+  animation:uq-pulse-glow 1.4s ease-in-out infinite;
+}
+
+/* --- Button ripple micro-interaction --- */
+.ant-btn {
+  position:relative;
+  overflow:hidden;
+}
+.ant-btn::before {
+  content:'';
+  position:absolute;
+  inset:0;
+  background:radial-gradient(circle, rgba(255,255,255,.3) 0%, transparent 70%);
+  opacity:0;
+  transform:scale(0);
+  transition:transform .4s var(--ease), opacity .4s var(--ease);
+}
+.ant-btn:active::before {
+  opacity:1;
+  transform:scale(2);
+  transition:transform 0s, opacity 0s;
+}
+
+/* --- Table rows: entrance fade --- */
+.ant-table-tbody > tr {
+  animation:uq-fade-in .3s var(--ease-out) both;
+}
+.ant-table-tbody > tr:nth-child(even) > td {
+  background:transparent;
+}
+body.dark .ant-table-tbody > tr:nth-child(even) > td {
+  background:rgba(255,255,255,.02);
+}
+
+/* --- Modal: glass + backdrop blur on overlay --- */
+.ant-modal-mask {
+  backdrop-filter:blur(4px);
+  -webkit-backdrop-filter:blur(4px);
+  background:rgba(0,0,0,.45) !important;
+}
+body.dark .ant-modal-mask {
+  background:rgba(0,0,0,.65) !important;
+}
+
+/* --- Toast / Notification: slide in from top --- */
+.ant-notification-notice {
+  animation:uq-slide-up .35s var(--ease-spring) both;
+  backdrop-filter:blur(var(--glass-blur));
+  background:var(--glass-bg-strong);
+  border:1px solid var(--glass-border);
+  border-radius:var(--radius-lg);
+  box-shadow:var(--glass-shadow);
+}
+
+/* --- Stat numbers: subtle glow on large values --- */
+.bo-flow-value,
+.bo-conn-value,
+.bo-person-val {
+  text-shadow:0 0 12px var(--accent-glow);
+  font-weight:var(--fw-bold);
+}
+
+/* --- Login page: full-screen gradient + centered glass card --- */
+.login-page,
+.login-page .ant-card,
+#login-card {
+  background:var(--glass-bg) !important;
+  backdrop-filter:blur(24px) saturate(1.4) !important;
+  -webkit-backdrop-filter:blur(24px) saturate(1.4) !important;
+  border:1px solid var(--glass-border);
+  border-radius:var(--radius-2xl);
+  box-shadow:var(--glass-shadow), 0 0 60px var(--accent-glow);
+  animation:uq-scale-in .5s var(--ease-spring) both;
+}
+.login-page::before {
+  content:'';
+  position:fixed;
+  inset:0;
+  background:
+    radial-gradient(ellipse 100% 80% at 50% 0%, rgba(99,102,241,.15) 0%, transparent 60%),
+    radial-gradient(ellipse 80% 60% at 50% 100%, rgba(34,211,238,.10) 0%, transparent 60%);
+  z-index:-1;
+  animation:uq-bg-drift 15s ease-in-out infinite alternate;
+}
+body.dark .login-page::before {
+  background:
+    radial-gradient(ellipse 100% 80% at 50% 0%, rgba(34,211,238,.12) 0%, transparent 60%),
+    radial-gradient(ellipse 80% 60% at 50% 100%, rgba(129,140,248,.10) 0%, transparent 60%);
+}
+
+/* --- Tags: pill + subtle glow on hover --- */
+.ant-tag:hover {
+  box-shadow:0 0 8px var(--accent-glow);
+  transform:scale(1.05);
+}
+
+/* --- Avatar / user icon: ring on hover --- */
+.ant-avatar {
+  transition:transform var(--dur-fast) var(--ease-spring),
+              box-shadow var(--dur-fast) var(--ease);
+}
+.ant-avatar:hover {
+  transform:scale(1.08);
+  box-shadow:0 0 0 2px var(--accent), 0 0 12px var(--accent-glow);
+}
+
+/* --- Tabs: underline with gradient --- */
+.ant-tabs-ink-bar {
+  background:var(--accent-gradient) !important;
+  height:3px !important;
+  border-radius:2px;
+  transition:all var(--dur-med) var(--ease-spring);
+}
+
+/* --- Switch (toggle): accent gradient when on --- */
+.ant-switch-checked {
+  background:var(--accent-gradient) !important;
+  box-shadow:0 2px 8px var(--accent-glow);
+}
+
+/* --- Dropdown menus: glass --- */
+.ant-dropdown-menu {
+  background:var(--glass-bg-strong) !important;
+  backdrop-filter:blur(var(--glass-blur));
+  -webkit-backdrop-filter:blur(var(--glass-blur));
+  border:1px solid var(--glass-border);
+  border-radius:var(--radius-md);
+  box-shadow:var(--glass-shadow);
+}
+
+/* --- Breadcrumb: subtle, modern --- */
+.ant-breadcrumb {
+  font-size:var(--fs-sm);
+  color:var(--text-3);
+}
+.ant-breadcrumb li:last-child a {
+  color:var(--text);
+  font-weight:var(--fw-medium);
+}
+
+/* --- Page title: gradient text on the main heading --- */
+.page-title,
+.ant-page-header-heading-title {
+  background:var(--accent-gradient);
+  -webkit-background-clip:text;
+  -webkit-text-fill-color:transparent;
+  background-clip:text;
+  font-weight:var(--fw-bold);
+  letter-spacing:-0.02em;
+}
+
+/* --- Empty states: animated icon --- */
+.ant-empty-image {
+  animation:uq-pulse-glow 3s ease-in-out infinite;
+}
+
+/* --- Code blocks: dark glass regardless of theme --- */
+pre,
+code,
+.ant-typography pre {
+  background:rgba(15,23,42,.92) !important;
+  color:#e2e8f0 !important;
+  border:1px solid rgba(99,102,241,.2);
+  border-radius:var(--radius-md);
+}

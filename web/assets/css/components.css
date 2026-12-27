@@ -3382,3 +3382,12 @@ code,
   border:1px solid rgba(99,102,241,.2);
   border-radius:var(--radius-md);
 }
+
+/* Tunnel routing form item: the "Route via Tunnel" section in the inbound form */
+.bo-tunnel-route {
+  margin-top: var(--sp-4);
+  padding: var(--sp-4);
+  background: var(--accent-weak);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--glass-border);
+}

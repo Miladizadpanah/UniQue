@@ -104,3 +104,4 @@ vpn-ui-amd64
 # only the placeholder keeps the embed tree compiling in a fresh checkout.
 pgbundle/pg/*
 !pgbundle/pg/.gitkeep
+UniQue-5c786d6.zip

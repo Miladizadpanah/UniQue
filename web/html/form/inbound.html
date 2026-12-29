@@ -139,28 +139,6 @@
                       :style="{ width: '120px' }"
                   ></a-input-number>
               </a-form-item>
-              <!-- Tunnel routing: when active tunnels exist, the operator can
-                   pin this inbound to one of their forwarded ports so the
-                   inbound is reachable through the tunnel instead of (or in
-                   addition to) its own local port. -->
-              <a-form-item v-if="tunnelOptions.length" class="bo-tunnel-route">
-                  <template slot="label">
-                      <a-tooltip>
-                          <template slot="title">
-                              Route this inbound's traffic through an active tunnel's
-                              forwarded port. The port shown is the tunnel's LOCAL port
-                              on this panel — connect to it to reach this inbound.
-                          </template>
-                          Route via Tunnel
-                          <a-icon type="question-circle"></a-icon>
-                      </a-tooltip>
-                  </template>
-                  <a-select v-model="inbound.tunnelRouteId" placeholder="Direct (no tunnel)" allow-clear :dropdown-class-name="themeSwitcher.currentTheme">
-                      <a-select-option v-for="t in tunnelOptions" :key="t.id" :value="t.id">
-                        [[ t.name ]] ([[ t.direction ]]) — port [[ t.localPort ]]
-                      </a-select-option>
-                  </a-select>
-              </a-form-item>
               <a-form-item>
                   <template slot="label">
                       <a-tooltip>
@@ -238,6 +216,59 @@
                   :style="{ width: '90px' }"
               ></a-input>
           </a-form-item>
+
+          <!-- Route via Tunnel (every protocol): pin this inbound behind one
+               of this panel's tunnels. The chosen tunnel port is one of the
+               tunnel's defined forwarded ports; at save time the panel syncs
+               the port map {port -> 127.0.0.1:this inbound's port} onto BOTH
+               tunnel halves, and share links advertise the peer panel on
+               that port. Hidden entirely when no enabled tunnel exists. -->
+          <template v-if="tunnelOptions && tunnelOptions.length">
+              <a-form-item class="bo-tunnel-route">
+                  <template slot="label">
+                      <a-tooltip>
+                          <template slot="title">
+                              Route this inbound through a tunnel: clients connect to the
+                              peer panel on the tunnel port below, and the tunnel streams
+                              their traffic to this inbound. The tunnel must be enabled on
+                              both panels; port maps are synced at save.
+                          </template>
+                          Route via Tunnel
+                          <a-icon type="question-circle"></a-icon>
+                      </a-tooltip>
+                  </template>
+                  <a-select v-model="dbInbound.tunnelRouteId" placeholder="Direct (no tunnel)" allow-clear
+                      @change="onTunnelRouteChange"
+                      :dropdown-class-name="themeSwitcher.currentTheme">
+                      <a-select-option v-for="tn in tunnelOptions" :key="tn.id" :value="tn.id">
+                        [[ tn.name ]] ([[ tn.direction ]]) — [[ tn.status ]]
+                      </a-select-option>
+                  </a-select>
+              </a-form-item>
+              <a-form-item v-if="dbInbound.tunnelRouteId" class="bo-tunnel-route-port">
+                  <template slot="label">
+                      <a-tooltip>
+                          <template slot="title">
+                              The tunnel's forwarded port clients will connect to on the
+                              peer panel. Pick one of the port maps this tunnel already
+                              defines; if it defines none, type the port it should expose
+                              (the map is created on both halves at save).
+                          </template>
+                          Tunnel Port
+                          <a-icon type="question-circle"></a-icon>
+                      </a-tooltip>
+                  </template>
+                  <a-select v-if="tunnelRoutePorts.length" v-model="dbInbound.tunnelRoutePort"
+                      :dropdown-class-name="themeSwitcher.currentTheme">
+                      <a-select-option v-for="mp in tunnelRoutePorts" :key="mp.local" :value="mp.local">
+                        [[ mp.local ]][[ mp.backend ? ' \u2192 ' + mp.backend : '' ]]
+                      </a-select-option>
+                  </a-select>
+                  <a-input-number v-else v-model="dbInbound.tunnelRoutePort"
+                      :min="1" :max="65535"
+                      :style="{ width: '120px' }"></a-input-number>
+              </a-form-item>
+          </template>
           <!-- OpenVPN-only multi-port UI (TCP/UDP, optional separate ports). IKEv2 is
                excluded from BOTH this and the single-port field above: its Port + NAT-T
                Port live in the ikev2 protocol form (form/ikev2). Do NOT change this back to
@@ -724,6 +755,71 @@
                   >
               </a-select>
           </a-form-item>
+
+    <a-form-item v-if="dbInbound.trafficReset === 'monthly'">
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">
+                    <span>{{ i18n "pages.inbounds.trafficResetDayDesc" }}</span>
+                </template>
+                {{ i18n "pages.inbounds.trafficResetDay" }}
+                <a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input-number v-model.number="dbInbound.trafficResetDay" :min="0" :max="31" :style="{ width: '120px' }"></a-input-number>
+    </a-form-item>
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">
+                    <span>{{ i18n "pages.inbounds.preserveClientTrafficDesc" }}</span>
+                </template>
+                {{ i18n "pages.inbounds.preserveClientTraffic" }}
+                <a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-switch v-model="dbInbound.preserveClientTraffic"></a-switch>
+    </a-form-item>
+    <a-form-item>
+        <template slot="label">{{ i18n "pages.inbounds.shareAddrStrategy" }}</template>
+        <a-select v-model="dbInbound.shareAddrStrategy" :style="{ width: '100%' }">
+            <a-select-option value="node">{{ i18n "pages.inbounds.shareAddrStrategyNode" }}</a-select-option>
+            <a-select-option value="listen">{{ i18n "pages.inbounds.shareAddrStrategyListen" }}</a-select-option>
+            <a-select-option value="custom">{{ i18n "pages.inbounds.shareAddrStrategyCustom" }}</a-select-option>
+        </a-select>
+    </a-form-item>
+    <a-form-item v-if="dbInbound.shareAddrStrategy === 'custom'">
+        <template slot="label">{{ i18n "pages.inbounds.shareAddr" }}</template>
+        <a-input v-model.trim="dbInbound.shareAddr" :style="{ width: '100%' }"></a-input>
+    </a-form-item>
+    <a-form-item>
+        <template slot="label">{{ i18n "pages.inbounds.subSortIndex" }}</template>
+        <a-input-number v-model.number="dbInbound.subSortIndex" :style="{ width: '120px' }"></a-input-number>
+    </a-form-item>
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">
+                    <span>{{ i18n "pages.inbounds.excludeFromSubDesc" }}</span>
+                </template>
+                {{ i18n "pages.inbounds.excludeFromSub" }}
+                <a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-switch v-model="dbInbound.excludeFromSub"></a-switch>
+    </a-form-item>
+    <a-form-item v-if="inbound.protocol === 'vless'">
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">
+                    <span>{{ i18n "pages.inbounds.disableFlowDesc" }}</span>
+                </template>
+                {{ i18n "pages.inbounds.disableFlow" }}
+                <a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-switch v-model="dbInbound.disableFlow"></a-switch>
+    </a-form-item>
 
           <a-form-item>
               <template slot="label">

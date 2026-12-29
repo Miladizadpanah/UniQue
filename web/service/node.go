@@ -1281,9 +1281,13 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 	}
 	byEmail := make(map[string]*stat)
 	byRef := make(map[string]*stat) // "node:inbound:email"
-	// nodeSamples feeds the rate tracker once the sweep finishes, so the Clients
-	// page's rate column also covers accounts hosted on a node.
-	nodeSamples := make(map[string]struct{ Up, Down int64 })
+	// cumSamples feeds the rate tracker once the sweep finishes, keyed by
+	// (node, remote inbound) SOURCE: each membership's cumulative counters
+	// get their own baseline, so an account on two of a node's inbounds
+	// reports two rates instead of one delta across two counter universes.
+	// (The old map was keyed by email alone and the LAST inbound walked
+	// overwrote every earlier one's sample.)
+	cumSamples := make(map[string]map[string]struct{ Up, Down int64 })
 	done := map[string]bool{}
 	now := time.Now().UnixMilli()
 	var firstErr error
@@ -1321,7 +1325,11 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 			// source for the Clients page's rate column. Without this, the column
 			// read the local core's map, which never contains a node account, and
 			// showed a permanent zero.
-			nodeSamples[ek] = struct{ Up, Down int64 }{Up: c.Uplink, Down: c.Downlink}
+			srcKey := SourceKeyNode(na.NodeId, na.RemoteInboundId)
+			if cumSamples[srcKey] == nil {
+				cumSamples[srcKey] = make(map[string]struct{ Up, Down int64 })
+			}
+			cumSamples[srcKey][ek] = struct{ Up, Down int64 }{Up: c.Uplink, Down: c.Downlink}
 			acc := byEmail[ek]
 			if acc == nil {
 				acc = &stat{}
@@ -1369,7 +1377,7 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 			// client that has never connected must not look online because a
 			// poll happened to run.
 			if c.LastOnline > 0 && now-c.LastOnline <= nodeOnlineWindow.Milliseconds() {
-				recordNodeOnline(c.Email, na.RemoteInboundId, c.LastOnline)
+				recordNodeOnline(na.NodeId, c.Email, na.RemoteInboundId, c.LastOnline)
 			}
 		}
 	}
@@ -1407,7 +1415,7 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 		if acc.lastOnline > 0 {
 			// The account-wide list lights the row lamp from this email, so it
 			// must be the row's own spelling, not the node's.
-			recordNodeOnline(canonical, 0, acc.lastOnline)
+			recordNodeOnline(0, canonical, 0, acc.lastOnline)
 		}
 	}
 
@@ -1433,11 +1441,12 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 		}
 	}
 
-	// Hand the node-hosted counters to the rate tracker: the Clients page's
-	// rate column reads one map for local and node accounts alike, and this
-	// sweep is where the node counters are freshest (same 5s tick as usage).
-	if len(nodeSamples) > 0 {
-		clientRates.ObserveNodeAccounts(nodeSamples, time.Now())
+	// Hand the node-hosted counters to the rate tracker, one cumulative
+	// source per (node, remote inbound): the Clients page's rate column
+	// reads one map for local and node accounts alike, and this sweep is
+	// where the node counters are freshest (same 5s tick as usage).
+	for source, samples := range cumSamples {
+		ObserveNodeCumulative(source, samples, time.Now())
 	}
 	return firstErr
 }
@@ -1455,13 +1464,15 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 var (
 	nodeOnlineMu       sync.Mutex
 	nodeOnlineLast     = make(map[string]int64) // canonical email -> last online ms
-	nodeOnlinePairLast = make(map[string]int64) // "inbound:email" -> last online ms
+	nodeOnlinePairLast = make(map[string]int64) // "node:<nodeId>:<remoteInboundId>:<email>" -> last online ms
 )
 
 // recordNodeOnline folds one node-reported liveness stamp into the hub's
-// online sets. A zero or stale stamp is ignored: a poll must not resurrect an
-// account the node has not seen for longer than the online window.
-func recordNodeOnline(email string, inboundID int, lastOnline int64) {
+// online sets: the account-wide set when inboundID is 0, and the
+// (node, remote inbound, account) pair otherwise. A zero or stale stamp is
+// ignored: a poll must not resurrect an account the node has not seen for
+// longer than the online window.
+func recordNodeOnline(nodeId int, email string, inboundID int, lastOnline int64) {
 	if lastOnline <= 0 {
 		return
 	}
@@ -1478,7 +1489,11 @@ func recordNodeOnline(email string, inboundID int, lastOnline int64) {
 		nodeOnlineLast[key] = lastOnline
 	}
 	if inboundID > 0 {
-		pairKey := fmt.Sprintf("%d:%s", inboundID, key)
+		// The pair key names the NODE as well as its inbound: remote ids
+		// collide across nodes (and with local inbound ids), and a bare
+		// "<remoteId>:<email>" lit whichever membership happened to share
+		// the number on whichever panel rendered it.
+		pairKey := fmt.Sprintf("node:%d:%d:%s", nodeId, inboundID, key)
 		if lastOnline > nodeOnlinePairLast[pairKey] {
 			nodeOnlinePairLast[pairKey] = lastOnline
 		}
@@ -2703,13 +2718,17 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 			continue
 		}
 		// Carry over cumulative usage so the new node's counters start where
-		// the customer left off instead of resetting to zero.
-		var usedBytes int64
+		// the customer left off instead of resetting to zero. The DIRECTION
+		// SPLIT travels: collapsing to a single total made the destination
+		// halve it (Up=Down=total/2), silently swapping the customer's real
+		// upload/download shape, and the hub's next usage pull then carried
+		// the invented split back over its own row.
+		var usedUp, usedDown int64
 		{
 			var ct xray.ClientTraffic
 			if db := database.GetDB(); db != nil {
 				db.Where("LOWER(TRIM(email)) = ?", strings.ToLower(strings.TrimSpace(email))).First(&ct)
-				usedBytes = ct.Up + ct.Down
+				usedUp, usedDown = ct.Up, ct.Down
 			}
 		}
 		req := NodeClientCreate{
@@ -2723,7 +2742,9 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 			// destination's subscription and limits read the same values the
 			// hub's row holds. A form-only write carries the form's subId.
 			Plan:      plan,
-			UsedBytes: usedBytes,
+			UsedBytes: usedUp + usedDown,
+			UsedUp:    usedUp,
+			UsedDown:  usedDown,
 		}
 		res, cerr := s.RemoteCreateClient(node, req)
 		if cerr != nil {

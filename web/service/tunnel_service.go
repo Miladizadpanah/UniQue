@@ -3,11 +3,13 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"net/http"
 	"os"
 	"strconv"
@@ -255,7 +257,17 @@ func (s *TunnelService) SetEnable(id int, enable bool) error {
 		return err
 	}
 	if enable {
-		return startOne(t)
+		if err := startOne(t); err != nil {
+			return err
+		}
+		// Re-enabling must re-ask the peer: a tunnel disabled for a while
+		// holds a stale request_state, and its destination half may have
+		// been deleted or denied meanwhile. The handshake is idempotent
+		// (the destination dedupes by requester+name), so asking again is
+		// always safe — and it is the only way the peer's state gets
+		// refreshed without an edit.
+		go s.requestPeerApproval(t)
+		return nil
 	}
 	tunnel.DefaultManager().StopOne(id)
 	return nil
@@ -470,6 +482,7 @@ const (
 const (
 	nodeTunnelRequestPath     = "/panel/node/tunnels/request"
 	nodeTunnelRequestStatusOf = "/panel/node/tunnels/request/" // + id
+	nodeTunnelPortsPath       = "/panel/node/tunnels/ports"
 )
 
 // RequestTunnel registers an incoming tunnel request on THIS panel (the
@@ -526,6 +539,15 @@ func (s *TunnelService) RequestTunnel(req *model.TunnelRequest) (*model.TunnelRe
 	existing.Tuning = req.Tuning
 	existing.ForwardedPorts = req.ForwardedPorts
 	existing.RequesterUrl = req.RequesterUrl
+	// These shape the half DecideTunnelRequest builds (which side listens,
+	// which side dials, and where). Omitting them from the refresh meant a
+	// requester EDIT (direction flip, port change) silently kept the FIRST
+	// spec on the destination, and the approval built a half that could
+	// never handshake with the edited requester.
+	existing.Direction = req.Direction
+	existing.Role = req.Role
+	existing.LocalHost = req.LocalHost
+	existing.LocalPort = req.LocalPort
 	if existing.Status == TunnelReqDenied || existing.TunnelId == 0 {
 		existing.Status = TunnelReqPending
 		existing.DecidedAt = 0
@@ -582,7 +604,30 @@ func (s *TunnelService) DecideTunnelRequest(id int, approve bool, note string) (
 		return nil, err
 	}
 	if req.Status == TunnelReqApproved && req.TunnelId > 0 {
-		return req, nil // already decided and live
+		// "Already decided" only holds while the half built for it still
+		// exists. If the operator deleted (or the row vanished with) the
+		// destination tunnel, approving again must rebuild it — returning
+		// the stale id left the requester polling "approved" against a
+		// half that no longer listens.
+		var alive int64
+		db.Model(&model.TunnelPair{}).Where("id = ?", req.TunnelId).Count(&alive)
+		if alive > 0 {
+			// Converge the destination's port maps with the requester's
+			// current spec: routes added after the first approval
+			// (inbound-via-tunnel pins) reach this half whenever the
+			// requester re-asks, even if the direct peer push was missed.
+			if reqMaps, merr := (&model.TunnelPair{ForwardedPorts: req.ForwardedPorts}).ForwardedPortsJSON(); merr == nil && len(reqMaps) > 0 {
+				var row model.TunnelPair
+				if gerr := db.First(&row, req.TunnelId).Error; gerr == nil {
+					if cur, cerr := row.ForwardedPortsJSON(); cerr == nil {
+						_ = s.applyTunnelPortMaps(&row, mergeTunnelPortMaps(cur, reqMaps, nil))
+					}
+				}
+			}
+			return req, nil
+		}
+		req.TunnelId = 0
+		req.Status = TunnelReqPending
 	}
 	if !approve {
 		req.Status = TunnelReqDenied
@@ -763,11 +808,22 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 			db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).
 				Update("peer_request_id", created.Id)
 			t.PeerRequestId = created.Id
-			// Poll the decision. Fast (2s) so an operator who approves
-			// immediately sees the tunnel come up within seconds.
-			deadline := time.Now().Add(15 * time.Minute)
+			// Poll the decision. Fast (2s) for the first minutes so an
+			// operator who approves immediately sees the tunnel come up
+			// within seconds; then slow (30s) for up to two hours, because
+			// a human decision routinely takes longer than the old flat
+			// 15-minute cap — after which the row froze on "pending" even
+			// though the peer had long since approved and the link was up.
+			// (The link itself never waits on this loop: the engine's dial
+			// retries complete it the moment the peer half starts.)
+			fastUntil := time.Now().Add(2 * time.Minute)
+			deadline := time.Now().Add(2 * time.Hour)
 			for time.Now().Before(deadline) {
-				time.Sleep(2 * time.Second)
+				if time.Now().Before(fastUntil) {
+					time.Sleep(2 * time.Second)
+				} else {
+					time.Sleep(30 * time.Second)
+				}
 				var cur model.TunnelRequest
 				if err := tunnelPeerRoundTrip(peer, "GET", nodeTunnelRequestStatusOf+fmt.Sprintf("%d", created.Id), nil, &cur); err != nil {
 					continue // a blip must not end the wait
@@ -782,6 +838,330 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 	database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", t.Id).
 		Update("peer_request_state", state)
 	logger.Info("tunnel", t.Name, ": peer approval state is now", state)
+}
+
+// ReaskPendingApprovals re-runs the approval handshake for every enabled
+// tunnel whose last attempt never settled (pending/unreachable), at panel
+// start. The request poll is a goroutine: a restart during the wait used to
+// orphan the row on "pending" forever, with the destination possibly having
+// approved long ago. Re-asking is idempotent — the destination dedupes by
+// (requester, name) and returns the standing decision.
+func (s *TunnelService) ReaskPendingApprovals() {
+	var rows []model.TunnelPair
+	if err := database.GetDB().
+		Where("enable = ? AND peer_request_state IN ?", true, []string{TunnelReqPending, TunnelReqUnreachable}).
+		Find(&rows).Error; err != nil {
+		return
+	}
+	for i := range rows {
+		row := &rows[i]
+		go s.requestPeerApproval(row)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Inbound-via-tunnel routing.
+//
+// An inbound may be pinned to one of a tunnel's forwarded ports ("route via
+// tunnel" in the inbound form). Selecting it does three things, all kept in
+// step by SyncInboundTunnelRoute after every inbound save/delete:
+//
+//   - this panel's tunnel row gains a port map
+//     {Local: routePort, Backend: "127.0.0.1:<inbound port>"} (and its engine
+//     restarts so the map binds);
+//   - the PEER panel's half gains the same map via the node API token route,
+//     so its listener accepts clients on routePort and streams them here;
+//   - share links (panel copy buttons and subscriptions) advertise
+//     (TunnelShareHost, routePort) instead of (listen, inbound port).
+//
+// A map row is only ever touched when its Backend already points at THIS
+// inbound (or is empty, for the upsert): a forwarded port the operator aimed
+// at another local service is never hijacked by selecting it here.
+// ---------------------------------------------------------------------------
+
+// protocolTunnelUDP reports whether the inbound's wire is UDP-carried, so the
+// forwarded map row matches what clients will actually send.
+func protocolTunnelUDP(pr model.Protocol) bool {
+	switch pr {
+	case model.TUIC, model.Hysteria, model.Hysteria2, model.WireGuard, model.WGC, model.AWG:
+		return true
+	}
+	return false
+}
+
+// tunnelRouteBackend is the loopback backend a route map for an inbound
+// listening on port points at.
+func tunnelRouteBackend(inboundPort int) string {
+	return fmt.Sprintf("127.0.0.1:%d", inboundPort)
+}
+
+// routedInbound reports whether an inbound currently selects a tunnel route.
+func routedInbound(ib *model.Inbound) bool {
+	return ib != nil && ib.TunnelRouteId > 0 && ib.TunnelRoutePort > 0
+}
+
+// mergeTunnelPortMaps applies upserts (by Local, incoming wins) and removes
+// (Local AND Backend must both match — a remove only ever deletes a row the
+// remover itself owns) to a map list, preserving order.
+func mergeTunnelPortMaps(existing, upserts, removes []model.TunnelPortMap) []model.TunnelPortMap {
+	out := append([]model.TunnelPortMap(nil), existing...)
+	for _, r := range removes {
+		for i := range out {
+			if out[i].Local == r.Local && out[i].Backend == r.Backend {
+				out = append(out[:i], out[i+1:]...)
+				break
+			}
+		}
+	}
+	for _, u := range upserts {
+		found := false
+		for i := range out {
+			if out[i].Local == u.Local {
+				out[i] = u
+				found = true
+				break
+			}
+		}
+		if !found {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+func tunnelPortMapsEqual(a, b []model.TunnelPortMap) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// applyTunnelPortMaps writes a forwarded-port list onto the row and restarts
+// its engine when enabled, so the change binds immediately. A no-change
+// write skips the restart.
+func (s *TunnelService) applyTunnelPortMaps(t *model.TunnelPair, maps []model.TunnelPortMap) error {
+	if maps == nil {
+		maps = []model.TunnelPortMap{}
+	}
+	blob := model.ForwardedPortsSet(maps)
+	if blob == t.ForwardedPorts {
+		return nil
+	}
+	if err := database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", t.Id).
+		Update("forwarded_ports", blob).Error; err != nil {
+		return err
+	}
+	t.ForwardedPorts = blob
+	if t.Enable {
+		tunnel.DefaultManager().StopOne(t.Id)
+		if err := startOne(t); err != nil {
+			logger.Warning("tunnel", t.Name, "restart after port-map change failed:", err)
+		}
+	}
+	return nil
+}
+
+// SyncInboundTunnelRoute reconciles tunnel port maps with an inbound's route
+// selection after a save (prev = the row as it stood before the edit, nil on
+// create) or a delete (cur = nil). Best effort by design: the inbound row is
+// already committed when this runs, so a tunnel-side failure is logged, not
+// rolled back into the inbound save — re-saving the inbound re-runs this and
+// converges both ends.
+func (s *TunnelService) SyncInboundTunnelRoute(prev, cur *model.Inbound) {
+	type delta struct {
+		tunnel          *model.TunnelPair
+		upserts, removes []model.TunnelPortMap
+	}
+	var deltas []delta
+
+	// Strip the PREVIOUS route when it went away or moved.
+	if routedInbound(prev) && (!routedInbound(cur) || prev.TunnelRouteId != cur.TunnelRouteId ||
+		prev.TunnelRoutePort != cur.TunnelRoutePort || prev.Port != cur.Port) {
+		if t, err := s.Get(prev.TunnelRouteId); err == nil && t != nil {
+			want := model.TunnelPortMap{Local: prev.TunnelRoutePort, Backend: tunnelRouteBackend(prev.Port)}
+			maps, _ := t.ForwardedPortsJSON()
+			if next := mergeTunnelPortMaps(maps, nil, []model.TunnelPortMap{want}); !tunnelPortMapsEqual(maps, next) {
+				if err := s.applyTunnelPortMaps(t, next); err != nil {
+					logger.Warning("inbound", prev.Id, ": removing tunnel route from", t.Name, "failed:", err)
+				} else {
+					deltas = append(deltas, delta{tunnel: t, removes: []model.TunnelPortMap{want}})
+				}
+			}
+		}
+	}
+
+	// Upsert the CURRENT route.
+	if routedInbound(cur) {
+		want := model.TunnelPortMap{
+			Local:   cur.TunnelRoutePort,
+			Backend: tunnelRouteBackend(cur.Port),
+			UDP:     protocolTunnelUDP(cur.Protocol),
+		}
+		t, err := s.Get(cur.TunnelRouteId)
+		if err != nil || t == nil {
+			logger.Warning("inbound", cur.Id, ": tunnel route", cur.TunnelRouteId, "not found; route not synced")
+		} else {
+			maps, _ := t.ForwardedPortsJSON()
+			conflict := ""
+			for _, m := range maps {
+				if m.Local == want.Local && m.Backend != "" && m.Backend != want.Backend {
+					conflict = m.Backend
+					break
+				}
+			}
+			if conflict != "" {
+				logger.Warning("inbound", cur.Id, ": tunnel", t.Name, "already forwards port", want.Local,
+					"to", conflict, "; route not synced (pick another tunnel port)")
+			} else if next := mergeTunnelPortMaps(maps, []model.TunnelPortMap{want}, nil); !tunnelPortMapsEqual(maps, next) {
+				if err := s.applyTunnelPortMaps(t, next); err != nil {
+					logger.Warning("inbound", cur.Id, ": syncing tunnel route to", t.Name, "failed:", err)
+				} else {
+					deltas = append(deltas, delta{tunnel: t, upserts: []model.TunnelPortMap{want}})
+				}
+			}
+		}
+	}
+
+	for _, d := range deltas {
+		s.pushTunnelPortDelta(d.tunnel, d.upserts, d.removes)
+	}
+}
+
+// pushTunnelPortDelta tells the peer panel to apply the same port-map delta
+// to its half, so its listener binds routePort too. Best effort: the peer
+// converges on the next approval re-ask regardless (DecideTunnelRequest
+// merges the requester's maps), and a failure is logged either way.
+//
+// Direction matters (BackPack semantics): on a Reverse tunnel the abroad
+// end is the DIALING client and must never accept inbound connections —
+// sync rides the control channel it already opened toward us. On a Direct
+// tunnel both panels already accept the peer's dials, so the channel works
+// there too. The HTTP push below is only the fallback for a link that is
+// not up yet.
+func (s *TunnelService) pushTunnelPortDelta(t *model.TunnelPair, upserts, removes []model.TunnelPortMap) {
+	if tunnel.DefaultManager().SendPortDelta(t.Id, upserts, removes) {
+		logger.Info("tunnel", t.Name, ": port-map delta sent over control channel")
+		return
+	}
+	peer := s.resolveTunnelPeer(t)
+	if peer == nil {
+		return
+	}
+	body := map[string]any{
+		"name":    t.Name,
+		"token":   t.Token,
+		"upserts": upserts,
+		"removes": removes,
+	}
+	if err := tunnelPeerRoundTrip(peer, "POST", nodeTunnelPortsPath, body, nil); err != nil {
+		logger.Warning("tunnel", t.Name, ": peer", peer.Label, "port-map sync failed:", err)
+	}
+}
+
+// applyRemotePortDelta is the receiving half of a control-channel port
+// delta (tunnel.RemoteMapsHandler). The channel was authenticated by the
+// tunnel token during performControl, so — unlike the HTTP
+// UpsertTunnelPorts below — there is no second credential to check. The
+// merge + apply is the same one the HTTP path runs; applyTunnelPortMaps
+// no-ops when the maps are unchanged, so a delta that arrives twice (once
+// over the channel, once over HTTP) converges instead of flapping.
+func applyRemotePortDelta(tunnelID int, upserts, removes []model.TunnelPortMap) {
+	var t model.TunnelPair
+	if err := database.GetDB().First(&t, tunnelID).Error; err != nil {
+		logger.Warning("tunnel: control-channel port delta for unknown tunnel", tunnelID, ":", err)
+		return
+	}
+	maps, _ := t.ForwardedPortsJSON()
+	svc := &TunnelService{}
+	if err := svc.applyTunnelPortMaps(&t, mergeTunnelPortMaps(maps, upserts, removes)); err != nil {
+		logger.Warning("tunnel", t.Name, ": applying peer port delta failed:", err)
+		return
+	}
+	logger.Info("tunnel", t.Name, ": peer port maps synced over control channel")
+}
+
+func init() {
+	tunnel.RemoteMapsHandler = applyRemotePortDelta
+}
+
+// UpsertTunnelPorts is the RECEIVING half of pushTunnelPortDelta, behind the
+// node token gate. The shared tunnel token must match the row's: the node
+// token admits the caller to the panel, the tunnel token proves this delta
+// belongs to this tunnel pair.
+func (s *TunnelService) UpsertTunnelPorts(name, token string, upserts, removes []model.TunnelPortMap) error {
+	var t model.TunnelPair
+	err := database.GetDB().Where("LOWER(TRIM(name)) = ?",
+		strings.ToLower(strings.TrimSpace(name))).First(&t).Error
+	if err != nil {
+		return common.NewError("tunnel not found: ", name)
+	}
+	if subtle.ConstantTimeCompare([]byte(token), []byte(t.Token)) != 1 {
+		return common.NewError("the tunnel token does not match")
+	}
+	maps, _ := t.ForwardedPortsJSON()
+	if err := s.applyTunnelPortMaps(&t, mergeTunnelPortMaps(maps, upserts, removes)); err != nil {
+		return err
+	}
+	logger.Info("tunnel", t.Name, ": peer-synced port maps applied")
+	return nil
+}
+
+// TunnelShareHost resolves the host share links advertise for a routed
+// inbound: the peer panel's address, the end clients actually connect to.
+// Empty means "no better answer than the usual panel/listen resolution".
+func TunnelShareHost(t *model.TunnelPair) string {
+	if t == nil {
+		return ""
+	}
+	concrete := func(host string) string {
+		host = strings.TrimSpace(host)
+		switch host {
+		case "", "0.0.0.0", "::", "::0":
+			return ""
+		}
+		return host
+	}
+	if t.Role == model.TunnelRoleServer {
+		// This panel listens; clients enter through the PEER. The peer's
+		// panel URL is the only peer address a listener half necessarily
+		// knows (ServerAddr/LocalAddr describe this panel's own binds).
+		if raw := strings.TrimSpace(t.PeerApiUrl); raw != "" {
+			if u, err := url.Parse(raw); err == nil {
+				if host := concrete(u.Hostname()); host != "" {
+					return host
+				}
+			}
+		}
+		return ""
+	}
+	// Client half: ServerAddr is the peer we dial — where clients connect.
+	return concrete(t.ServerAddr.Host)
+}
+
+// attachTunnelShareHosts fills TunnelShareHost on every routed inbound in a
+// list, for the link generators. One PK lookup per distinct routed tunnel;
+// rows without a route (the overwhelming majority) cost a branch.
+func attachTunnelShareHosts(inbounds []*model.Inbound) {
+	byTunnel := make(map[int]string)
+	for _, ib := range inbounds {
+		if ib == nil || !routedInbound(ib) {
+			continue
+		}
+		host, ok := byTunnel[ib.TunnelRouteId]
+		if !ok {
+			var t model.TunnelPair
+			if err := database.GetDB().First(&t, ib.TunnelRouteId).Error; err == nil && t.Enable {
+				host = TunnelShareHost(&t)
+			}
+			byTunnel[ib.TunnelRouteId] = host
+		}
+		ib.TunnelShareHost = host
+	}
 }
 
 // findPeerNode matches the tunnel's peer address against the node registry by

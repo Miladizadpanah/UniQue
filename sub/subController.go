@@ -192,7 +192,7 @@ func (a *SUBController) subs(c *gin.Context) {
 	// getSubs rather than GetSubs: it also carries the account's delayed-start
 	// deadline, which the folded traffic deliberately reports as 0 (the HTTP header
 	// has to). Only the subscriber PAGE needs it.
-	res, err := a.subService.getSubs(subId, host)
+	res, err := a.subService.getSubs(subId, host, c.GetHeader("X-Hwid"))
 	subs, lastOnline, traffic := res.links, res.lastOnline, res.traffic
 	// An empty link list is NOT an error: an account whose only inbounds are wg-c/awg
 	// has real usage and a real expiry to report, but no single-line raw form (its

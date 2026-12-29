@@ -711,6 +711,15 @@ func newAccountFromEntry(entry map[string]any) *model.Account {
 		SpeedLimitDown:    nullableInt("speedLimitDown"),
 		SpeedLimitUp:      nullableInt("speedLimitUp"),
 		UserLimitOverride: nullableInt("userLimitOverride"),
+		LimitHwid:         int(num("limitHwid")),
+		TrafficReset:      str("trafficReset"),
+		TrafficResetDay:   int(num("trafficResetDay")),
+		ResetWeekday:      int(num("resetWeekday")),
+		ResetMax:          int(num("resetMax")),
+		Group:             str("group"),
+		ForwardedPorts:    str("forwardedPorts"),
+		WgDeviceLimit:     int(num("wgDeviceLimit")),
+		AdTag:             str("adTag"),
 	}
 }
 

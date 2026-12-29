@@ -475,6 +475,87 @@
           </a-col>
         </a-row>
 
+        <a-row :gutter="12" :style="{ marginTop: '14px' }">
+          <a-col :span="12">
+            <div class="bo-cf-field">
+              <label>{{ i18n "pages.clients.fieldLimitHwid" }}</label>
+              <a-input-number v-model="clientMembershipModal.client.limitHwid" :min="0"
+                :style="{ width: '100%' }"></a-input-number>
+              <div class="bo-cf-hint">{{ i18n "pages.clients.fieldLimitHwidDesc" }}</div>
+            </div>
+          </a-col>
+          <a-col :span="12">
+            <div class="bo-cf-field">
+              <label>{{ i18n "pages.clients.group" }}</label>
+              <a-input v-model.trim="clientMembershipModal.client.group"
+                :style="{ width: '100%' }"></a-input>
+            </div>
+          </a-col>
+        </a-row>
+        <a-row :gutter="12" :style="{ marginTop: '14px' }">
+          <a-col :span="12">
+            <div class="bo-cf-field">
+              <label>{{ i18n "pages.clients.trafficReset" }}</label>
+              <a-select v-model="clientMembershipModal.client.trafficReset" :style="{ width: '100%' }">
+                <a-select-option value="">{{ i18n "pages.clients.trafficResetNever" }}</a-select-option>
+                <a-select-option value="daily">{{ i18n "pages.clients.trafficResetDaily" }}</a-select-option>
+                <a-select-option value="weekly">{{ i18n "pages.clients.trafficResetWeekly" }}</a-select-option>
+                <a-select-option value="monthly">{{ i18n "pages.clients.trafficResetMonthly" }}</a-select-option>
+              </a-select>
+            </div>
+          </a-col>
+          <a-col :span="12">
+            <div class="bo-cf-field">
+              <label>{{ i18n "pages.clients.resetMax" }}</label>
+              <a-input-number v-model="clientMembershipModal.client.resetMax" :min="0"
+                :style="{ width: '100%' }"></a-input-number>
+              <div class="bo-cf-hint">{{ i18n "pages.clients.resetMaxDesc" }}</div>
+            </div>
+          </a-col>
+        </a-row>
+        <a-row :gutter="12" :style="{ marginTop: '14px' }" v-if="clientMembershipModal.client.trafficReset === 'monthly'">
+          <a-col :span="12">
+            <div class="bo-cf-field">
+              <label>{{ i18n "pages.clients.trafficResetDay" }}</label>
+              <a-input-number v-model="clientMembershipModal.client.trafficResetDay" :min="0" :max="31"
+                :style="{ width: '100%' }"></a-input-number>
+            </div>
+          </a-col>
+        </a-row>
+        <a-row :gutter="12" :style="{ marginTop: '14px' }" v-if="clientMembershipModal.client.trafficReset === 'weekly'">
+          <a-col :span="24">
+            <div class="bo-cf-field">
+              <label>{{ i18n "pages.clients.resetWeekday" }}</label>
+              <a-select v-model="clientMembershipModal.client.resetWeekday" :style="{ width: '100%' }">
+                <a-select-option :value="0">{{ i18n "pages.clients.weekday0" }}</a-select-option>
+                <a-select-option :value="1">{{ i18n "pages.clients.weekday1" }}</a-select-option>
+                <a-select-option :value="2">{{ i18n "pages.clients.weekday2" }}</a-select-option>
+                <a-select-option :value="3">{{ i18n "pages.clients.weekday3" }}</a-select-option>
+                <a-select-option :value="4">{{ i18n "pages.clients.weekday4" }}</a-select-option>
+                <a-select-option :value="5">{{ i18n "pages.clients.weekday5" }}</a-select-option>
+                <a-select-option :value="6">{{ i18n "pages.clients.weekday6" }}</a-select-option>
+              </a-select>
+            </div>
+          </a-col>
+        </a-row>
+        <a-row :gutter="12" :style="{ marginTop: '14px' }">
+          <a-col :span="12">
+            <div class="bo-cf-field">
+              <label>{{ i18n "pages.clients.wgDeviceLimit" }}</label>
+              <a-input-number v-model="clientMembershipModal.client.wgDeviceLimit" :min="0"
+                :style="{ width: '100%' }"></a-input-number>
+            </div>
+          </a-col>
+          <a-col :span="12">
+            <div class="bo-cf-field">
+              <label>{{ i18n "pages.clients.forwardedPorts" }}</label>
+              <a-input v-model.trim="clientMembershipModal.client.forwardedPorts" placeholder="80,443,8000-8100"
+                :style="{ width: '100%' }"></a-input>
+              <div class="bo-cf-hint">{{ i18n "pages.clients.forwardedPortsDesc" }}</div>
+            </div>
+          </a-col>
+        </a-row>
+
          <!-- mtproto's per-client byte quota. The account's own cap, in GB,
               that the mtproto backend counts up+down against in
               [access.user_data_limit]; 0 = inherit the inbound's TotalGB.
@@ -676,6 +757,8 @@
     blankClient() {
       return {
         email: '', enable: true, limitIp: 0, comment: '', subId: '', reset: 0,
+        limitHwid: 0, trafficReset: '', trafficResetDay: 0, resetWeekday: 0,
+        resetMax: 0, group: '', forwardedPorts: '', wgDeviceLimit: 0,
         tgId: 0, adtagEnable: false, adtag: '',
         id: '', password: '', vpnUsername: '', auth: '', secret: '',
         naiveUsername: '', security: '',
@@ -717,6 +800,10 @@
           email: row.email, enable: row.enable, limitIp: row.limitIp,
           comment: row.comment, subId: row.subId, reset: row.reset,
           tgId: row.tgId || 0,
+          limitHwid: row.limitHwid || 0, trafficReset: row.trafficReset || '',
+          trafficResetDay: row.trafficResetDay || 0, resetWeekday: row.resetWeekday || 0,
+          resetMax: row.resetMax || 0, group: row.group || '',
+          forwardedPorts: row.forwardedPorts || '', wgDeviceLimit: row.wgDeviceLimit || 0,
         });
         this.delayedStart = row.expiryTime < 0;
         // The account's credentials as they are stored TODAY, read off its
@@ -1412,6 +1499,14 @@
         comment: c.comment || '',
         subId: c.subId || '',
         reset: Number(c.reset) || 0,
+        limitHwid: Number(c.limitHwid) || 0,
+        trafficReset: c.trafficReset || '',
+        trafficResetDay: Number(c.trafficResetDay) || 0,
+        resetWeekday: Number(c.resetWeekday) || 0,
+        resetMax: Number(c.resetMax) || 0,
+        group: c.group || '',
+        forwardedPorts: c.forwardedPorts || '',
+        wgDeviceLimit: Number(c.wgDeviceLimit) || 0,
         tgId: Number(c.tgId) || 0,
         totalGB: (this.totalGb || 0) * 1073741824,
         // A NEGATIVE expiry is not a date. It is "this many days from first use",

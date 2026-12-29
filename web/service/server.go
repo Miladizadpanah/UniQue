@@ -1468,61 +1468,87 @@ func (s *ServerService) ImportDB(file multipart.File) error {
 	if err = database.ValidateSQLiteDB(tempPath); err != nil {
 		return common.NewErrorf("Invalid or corrupt db file: %v", err)
 	}
+	return s.landImportedDB(tempPath)
+}
 
-	// Stop Xray (ignore error but log)
+// landImportedDB lands a validated .db file (at tempPath, beside the live
+// database) as the panel's database: stop Xray, close the current handle,
+// park the current file as .backup, rename the import into place, migrate,
+// and bring everything back up. ONE implementation for both the multipart
+// and the in-memory import paths — they previously duplicated this
+// choreography and had already drifted apart.
+//
+// The failure path is the delicate part. If migrating the imported file
+// fails, the panel must come back on its OLD database with a working
+// handle and NO trace of the failed attempt:
+//   - InitDB self-cleans its handle on failure, and we CloseDB again
+//     (idempotent) before touching files.
+//   - The failed attempt's -wal/-shm sidecars are REMOVED before the
+//     fallback file is renamed back. They belong to the imported inode;
+//     left beside the restored file they are replayed into it at the next
+//     open and SQLite reports "database disk image is malformed" — the
+//     panel then cannot boot at all. (This was the live bug: a Sanaei
+//     backup import failed in migration, the fallback was restored, and
+//     the next start found a corrupted database.)
+//   - The fallback is re-opened through InitDB so the global handle is
+//     valid for the requests that follow, not a closed or foreign one.
+func (s *ServerService) landImportedDB(tempPath string) error {
+	dbPath := config.GetDBPath()
 	if errStop := s.StopXrayService(); errStop != nil {
 		logger.Warningf("Failed to stop Xray before DB import: %v", errStop)
 	}
-
-	// Close existing DB to release file locks (especially on Windows)
 	if errClose := database.CloseDB(); errClose != nil {
 		logger.Warningf("Failed to close existing DB before replacement: %v", errClose)
 	}
 
-	// Backup the current database for fallback
-	fallbackPath := fmt.Sprintf("%s.backup", config.GetDBPath())
-
-	// Remove the existing fallback file (if any)
+	fallbackPath := fmt.Sprintf("%s.backup", dbPath)
 	if _, err := os.Stat(fallbackPath); err == nil {
 		if errRemove := os.Remove(fallbackPath); errRemove != nil {
-			return common.NewErrorf("Error removing existing fallback db file: %v", errRemove)
+			logger.Warningf("Warning: failed to remove previous fallback db file: %v", errRemove)
 		}
 	}
-
-	// Move the current database to the fallback location
-	if err = os.Rename(config.GetDBPath(), fallbackPath); err != nil {
+	// Park the current database as the fallback. Its -wal/-shm sidecars are
+	// named after the PATH, so they do not travel with the rename and must
+	// never be left beside the imported file: a WAL from a different
+	// database is a corruption path (CloseDB normally removes them; this is
+	// the belt to that braces).
+	if err := os.Rename(dbPath, fallbackPath); err != nil {
 		return common.NewErrorf("Error backing up current db file: %v", err)
 	}
-	// The -wal/-shm sidecars are named after the PATH, so they do not travel with
-	// the rename above and would end up paired with the IMPORTED database. A WAL
-	// from a different database is a corruption path. CloseDB normally removes
-	// them, but its error is only logged, so this is the belt to that braces.
-	database.RemoveSidecars(config.GetDBPath())
+	database.RemoveSidecars(dbPath)
 
-	// Defer fallback cleanup ONLY if everything goes well
-	defer func() {
-		if _, err := os.Stat(fallbackPath); err == nil {
-			if rerr := os.Remove(fallbackPath); rerr != nil {
-				logger.Warningf("Warning: failed to remove fallback file: %v", rerr)
-			}
+	// restore puts the parked database back and reopens it, then returns
+	// the wrapped cause. Used by every failure below the rename.
+	restore := func(cause error) error {
+		// The import is abandoned: its staged file must not linger beside
+		// the live database (the multipart path also sweeps it, but the
+		// in-memory path has no deferred cleanup of its own).
+		_ = os.Remove(tempPath)
+		_ = database.CloseDB()
+		database.RemoveSidecars(dbPath)
+		if errRename := os.Rename(fallbackPath, dbPath); errRename != nil {
+			logger.Errorf("DB import failed and the fallback could not be restored: %v (manual recovery: %s)", errRename, fallbackPath)
+			return common.NewErrorf("%v; AND restoring the previous database failed: %v", cause, errRename)
 		}
-	}()
-
-	// Move temp to DB path
-	if err = os.Rename(tempPath, config.GetDBPath()); err != nil {
-		// Restore from fallback
-		if errRename := os.Rename(fallbackPath, config.GetDBPath()); errRename != nil {
-			return common.NewErrorf("Error moving db file and restoring fallback: %v", errRename)
+		if errInit := database.InitDB(dbPath); errInit != nil {
+			logger.Errorf("DB import failed and the restored database would not reopen: %v (manual recovery: %s)", errInit, fallbackPath)
+			return common.NewErrorf("%v; AND the restored database failed to reopen: %v", cause, errInit)
 		}
-		return common.NewErrorf("Error moving db file: %v", err)
+		logger.Warningf("DB import failed (%v); previous database restored", cause)
+		return cause
 	}
 
-	// Open & migrate new DB
-	if err = database.InitDB(config.GetDBPath()); err != nil {
-		if errRename := os.Rename(fallbackPath, config.GetDBPath()); errRename != nil {
-			return common.NewErrorf("Error migrating db and restoring fallback: %v", errRename)
+	if err := os.Rename(tempPath, dbPath); err != nil {
+		return restore(common.NewErrorf("Error moving db file: %v", err))
+	}
+	if err := database.InitDB(dbPath); err != nil {
+		return restore(common.NewErrorf("Error migrating db: %v", err))
+	}
+	// Imported and migrated: the fallback has done its job.
+	if _, err := os.Stat(fallbackPath); err == nil {
+		if rerr := os.Remove(fallbackPath); rerr != nil {
+			logger.Warningf("Warning: failed to remove fallback file: %v", rerr)
 		}
-		return common.NewErrorf("Error migrating db: %v", err)
 	}
 
 	s.inboundService.MigrateDB()
@@ -1531,11 +1557,9 @@ func (s *ServerService) ImportDB(file multipart.File) error {
 	s.l2tpService.InitL2tp()
 	s.pptpService.InitPptp()
 
-	// Start Xray
-	if err = s.RestartXrayService(); err != nil {
+	if err := s.RestartXrayService(); err != nil {
 		return common.NewErrorf("Imported DB but failed to start Xray: %v", err)
 	}
-
 	return nil
 }
 
@@ -1575,41 +1599,7 @@ func (s *ServerService) ImportDBBytes(db []byte) error {
 		_ = os.Remove(tempPath)
 		return common.NewErrorf("Invalid or corrupt db file: %v", err)
 	}
-	if errStop := s.StopXrayService(); errStop != nil {
-		logger.Warningf("Failed to stop Xray before DB import: %v", errStop)
-	}
-	if errClose := database.CloseDB(); errClose != nil {
-		logger.Warningf("Failed to close existing DB before replacement: %v", errClose)
-	}
-	fallbackPath := fmt.Sprintf("%s.backup", config.GetDBPath())
-	if _, err := os.Stat(fallbackPath); err == nil {
-		_ = os.Remove(fallbackPath)
-	}
-	if err := os.Rename(config.GetDBPath(), fallbackPath); err != nil {
-		_ = os.Remove(tempPath)
-		return common.NewErrorf("Error backing up current db file: %v", err)
-	}
-	database.RemoveSidecars(config.GetDBPath())
-	defer func() {
-		if _, err := os.Stat(fallbackPath); err == nil {
-			_ = os.Remove(fallbackPath)
-		}
-	}()
-	if err := os.Rename(tempPath, config.GetDBPath()); err != nil {
-		_ = os.Rename(fallbackPath, config.GetDBPath())
-		return common.NewErrorf("Error moving db file: %v", err)
-	}
-	if err := database.InitDB(config.GetDBPath()); err != nil {
-		_ = os.Rename(fallbackPath, config.GetDBPath())
-		return common.NewErrorf("Error migrating db: %v", err)
-	}
-	s.inboundService.MigrateDB()
-	s.l2tpService.InitL2tp()
-	s.pptpService.InitPptp()
-	if err := s.RestartXrayService(); err != nil {
-		return common.NewErrorf("Imported DB but failed to start Xray: %v", err)
-	}
-	return nil
+	return s.landImportedDB(tempPath)
 }
 
 // IsValidGeofileName validates that the filename is safe for geofile operations.

@@ -254,6 +254,34 @@ func renderClientEntry(account *model.Account, membership *model.AccountInbound,
 	setOverride("speedLimitUp", account.SpeedLimitUp)
 	setOverride("userLimitOverride", account.UserLimitOverride)
 
+	// The upstream-parity account options, projected the same way: the entry
+	// is where every reader looks. Written only when set and deleted when
+	// clear, so an account that never had them grows no keys (the accounts
+	// migration's round-trip verification depends on that quietness).
+	setInt := func(key string, v int) {
+		if v == 0 {
+			delete(entry, key)
+			return
+		}
+		entry[key] = float64(v)
+	}
+	setStr := func(key, v string) {
+		if v == "" {
+			delete(entry, key)
+			return
+		}
+		entry[key] = v
+	}
+	setInt("limitHwid", account.LimitHwid)
+	setStr("trafficReset", account.TrafficReset)
+	setInt("trafficResetDay", account.TrafficResetDay)
+	setInt("resetWeekday", account.ResetWeekday)
+	setInt("resetMax", account.ResetMax)
+	setStr("group", account.Group)
+	setStr("forwardedPorts", account.ForwardedPorts)
+	setInt("wgDeviceLimit", account.WgDeviceLimit)
+	setStr("adTag", account.AdTag)
+
 	applyAccountCredential(entry, account, inbound)
 
 	// vless flow is an INBOUND setting that every account on the inbound inherits,
@@ -272,7 +300,11 @@ func renderClientEntry(account *model.Account, membership *model.AccountInbound,
 	// sub/subClashService.go) all read the per-client field and would otherwise emit
 	// links with no flow= for a data plane that requires it.
 	if protocol == model.VLESS {
-		if flow := resolveVlessFlow(inbound, membership); flow != "" {
+		// DisableFlow is the operator's outright refusal of flow on this
+		// inbound: no entry carries one, whatever the membership or the
+		// inbound default says, so the core and every share-link generator
+		// downstream see a flowless client.
+		if flow := resolveVlessFlow(inbound, membership); flow != "" && !inbound.DisableFlow {
 			entry["flow"] = flow
 		} else {
 			delete(entry, "flow")
@@ -614,6 +646,37 @@ func (s *AccountService) upsertAccountFromEntry(tx *gorm.DB, entry map[string]an
 	}
 	if _, mentioned := entry["userLimitOverride"]; !mentioned {
 		updated.UserLimitOverride = account.UserLimitOverride
+	}
+	// The upstream-parity options ride the same rule as subId above: a write
+	// that does not mention them (the common partial-client writes) must not
+	// clear them; a mentioned zero still clears, which is the form emptying
+	// a box on purpose.
+	if _, mentioned := entry["limitHwid"]; !mentioned {
+		updated.LimitHwid = account.LimitHwid
+	}
+	if _, mentioned := entry["trafficReset"]; !mentioned {
+		updated.TrafficReset = account.TrafficReset
+	}
+	if _, mentioned := entry["trafficResetDay"]; !mentioned {
+		updated.TrafficResetDay = account.TrafficResetDay
+	}
+	if _, mentioned := entry["resetWeekday"]; !mentioned {
+		updated.ResetWeekday = account.ResetWeekday
+	}
+	if _, mentioned := entry["resetMax"]; !mentioned {
+		updated.ResetMax = account.ResetMax
+	}
+	if _, mentioned := entry["group"]; !mentioned {
+		updated.Group = account.Group
+	}
+	if _, mentioned := entry["forwardedPorts"]; !mentioned {
+		updated.ForwardedPorts = account.ForwardedPorts
+	}
+	if _, mentioned := entry["wgDeviceLimit"]; !mentioned {
+		updated.WgDeviceLimit = account.WgDeviceLimit
+	}
+	if _, mentioned := entry["adTag"]; !mentioned {
+		updated.AdTag = account.AdTag
 	}
 	// Then let THIS entry set the fields its own protocol owns. An edit that
 	// rotates a credential has to reach the account, or the projection would write

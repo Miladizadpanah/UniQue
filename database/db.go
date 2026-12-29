@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/config"
@@ -25,6 +26,7 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+	"gorm.io/gorm/schema"
 )
 
 var db *gorm.DB
@@ -49,8 +51,12 @@ const (
 	defaultPassword = "admin"
 )
 
-func initModels() error {
-	models := []any{
+// allModels is every table the panel owns, in migration order. Kept as one
+// list so tests can assert schema invariants (e.g. every NOT NULL column
+// carries a default — see modernizeLegacyColumns) over exactly the set the
+// migrator runs.
+func allModels() []any {
+	return []any{
 		&model.User{},
 		&model.Inbound{},
 		&model.InboundAccess{},
@@ -115,13 +121,106 @@ func initModels() error {
 		&model.Setting{},
 		&model.InboundClientIps{},
 		&xray.ClientTraffic{},
+		&xray.ClientHwid{},
 		&model.HistoryOfSeeders{},
 		&model.CustomGeoResource{},
 	}
-	for _, model := range models {
-		if err := db.AutoMigrate(model); err != nil {
-			log.Printf("Error auto migrating model: %v", err)
+}
+
+func initModels() error {
+	for _, model := range allModels() {
+		if err := migrateModel(model); err != nil {
+			log.Printf("Error auto migrating model %T: %v", model, err)
 			return err
+		}
+	}
+	return nil
+}
+
+// migrateModel migrates ONE table.
+//
+// Fresh table: Migrator().CreateTable (CREATE TABLE + indexes) - nothing
+// to lose. CreateTable, never AutoMigrate: AutoMigrate reorders through
+// ReorderModels(autoAdd=true), which APPENDS every referenced table to the
+// migration list — AutoMigrate(NodeAccount) therefore also "migrates"
+// nodes (its BelongsTo parent) through the smart-migrate/rebuild path,
+// and a rebuild of a populated legacy table loses column values
+// (nodes.name/address came back NULL on a Sanaei-shaped import while the
+// additive path below preserved them; bisected in
+// TestInitDBMigratesLegacySanaeiSchema). CreateTable uses
+// ReorderModels(autoAdd=false): it builds exactly the table it was given.
+//
+// Existing table: ADDITIVE ONLY - add the columns the model declares but
+// the table lacks, then create any missing indexes. AutoMigrate is never
+// run against a populated table: on a schema drift (column type, DEFAULT
+// or nullability differs from an older panel's file) GORM's AutoMigrate
+// "smartly migrates" the column, and the glebarez SQLite migrator
+// implements that as a full table REBUILD (copy out, drop, recreate). A
+// rebuild over a legacy/imported schema can lose column values - observed
+// on a Sanaei-shaped backup where inbounds.remark came back NULL after
+// bring-up (TestInitDBMigratesLegacySanaeiSchema). A panel booting on an
+// existing database only ever needs columns and indexes ADDED; type drift
+// on SQLite is tolerated by the driver's flexible typing and GORM's scan
+// conversion, so existing columns are never rewritten.
+//
+// The failure this structure also absorbs: importing a backup from an
+// OLDER panel (the reported Sanaei case). Columns added since are
+// NOT NULL; SQLite refuses ADD COLUMN ... NOT NULL without a non-null
+// DEFAULT on a populated table ("Cannot add a NOT NULL column with
+// default value NULL"). Every NOT NULL model field therefore carries a
+// default (asserted by TestEveryNotNullColumnHasADefault), which keeps
+// the additive path legal. An index that still cannot be built (e.g. a
+// unique index over backfilled duplicate defaults) is logged loudly and
+// tolerated: a panel that boots with one missing index serves its data;
+// a panel that refuses to boot serves nothing.
+func migrateModel(model any) error {
+	if !db.Migrator().HasTable(model) {
+		// CreateTable, not AutoMigrate — see the migrateModel comment:
+		// AutoMigrate drags referenced tables into a rebuild migration.
+		if err := db.Migrator().CreateTable(model); err != nil {
+			// Surface CREATE failures: with no table there is nothing to
+			// fall back to, and booting on without the table breaks
+			// every query against it anyway.
+			log.Printf("create table %T failed: %v", model, err)
+			return err
+		}
+		return nil
+	}
+	return migrateExistingTable(model)
+}
+
+// migrateExistingTable brings a populated legacy table up to the model
+// schema additively: missing columns are ALTERed in, missing indexes are
+// created. Existing columns and their values are never rewritten.
+func migrateExistingTable(model any) error {
+	sch, err := schema.Parse(model, &sync.Map{}, db.NamingStrategy)
+	if err != nil {
+		return err
+	}
+	cols, err := db.Migrator().ColumnTypes(sch.Table)
+	if err != nil {
+		return err
+	}
+	existing := make(map[string]bool, len(cols))
+	for _, c := range cols {
+		existing[c.Name()] = true
+	}
+	for dbName, field := range sch.FieldsByDBName {
+		if existing[dbName] {
+			continue
+		}
+		ddl := "ALTER TABLE " + sch.Table + " ADD COLUMN " + dbName + " " + db.Dialector.DataTypeOf(field)
+		if err := db.Exec(ddl).Error; err != nil {
+			return fmt.Errorf("add missing column %s.%s: %w", sch.Table, dbName, err)
+		}
+		log.Printf("database: added missing column %s.%s (legacy schema bring-up)", sch.Table, dbName)
+	}
+	for _, idx := range sch.ParseIndexes() {
+		if db.Migrator().HasIndex(model, idx.Name) {
+			continue
+		}
+		if err := db.Migrator().CreateIndex(model, idx.Name); err != nil {
+			log.Printf("WARNING: model %T index %s could not be created (%v); continuing without it", model, idx.Name, err)
 		}
 	}
 	return nil
@@ -761,10 +860,16 @@ func InitDB(dbPath string) error {
 	c := &gorm.Config{
 		Logger: gormLogger,
 	}
-	db, err = gorm.Open(sqlite.Open(dbPath+sqliteDSNParams), c)
+	opened, err := gorm.Open(sqlite.Open(dbPath+sqliteDSNParams), c)
 	if err != nil {
+		// gorm.Open returns a NON-NIL partial handle alongside the error
+		// (it builds the DB value before the dialer initializes). Leaving
+		// it in the global is exactly the half-open state the import
+		// failure path then trips over.
+		db = nil
 		return err
 	}
+	db = opened
 
 	// Snapshot the tunnel rows BEFORE AutoMigrate touches the schema. A
 	// migration that rebuilds a table (SQLite has no ALTER for many column
@@ -776,6 +881,13 @@ func InitDB(dbPath string) error {
 	tunnelSnapshot := snapshotTunnelRows()
 
 	if err := initModels(); err != nil {
+		// Leave NO half-open handle behind. The global pointed at a database
+		// whose migration just failed (the import path swaps files under it);
+		// keeping it meant the panel went on reading/writing the imported
+		// file by inode while the path held the restored fallback — and the
+		// failed attempt's WAL beside the fallback file then surfaced at the
+		// next boot as "database disk image is malformed".
+		_ = CloseDB()
 		return err
 	}
 	restoreTunnelRowsIfLost(tunnelSnapshot)
@@ -784,10 +896,12 @@ func InitDB(dbPath string) error {
 
 	isUsersEmpty, err := isTableEmpty("users")
 	if err != nil {
+		_ = CloseDB()
 		return err
 	}
 
 	if err := initUser(); err != nil {
+		_ = CloseDB()
 		return err
 	}
 	// Order matters: promote a super admin before adopting inbounds, since the
@@ -797,6 +911,7 @@ func InitDB(dbPath string) error {
 	migrateInboundOwners()
 	migrateInboundAccess()
 	if err := runSeeders(isUsersEmpty); err != nil {
+		_ = CloseDB()
 		return err
 	}
 	// Say out loud which database this process is on and how much it holds. A
@@ -825,16 +940,20 @@ func GetSettingValue(dbPath, key string) (string, error) {
 	return value, err
 }
 
-// CloseDB closes the database connection if it exists.
+// CloseDB closes the database connection if it exists, and clears the
+// global so a later GetDB can never hand back a closed handle. A second
+// CloseDB is a no-op, which the import path relies on when it closes
+// around a failed InitDB (already self-cleaned) and then restores.
 func CloseDB() error {
-	if db != nil {
-		sqlDB, err := db.DB()
-		if err != nil {
-			return err
-		}
-		return sqlDB.Close()
+	if db == nil {
+		return nil
 	}
-	return nil
+	sqlDB, err := db.DB()
+	db = nil
+	if err != nil {
+		return err
+	}
+	return sqlDB.Close()
 }
 
 // GetDB returns the global GORM database instance.

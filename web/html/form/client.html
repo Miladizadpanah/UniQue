@@ -212,6 +212,85 @@
             min="0"
         ></a-input-number>
     </a-form-item>
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">
+                    <span>{{ i18n "pages.clients.fieldLimitHwidDesc" }}</span>
+                </template>
+                <span>{{ i18n "pages.clients.fieldLimitHwid" }}</span>
+                <a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input-number v-model.number="client.limitHwid" min="0"></a-input-number>
+    </a-form-item>
+    <a-form-item>
+        <template slot="label">
+            <span>{{ i18n "pages.clients.group" }}</span>
+        </template>
+        <a-input v-model.trim="client.group"></a-input>
+    </a-form-item>
+    <a-form-item>
+        <template slot="label">
+            <span>{{ i18n "pages.clients.trafficReset" }}</span>
+        </template>
+        <a-select v-model="client.trafficReset" :style="{ width: '100%' }">
+            <a-select-option value="">{{ i18n "pages.clients.trafficResetNever" }}</a-select-option>
+            <a-select-option value="daily">{{ i18n "pages.clients.trafficResetDaily" }}</a-select-option>
+            <a-select-option value="weekly">{{ i18n "pages.clients.trafficResetWeekly" }}</a-select-option>
+            <a-select-option value="monthly">{{ i18n "pages.clients.trafficResetMonthly" }}</a-select-option>
+        </a-select>
+    </a-form-item>
+    <a-form-item v-if="client.trafficReset === 'monthly'">
+        <template slot="label">
+            <span>{{ i18n "pages.clients.trafficResetDay" }}</span>
+        </template>
+        <a-input-number v-model.number="client.trafficResetDay" :min="0" :max="31"></a-input-number>
+    </a-form-item>
+    <a-form-item v-if="client.trafficReset === 'weekly'">
+        <template slot="label">
+            <span>{{ i18n "pages.clients.resetWeekday" }}</span>
+        </template>
+        <a-select v-model="client.resetWeekday" :style="{ width: '100%' }">
+            <a-select-option :value="0">{{ i18n "pages.clients.weekday0" }}</a-select-option>
+            <a-select-option :value="1">{{ i18n "pages.clients.weekday1" }}</a-select-option>
+            <a-select-option :value="2">{{ i18n "pages.clients.weekday2" }}</a-select-option>
+            <a-select-option :value="3">{{ i18n "pages.clients.weekday3" }}</a-select-option>
+            <a-select-option :value="4">{{ i18n "pages.clients.weekday4" }}</a-select-option>
+            <a-select-option :value="5">{{ i18n "pages.clients.weekday5" }}</a-select-option>
+            <a-select-option :value="6">{{ i18n "pages.clients.weekday6" }}</a-select-option>
+        </a-select>
+    </a-form-item>
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">
+                    <span>{{ i18n "pages.clients.resetMaxDesc" }}</span>
+                </template>
+                <span>{{ i18n "pages.clients.resetMax" }}</span>
+                <a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input-number v-model.number="client.resetMax" min="0"></a-input-number>
+    </a-form-item>
+    <a-form-item>
+        <template slot="label">
+            <span>{{ i18n "pages.clients.wgDeviceLimit" }}</span>
+        </template>
+        <a-input-number v-model.number="client.wgDeviceLimit" min="0"></a-input-number>
+    </a-form-item>
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">
+                    <span>{{ i18n "pages.clients.forwardedPortsDesc" }}</span>
+                </template>
+                <span>{{ i18n "pages.clients.forwardedPorts" }}</span>
+                <a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input v-model.trim="client.forwardedPorts" placeholder="80,443,8000-8100"></a-input>
+    </a-form-item>
     <a-form-item
         v-if="app.ipLimitEnable && client.limitIp > 0 && client.email && isEdit"
     >

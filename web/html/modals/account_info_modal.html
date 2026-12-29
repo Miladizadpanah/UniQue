@@ -84,6 +84,14 @@
         <span class="k">{{ i18n "pages.clients.ipLimit" }}</span>
         <span class="v">[[ row.limitIp ]]</span>
       </div>
+      <div class="ai-kv" v-if="row.resetCount > 0">
+        <span class="k">{{ i18n "pages.clients.resetCount" }}</span>
+        <span class="v">[[ row.resetCount ]]</span>
+      </div>
+      <div class="ai-kv" v-if="row.group">
+        <span class="k">{{ i18n "pages.clients.group" }}</span>
+        <span class="v">[[ row.group ]]</span>
+      </div>
       <div class="ai-kv" v-if="row.tgId">
         <span class="k">{{ i18n "pages.clients.telegramId" }}</span>
         <span class="v">[[ row.tgId ]]</span>

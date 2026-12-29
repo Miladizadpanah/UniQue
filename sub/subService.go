@@ -16,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/goccy/go-json"
+	"gorm.io/gorm/clause"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
@@ -29,6 +30,7 @@ import (
 // SubService provides business logic for generating subscription links and managing subscription data.
 type SubService struct {
 	address     string
+	hwid        string
 	showInfo    bool
 	remarkModel string
 	datepicker  string
@@ -74,6 +76,7 @@ func NewSubService(showInfo bool, remarkModel string) *SubService {
 func (s *SubService) forResponse() *SubService {
 	return &SubService{
 		address:     s.address,
+		hwid:        s.hwid,
 		showInfo:    s.showInfo,
 		remarkModel: s.remarkModel,
 		datepicker:  s.datepicker,
@@ -157,8 +160,8 @@ type subsResult struct {
 }
 
 // GetSubs retrieves subscription links for a given subscription ID and host.
-func (s *SubService) GetSubs(subId string, host string) ([]string, int64, xray.ClientTraffic, error) {
-	result, err := s.getSubs(subId, host)
+func (s *SubService) GetSubs(subId string, host string, hwid string) ([]string, int64, xray.ClientTraffic, error) {
+	result, err := s.getSubs(subId, host, hwid)
 	if err != nil {
 		return nil, 0, xray.ClientTraffic{}, err
 	}
@@ -167,9 +170,10 @@ func (s *SubService) GetSubs(subId string, host string) ([]string, int64, xray.C
 
 // getSubs is GetSubs plus the fields the page needs but the header does not. The
 // controller uses it directly so the delayed-start deadline survives the fold.
-func (s *SubService) getSubs(subId string, host string) (subsResult, error) {
+func (s *SubService) getSubs(subId string, host string, hwid string) (subsResult, error) {
 	s = s.forResponse()
 	s.address = host
+	s.hwid = hwid
 	var out subsResult
 	usage := newSubUsage()
 	inbounds, err := s.getInboundsBySubId(subId)
@@ -188,6 +192,7 @@ func (s *SubService) getSubs(subId string, host string) (subsResult, error) {
 	}
 
 	s.datepicker = s.resolveDatepicker()
+	fetchedEmails := []string{}
 	for _, inbound := range inbounds {
 		clients, err := s.inboundService.GetClients(inbound)
 		if err != nil {
@@ -206,6 +211,7 @@ func (s *SubService) getSubs(subId string, host string) (subsResult, error) {
 		}
 		for _, client := range clients {
 			if client.Enable && client.SubID == subId {
+				fetchedEmails = append(fetchedEmails, client.Email)
 				// Count every matching client's usage so the subscriber page shows the
 				// account's remaining traffic/days for ALL protocols, including ones with
 				// no raw link (wg-c/awg deliver via the Clash sub and gre via the page's
@@ -222,6 +228,12 @@ func (s *SubService) getSubs(subId string, host string) (subsResult, error) {
 					if ct.ExpiryTime < 0 && out.delayedStartMs == 0 {
 						out.delayedStartMs = ct.ExpiryTime
 					}
+				}
+				// Over the account's HWID device cap (when the fetching
+				// app sent an X-Hwid): the usage above still counts for
+				// the header, but this device receives no links.
+				if s.hwidBlocked(&client) {
+					continue
 				}
 				if link := s.getLink(inbound, client.Email); link != "" {
 					out.links = append(out.links, link)
@@ -256,6 +268,7 @@ func (s *SubService) getSubs(subId string, host string) (subsResult, error) {
 		}
 	}
 
+	s.recordSubFetch(fetchedEmails)
 	out.lastOnline = usage.lastOnline
 	out.traffic = usage.result()
 	return out, nil
@@ -299,6 +312,12 @@ func (s *SubService) getInboundsBySubId(subId string) ([]*model.Inbound, error) 
 	if err != nil {
 		return nil, err
 	}
+	// ExcludeFromSub inbounds are invisible to subscriptions (no links, no
+	// usage contribution), and the rest render in SubSortIndex order. This
+	// is the one collection point every subscription format flows through
+	// (raw links, Clash, sing-box JSON), so the rule lives here once.
+	inbounds = excludeSubInbounds(inbounds)
+	sortSubInbounds(inbounds)
 	return inbounds, nil
 }
 
@@ -520,7 +539,11 @@ func (s *SubService) genMtprotoLink(inbound *model.Inbound, email string) string
 			endpoints = append(endpoints, endpoint{host: ep.Dest, port: ep.Port})
 		}
 	default:
-		endpoints = append(endpoints, endpoint{host: s.address, port: inbound.Port})
+		host, port := s.address, inbound.Port
+		if addr, p, routed := s.routedShare(inbound); routed {
+			host, port = addr, p
+		}
+		endpoints = append(endpoints, endpoint{host: host, port: port})
 	}
 
 	var links []string
@@ -582,6 +605,10 @@ func (s *SubService) genConnectionCard(inbound *model.Inbound, email string) str
 	c := clients[idx]
 
 	server := s.address
+	sharePort := inbound.Port
+	if addr, p, routed := s.routedShare(inbound); routed {
+		server, sharePort = addr, p
+	}
 	if l := strings.TrimSpace(inbound.Listen); l != "" && l != "0.0.0.0" {
 		server = l
 	}
@@ -645,7 +672,7 @@ func (s *SubService) genConnectionCard(inbound *model.Inbound, email string) str
 	u := url.URL{
 		Scheme:   "trojan",
 		User:     url.User(secret),
-		Host:     net.JoinHostPort(server, strconv.Itoa(inbound.Port)),
+		Host:     net.JoinHostPort(server, strconv.Itoa(sharePort)),
 		Fragment: s.genRemark(inbound, email, strings.Join(details, " ")),
 	}
 	return u.String()
@@ -770,11 +797,11 @@ func (s *SubService) genVmessLink(inbound *model.Inbound, email string) string {
 	if inbound.Protocol != model.VMESS {
 		return ""
 	}
-	address := s.resolveInboundAddress(inbound)
+	address, sharePort := s.resolveInboundShare(inbound)
 	obj := map[string]any{
 		"v":    "2",
 		"add":  address,
-		"port": inbound.Port,
+		"port": sharePort,
 		"type": "none",
 	}
 	stream := unmarshalStreamSettings(inbound.StreamSettings)
@@ -808,12 +835,11 @@ func (s *SubService) genVlessLink(inbound *model.Inbound, email string) string {
 	if inbound.Protocol != model.VLESS {
 		return ""
 	}
-	address := s.resolveInboundAddress(inbound)
+	address, port := s.resolveInboundShare(inbound)
 	stream := unmarshalStreamSettings(inbound.StreamSettings)
 	clients, _ := s.inboundService.GetClients(inbound)
 	clientIndex := findClientIndex(clients, email)
 	uuid := clients[clientIndex].ID
-	port := inbound.Port
 	// A snapshot that does not carry the network (a node inbound captured from
 	// an older panel, a hand-written settings blob) used to panic here on the
 	// type assertion, taking the whole request with it.
@@ -836,12 +862,12 @@ func (s *SubService) genVlessLink(inbound *model.Inbound, email string) string {
 	switch security {
 	case "tls":
 		applyShareTLSParams(stream, params)
-		if streamNetwork == "tcp" && len(clients[clientIndex].Flow) > 0 {
+		if streamNetwork == "tcp" && len(clients[clientIndex].Flow) > 0 && !inbound.DisableFlow {
 			params["flow"] = clients[clientIndex].Flow
 		}
 	case "reality":
 		applyShareRealityParams(stream, params)
-		if streamNetwork == "tcp" && len(clients[clientIndex].Flow) > 0 {
+		if streamNetwork == "tcp" && len(clients[clientIndex].Flow) > 0 && !inbound.DisableFlow {
 			params["flow"] = clients[clientIndex].Flow
 		}
 	default:
@@ -872,12 +898,11 @@ func (s *SubService) genTrojanLink(inbound *model.Inbound, email string) string 
 	if inbound.Protocol != model.Trojan {
 		return ""
 	}
-	address := s.resolveInboundAddress(inbound)
+	address, port := s.resolveInboundShare(inbound)
 	stream := unmarshalStreamSettings(inbound.StreamSettings)
 	clients, _ := s.inboundService.GetClients(inbound)
 	clientIndex := findClientIndex(clients, email)
 	password := clients[clientIndex].Password
-	port := inbound.Port
 	// A snapshot that does not carry the network (a node inbound captured from
 	// an older panel, a hand-written settings blob) used to panic here on the
 	// type assertion, taking the whole request with it.
@@ -895,7 +920,7 @@ func (s *SubService) genTrojanLink(inbound *model.Inbound, email string) string 
 		applyShareTLSParams(stream, params)
 	case "reality":
 		applyShareRealityParams(stream, params)
-		if streamNetwork == "tcp" && len(clients[clientIndex].Flow) > 0 {
+		if streamNetwork == "tcp" && len(clients[clientIndex].Flow) > 0 && !inbound.DisableFlow {
 			params["flow"] = clients[clientIndex].Flow
 		}
 	default:
@@ -926,7 +951,7 @@ func (s *SubService) genShadowsocksLink(inbound *model.Inbound, email string) st
 	if inbound.Protocol != model.Shadowsocks {
 		return ""
 	}
-	address := s.resolveInboundAddress(inbound)
+	address, sharePort := s.resolveInboundShare(inbound)
 	stream := unmarshalStreamSettings(inbound.StreamSettings)
 	clients, _ := s.inboundService.GetClients(inbound)
 
@@ -975,7 +1000,7 @@ func (s *SubService) genShadowsocksLink(inbound *model.Inbound, email string) st
 		)
 	}
 
-	link := fmt.Sprintf("ss://%s@%s:%d", base64.StdEncoding.EncodeToString([]byte(encPart)), address, inbound.Port)
+	link := fmt.Sprintf("ss://%s@%s:%d", base64.StdEncoding.EncodeToString([]byte(encPart)), address, sharePort)
 	return buildLinkWithParams(link, params, s.genRemark(inbound, email, ""))
 }
 
@@ -1085,7 +1110,11 @@ func (s *SubService) genHysteriaLink(inbound *model.Inbound, email string) strin
 	}
 
 	// No external proxy configured — fall back to the request host.
-	link := fmt.Sprintf("%s://%s@%s:%d", protocol, auth, s.address, inbound.Port)
+	linkHost, linkPort := s.address, inbound.Port
+	if addr, p, routed := s.routedShare(inbound); routed {
+		linkHost, linkPort = addr, p
+	}
+	link := fmt.Sprintf("%s://%s@%s:%d", protocol, auth, linkHost, linkPort)
 	url, _ := url.Parse(link)
 	q := url.Query()
 	for k, v := range params {
@@ -1114,7 +1143,7 @@ func (s *SubService) genAnytlsLink(inbound *model.Inbound, email string) string 
 	if clientIndex < 0 {
 		return ""
 	}
-	address := s.resolveInboundAddress(inbound)
+	address, sharePort := s.resolveInboundShare(inbound)
 	stream := unmarshalStreamSettings(inbound.StreamSettings)
 	// url.User pre-escapes, so a hand-typed password holding a '@' or a ':' still
 	// parses. Left raw it would make url.Parse fail, and every caller here ignores
@@ -1153,7 +1182,7 @@ func (s *SubService) genAnytlsLink(inbound *model.Inbound, email string) string 
 		)
 	}
 
-	link := fmt.Sprintf("anytls://%s@%s", userinfo, net.JoinHostPort(address, strconv.Itoa(inbound.Port)))
+	link := fmt.Sprintf("anytls://%s@%s", userinfo, net.JoinHostPort(address, strconv.Itoa(sharePort)))
 	return buildLinkWithParams(link, params, s.genRemark(inbound, email, ""))
 }
 
@@ -1287,8 +1316,9 @@ func (s *SubService) buildEndpointLinks(
 ) string {
 	externalProxies, _ := stream["externalProxy"].([]any)
 	if len(externalProxies) == 0 {
+		shareAddr, sharePort := s.resolveInboundShare(inbound)
 		return buildLinkWithParams(
-			makeLink(s.resolveInboundAddress(inbound), inbound.Port),
+			makeLink(shareAddr, sharePort),
 			params,
 			s.genRemark(inbound, email, ""),
 		)
@@ -1315,11 +1345,158 @@ func (s *SubService) buildEndpointLinks(
 	return strings.Join(links, "\n")
 }
 
+// subSortKey is an inbound's position in subscription output: its
+// configured SubSortIndex, with 0 (unset - and every row written before
+// the column existed) reading as 1.
+func subSortKey(ib *model.Inbound) int {
+	if ib.SubSortIndex == 0 {
+		return 1
+	}
+	return ib.SubSortIndex
+}
+
+// sortSubInbounds orders inbounds for subscription output: SubSortIndex
+// ascending, ties by id - the same order on every poll.
+func sortSubInbounds(inbounds []*model.Inbound) {
+	slices.SortStableFunc(inbounds, func(a, b *model.Inbound) int {
+		if ka, kb := subSortKey(a), subSortKey(b); ka != kb {
+			return ka - kb
+		}
+		return a.Id - b.Id
+	})
+}
+
+// excludeSubInbounds drops ExcludeFromSub inbounds from a subscription's
+// inbound set: no links and no usage contribution, as if the inbound did
+// not serve this subscription at all.
+func excludeSubInbounds(inbounds []*model.Inbound) []*model.Inbound {
+	out := make([]*model.Inbound, 0, len(inbounds))
+	for _, ib := range inbounds {
+		if !ib.ExcludeFromSub {
+			out = append(out, ib)
+		}
+	}
+	return out
+}
+
+// hwidBlocked reports whether this fetch's device puts the account over
+// its LimitHwid. No X-Hwid header, no limit configured, or a device that
+// is already recorded: never blocked. A brand-new device is recorded
+// only while within the limit - an over-cap record is withdrawn again,
+// so a rejected device never inflates the count it was rejected by.
+func (s *SubService) hwidBlocked(client *model.Client) bool {
+	hwid := strings.TrimSpace(s.hwid)
+	if hwid == "" || client.LimitHwid <= 0 {
+		return false
+	}
+	db := database.GetDB()
+	if db == nil {
+		return false
+	}
+	now := time.Now().UnixMilli()
+	res := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&xray.ClientHwid{
+		Email: client.Email, Hwid: hwid, FirstSeen: now, LastSeen: now,
+	})
+	if res.Error != nil {
+		// A write failure must not break subscriptions; it only weakens
+		// the cap for this fetch.
+		logger.Warning("hwid record failed:", res.Error)
+		return false
+	}
+	if res.RowsAffected > 0 {
+		var count int64
+		db.Model(&xray.ClientHwid{}).Where("email = ?", client.Email).Count(&count)
+		if count > int64(client.LimitHwid) {
+			db.Delete(&xray.ClientHwid{}, "email = ? AND hwid = ?", client.Email, hwid)
+			return true
+		}
+		return false
+	}
+	// Known device: refresh its last-seen stamp.
+	db.Model(&xray.ClientHwid{}).Where("email = ? AND hwid = ?", client.Email, hwid).Update("last_seen", now)
+	return false
+}
+
+// recordSubFetch stamps LastSubFetch on every account this fetch matched,
+// in one UPDATE: the fetch happened, whatever links it produced.
+func (s *SubService) recordSubFetch(emails []string) {
+	if len(emails) == 0 {
+		return
+	}
+	db := database.GetDB()
+	if db == nil {
+		return
+	}
+	if err := db.Model(&xray.ClientTraffic{}).Where("email IN ?", emails).
+		Update("last_sub_fetch", time.Now().UnixMilli()).Error; err != nil {
+		logger.Warning("subscription fetch stamp failed:", err)
+	}
+}
+
 func (s *SubService) resolveInboundAddress(inbound *model.Inbound) string {
 	if inbound.Listen == "" || inbound.Listen == "0.0.0.0" || inbound.Listen == "::" || inbound.Listen == "::0" {
 		return s.address
 	}
 	return inbound.Listen
+}
+
+// resolveInboundShare is the (address, port) a share link must advertise.
+// Identical to (resolveInboundAddress, inbound.Port) unless the inbound is
+// routed via a tunnel, in which case clients connect to the peer panel on
+// the tunnel's forwarded port and the tunnel streams them to this inbound.
+// Mirrored by Inbound.shareTarget in web/assets/js/model/inbound.js — the
+// copy-link button and the subscription URL must not disagree.
+func (s *SubService) resolveInboundShare(inbound *model.Inbound) (string, int) {
+	address := s.resolveInboundAddress(inbound)
+	port := inbound.Port
+	routed := false
+	if inbound.TunnelRouteId > 0 && inbound.TunnelRoutePort > 0 {
+		var tunnel model.TunnelPair
+		if err := database.GetDB().First(&tunnel, inbound.TunnelRouteId).Error; err == nil && tunnel.Enable {
+			port = inbound.TunnelRoutePort
+			routed = true
+			if host := service.TunnelShareHost(&tunnel); host != "" {
+				address = host
+			}
+		}
+	}
+	if !routed {
+		address = applyShareAddrStrategy(inbound, address)
+	}
+	return address, port
+}
+
+// applyShareAddrStrategy resolves the non-tunnel share host for an inbound:
+// "custom" advertises ShareAddr, "listen" pins the inbound's concrete
+// Listen, and "node" (plus anything unrecognized, and every row written
+// before the strategy column existed) keeps the legacy resolution the
+// caller computed. A tunnel route outranks the strategy entirely: its
+// whole point is that clients enter through the peer, not this panel.
+func applyShareAddrStrategy(inbound *model.Inbound, fallback string) string {
+	switch inbound.ShareAddrStrategy {
+	case "custom":
+		if inbound.ShareAddr != "" {
+			return inbound.ShareAddr
+		}
+	case "listen":
+		host := inbound.Listen
+		if host != "" && host != "0.0.0.0" && host != "::" && host != "::0" {
+			return host
+		}
+	}
+	return fallback
+}
+
+// routedShare is resolveInboundShare for the generators that address by the
+// request host (s.address) rather than the listen IP: it reports a share
+// target only when a tunnel route actually changes the answer, so those
+// generators stay byte-identical for direct inbounds.
+func (s *SubService) routedShare(inbound *model.Inbound) (string, int, bool) {
+	addr, port := s.resolveInboundShare(inbound)
+	if port == inbound.Port {
+		return "", 0, false
+	}
+	return addr, port, true
 }
 
 func findClientIndex(clients []model.Client, email string) int {

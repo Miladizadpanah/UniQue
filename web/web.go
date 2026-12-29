@@ -558,6 +558,9 @@ func (s *Server) startTask() {
 	if err := tunnel.DefaultManager().StartAll(); err != nil {
 		logger.Warning("tunnel engine start:", err)
 	}
+	// Approval handshakes whose poll goroutine died with a previous
+	// process get re-asked now, so a row cannot sit on "pending" forever.
+	(&service.TunnelService{}).ReaskPendingApprovals()
 	s.schedule.AddJob("@every 30s", job.NewTunnelWatchdogJob())
 
 	// Node heartbeat: the PUSH side of the same telemetry. This panel, when
@@ -634,6 +637,12 @@ func (s *Server) startTask() {
 	s.schedule.AddJob("@weekly", job.NewPeriodicTrafficResetJob("weekly"))
 	// Run once a month, midnight, first of month
 	s.schedule.AddJob("@monthly", job.NewPeriodicTrafficResetJob("monthly"))
+
+	// Day-specific monthly inbound resets and per-account automatic resets.
+	// Hourly cadence with an in-service "already reset today" stamp, so a
+	// panel that was off at midnight still fires on the right calendar day.
+	s.schedule.AddJob("@hourly", job.NewTrafficResetDayJob())
+	s.schedule.AddJob("@hourly", job.NewClientTrafficResetJob())
 
 	// Renew the managed TLS certificate when it comes due. This is the only renewal
 	// scheduler on the box: acme.sh's own cron is deliberately not installed, because

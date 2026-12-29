@@ -142,6 +142,20 @@ type AccountRow struct {
 	ExpiryTime int64  `json:"expiryTime"` // ms; negative = delayed start
 	Reset      int    `json:"reset"`
 	LimitIP    int    `json:"limitIp"`
+	// Upstream-parity account options (see model.Account), reported so the
+	// client form edits them without a second read. ResetCount and
+	// LastSubFetch are traffic-row state, filled from client_traffics below.
+	LimitHwid       int    `json:"limitHwid"`
+	TrafficReset    string `json:"trafficReset"`
+	TrafficResetDay int    `json:"trafficResetDay"`
+	ResetWeekday    int    `json:"resetWeekday"`
+	ResetMax        int    `json:"resetMax"`
+	ResetCount      int    `json:"resetCount"`
+	Group           string `json:"group"`
+	ForwardedPorts  string `json:"forwardedPorts"`
+	WgDeviceLimit   int    `json:"wgDeviceLimit"`
+	AdTag           string `json:"adTag"`
+	LastSubFetch    int64  `json:"lastSubFetch"`
 	// TgID is the Telegram chat the bot notifies. Reported so the Clients form can
 	// edit it without a second read; 0 means the account is not linked.
 	TgID int64 `json:"tgId"`
@@ -314,6 +328,11 @@ func (s *AccountService) ListAccounts(user *model.User, page, size int, search, 
 			SubID: account.SubID, Comment: account.Comment,
 			TotalGB: account.TotalGB, ExpiryTime: account.ExpiryTime,
 			Reset: account.Reset, LimitIP: account.LimitIP, TgID: account.TgID,
+			LimitHwid: account.LimitHwid, TrafficReset: account.TrafficReset,
+			TrafficResetDay: account.TrafficResetDay, ResetWeekday: account.ResetWeekday,
+			ResetMax: account.ResetMax, Group: account.Group,
+			ForwardedPorts: account.ForwardedPorts, WgDeviceLimit: account.WgDeviceLimit,
+			AdTag: account.AdTag,
 			SpeedLimitDown: account.SpeedLimitDown, SpeedLimitUp: account.SpeedLimitUp,
 			UserLimitOverride: account.UserLimitOverride,
 			Memberships:       mine, NodeMemberships: nodeMine,
@@ -346,6 +365,8 @@ func (s *AccountService) ListAccounts(user *model.User, page, size int, search, 
 			row.Enable = t.Enable
 			row.TotalGB = t.Total
 			row.ExpiryTime = t.ExpiryTime
+			row.ResetCount = t.ResetCount
+			row.LastSubFetch = t.LastSubFetch
 		}
 		createdAt[account.Id] = account.CreatedAt
 		rows = append(rows, row)

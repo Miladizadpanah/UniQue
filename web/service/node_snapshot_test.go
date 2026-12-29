@@ -130,23 +130,23 @@ func TestNodeSnapshotReportsPerMembershipLiveness(t *testing.T) {
 func TestNodeOnlineRejectsStaleStampEntirely(t *testing.T) {
 	resetNodeOnline(t)
 	now := time.Now().UnixMilli()
-	recordNodeOnline("fresh@example.com", 7, now-3*time.Minute.Milliseconds())
+	recordNodeOnline(3, "fresh@example.com", 7, now-3*time.Minute.Milliseconds())
 	// 40 hours ago: not online, and NOT a usable last-seen value either.
-	recordNodeOnline("stale@example.com", 7, now-int64(40)*int64(time.Hour))
+	recordNodeOnline(3, "stale@example.com", 7, now-int64(40)*int64(time.Hour))
 
 	emails, pairs := nodeOnlineSnapshot()
 	if len(emails) != 1 || emails[0] != "fresh@example.com" {
 		t.Errorf("online emails = %v, want only fresh@example.com", emails)
 	}
-	if len(pairs) != 1 || pairs[0] != "7:fresh@example.com" {
-		t.Errorf("online pairs = %v, want 7:fresh@example.com", pairs)
+	if len(pairs) != 1 || pairs[0] != "node:3:7:fresh@example.com" {
+		t.Errorf("online pairs = %v, want node:3:7:fresh@example.com", pairs)
 	}
 	// The stale account must not be in the windowed map at all.
 	if got, ok := nodeOnlineLast["stale@example.com"]; ok && got > now-int64(40)*int64(time.Hour) {
 		t.Errorf("stale account is represented as online: %d", got)
 	}
 	// A stale poll must not overwrite a fresh stamp either.
-	recordNodeOnline("fresh@example.com", 7, now-int64(40)*int64(time.Hour))
+	recordNodeOnline(3, "fresh@example.com", 7, now-int64(40)*int64(time.Hour))
 	if got := nodeOnlineLast["fresh@example.com"]; got < now-int64(3)*int64(time.Minute) {
 		t.Errorf("fresh stamp overwritten by stale poll: %d", got)
 	}

@@ -288,6 +288,9 @@
       links: rawLinks,
       host: data.host || '',
       lang: '',
+      // Active tab of the Sanaei-style tab bar (resolved in mounted).
+      subTab: '',
+      hasConfigFiles: false,
       viewportWidth: (typeof window !== 'undefined' ? window.innerWidth : 1024),
       // The page is always "as of now"; a static timestamp is enough for the
       // footer and it makes the page honest ("you are seeing data as of X").
@@ -301,6 +304,9 @@
       const sc = tpl ? tpl.getAttribute('data-subclash-url') : '';
       if (sj) this.app.subJsonUrl = sj;
       if (sc) this.app.subClashUrl = sc;
+      this.hasConfigFiles = !!(tpl && tpl.getAttribute('data-has-configs') === '1');
+      this.subTab = this.hasLinksTab ? 'links'
+        : (this.hasConfigsTab ? 'configs' : (this.hasAppsTab ? 'apps' : 'links'));
       drawQR(this.app.subUrl);
       try {
         const elJson = document.getElementById('qrcode-subjson');
@@ -381,6 +387,21 @@
       showQr() {
         return this.app.subUrl || this.app.subJsonUrl || this.app.subClashUrl;
       },
+      // Tab visibility mirrors the sections below: Links (QR + config files),
+      // Configs (individual links), Apps (install grid). The tab bar itself
+      // only renders when more than one tab exists.
+      hasLinksTab() {
+        return !!(this.app.subUrl || this.app.subJsonUrl || this.app.subClashUrl || this.hasConfigFiles);
+      },
+      hasConfigsTab() {
+        return this.links.length > 0;
+      },
+      hasAppsTab() {
+        return this.appGrid.length > 0;
+      },
+      visibleTabCount() {
+        return (this.hasLinksTab ? 1 : 0) + (this.hasConfigsTab ? 1 : 0) + (this.hasAppsTab ? 1 : 0);
+      },
       shadowrocketUrl() {
         const rawUrl = this.app.subUrl + '?flag=shadowrocket';
         const base64Url = btoa(rawUrl);
@@ -404,6 +425,7 @@
       }
     },
     methods: {
+      setSubTab(tab) { this.subTab = tab; },
       copy,
       copyAll,
       // Copy all three subscription URLs (sub, JSON, Clash) as one block.

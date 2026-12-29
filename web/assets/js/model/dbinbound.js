@@ -26,6 +26,20 @@ class DBInbound {
         // columns' own defaults so an Add form starts on the same values a fresh row gets.
         this.ipLimit = 0;
         this.ipLimitStrategy = "reject";
+        // Tunnel route: the tunnel this inbound's clients enter through and
+        // its forwarded port (0 = direct). Declared for the same reason as
+        // ipLimit above; tunnelShareHost is the server-resolved peer host
+        // (read-only here, filled by the panel when it lists inbounds).
+        this.tunnelRouteId = 0;
+        this.tunnelRoutePort = 0;
+        this.tunnelShareHost = "";
+        this.trafficResetDay = 0;
+        this.preserveClientTraffic = false;
+        this.shareAddrStrategy = 'node';
+        this.shareAddr = '';
+        this.subSortIndex = 0;
+        this.excludeFromSub = false;
+        this.disableFlow = false;
 
         this.listen = "";
         this.port = 0;
@@ -170,6 +184,16 @@ class DBInbound {
             tag: this.tag,
             sniffing: sniffing,
             clientStats: this.clientStats,
+            tunnelRouteId: this.tunnelRouteId,
+            tunnelRoutePort: this.tunnelRoutePort,
+            tunnelShareHost: this.tunnelShareHost,
+            trafficResetDay: this.trafficResetDay || 0,
+            preserveClientTraffic: !!this.preserveClientTraffic,
+            shareAddrStrategy: this.shareAddrStrategy || 'node',
+            shareAddr: this.shareAddr || '',
+            subSortIndex: this.subSortIndex || 0,
+            excludeFromSub: !!this.excludeFromSub,
+            disableFlow: !!this.disableFlow,
         };
 
         this._cachedInbound = Inbound.fromJson(config);

@@ -65,7 +65,12 @@ jobs:
             echo "::error::the test step produced no log (build failure before any test ran)"
             exit 1
           fi
-          grep -E '^(--- FAIL|FAIL[[:space:]]|panic:|# )' go-test.log > failures.txt || true
+          # FAIL headers PLUS the indented detail lines that follow them
+          # (t.Errorf output), so the annotation carries the message, not
+          # just the test name. Without this a failure is a name with no
+          # reason, readable only from the raw log.
+          awk '/^(--- FAIL|panic:)/{p=1; n=0; print; next} p && /^[ \t]/{if (n<5) {print; n++}; next} p && /^(=== RUN|--- PASS|FAIL[ \t]|ok[ \t])/{p=0} p{print}' go-test.log > failures.txt || true
+          grep -E '^(FAIL[[:space:]]|# )' go-test.log >> failures.txt || true
           {
             echo "### Test failures"
             echo '```'

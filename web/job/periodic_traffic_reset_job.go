@@ -37,14 +37,26 @@ func (j *PeriodicTrafficResetJob) Run() {
 	resetCount := 0
 
 	for _, inbound := range inbounds {
+		// Day-configured monthly inbounds belong to TrafficResetDayJob;
+		// resetting them here on the monthly cron's day as well would
+		// zero them twice in one month.
+		if j.period == Period("monthly") && inbound.TrafficResetDay > 0 {
+			continue
+		}
 		resetInboundErr := j.inboundService.ResetInboundTraffic(inbound.Id)
 		if resetInboundErr != nil {
 			logger.Warning("Failed to reset traffic for inbound", inbound.Id, ":", resetInboundErr)
 		}
 
-		resetClientErr := j.inboundService.ResetAllClientTraffics(inbound.Id)
-		if resetClientErr != nil {
-			logger.Warning("Failed to reset traffic for all users of inbound", inbound.Id, ":", resetClientErr)
+		// PreserveClientTraffic: this SCHEDULED reset keeps the client
+		// counters; those accounts reset on their own schedules (or by
+		// hand, which is never preserved against).
+		var resetClientErr error
+		if !inbound.PreserveClientTraffic {
+			resetClientErr = j.inboundService.ResetAllClientTraffics(inbound.Id)
+			if resetClientErr != nil {
+				logger.Warning("Failed to reset traffic for all users of inbound", inbound.Id, ":", resetClientErr)
+			}
 		}
 
 		if resetInboundErr == nil && resetClientErr == nil {

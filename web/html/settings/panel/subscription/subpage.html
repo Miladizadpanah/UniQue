@@ -18,19 +18,14 @@
  *  (tokens.css / light & dark themes). Every class is scoped under
  *  .sub-page so the panel UI is untouched.
  *
- *  What it shows, top to bottom:
- *    1. Brand row (logo + panel name + a floating theme switch)
- *    2. Identity hero: subscriber name, ID chip, status pill, live ring
- *    3. Quota progress bar with used / remaining / total labels
- *    4. Stat grid — a permanent 2x2: down / up, then last online / expiry
- *      (two wide boxes, so a date and its time are never clipped; dates render
- *      on the Shamsi calendar by default)
- *    5. One action: copy the subscription URL
- *    6. Individual link rows (tap to copy) with protocol + server label
- *    7. Config-file pills (OpenVPN / WireGuard / GRE, when applicable)
- *    8. QR grid: Sub / Sub-JSON / Clash (v-show keeps canvases warm)
- *    9. App install grid (V2Box, V2RayNG, Sing-box, Shadowrocket, ...)
- *   10. Footer: panel version, updated-at stamp
+ *  Layout (Sanaei-style): ONE centered card holds everything - brand row,
+ *  a gradient identity hero with the live usage ring, the quota bar, the
+ *  permanent 2x2 stat grid (two wide boxes, so a date and its time are
+ *  never clipped; dates render on the Shamsi calendar by default), the
+ *  copy-subscription action, and a tab bar over three panes:
+ *    Links   = QR grid (Sub / Sub-JSON / Clash) + config-file pills
+ *    Configs = individual link rows (tap to copy) with protocol badges
+ *    Apps    = install grid (V2Box, V2RayNG, Sing-box, Shadowrocket, ...)
  *
  *  QR canvases stay in the DOM (v-show, not v-if) because QRious binds
  *  them once at mount.
@@ -699,6 +694,97 @@
 .sub-page[dir="rtl"] .sub-hero-id { direction: ltr; }
 .sub-page[dir="rtl"] .sub-ring-label { direction: ltr; }
 
+/* ========================================================================
+ *  Sanaei-style single-card shell + tabs. Appended last on purpose: these
+ *  rules restyle the card-stack layout above into one centered card with
+ *  flat sections and a tab bar (specificity .sub-page .sub-wrap .x beats
+ *  the per-breakpoint card rules).
+ * ======================================================================== */
+.sub-page .sub-wrap {
+  max-width: 720px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: var(--shadow-lg, 0 18px 50px rgba(15, 23, 42, 0.16));
+  overflow: hidden;
+  gap: 0;
+}
+.sub-page .sub-wrap .sub-brand { padding: var(--sp-4) var(--sp-5) var(--sp-3); }
+.sub-page .sub-wrap .sub-hero { border-radius: 0; }
+.sub-page .sub-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-4) var(--sp-5) var(--sp-5);
+  min-width: 0;
+}
+.sub-page .sub-wrap .sub-quota { padding: 0; }
+.sub-page .sub-wrap .sub-stat { background: var(--surface-2); }
+.sub-page .sub-wrap .sub-footer {
+  border-top: 1px solid var(--border);
+  padding: var(--sp-3) var(--sp-4);
+}
+.sub-page .sub-section { min-width: 0; }
+.sub-page .sub-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
+/* --- tab bar: Sanaei's underline tabs, on this page's tokens ----------- */
+.sub-page .sub-tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sub-page .sub-tabs::-webkit-scrollbar { display: none; }
+.sub-page .sub-tab {
+  appearance: none;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  padding: 10px 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.sub-page .sub-tab:hover { color: var(--accent); }
+.sub-page .sub-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.sub-page .sub-tab .anticon { font-size: 15px; }
+.sub-page .sub-tab-count {
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: var(--fw-bold);
+  line-height: 18px;
+  text-align: center;
+}
+
+@media (min-width: 900px) {
+  .sub-page .sub-wrap { max-width: 880px; }
+}
+@media (max-width: 576px) {
+  .sub-page .sub-wrap .sub-brand { padding: var(--sp-3) var(--sp-3) var(--sp-2); }
+  .sub-page .sub-body { padding: var(--sp-3) var(--sp-3) var(--sp-4); }
+}
+@media (max-width: 400px) {
+  .sub-page .sub-body { padding: var(--sp-2) var(--sp-2) var(--sp-3); }
+}
+
 </style>
 {{ template "page/head_end" .}}
 
@@ -768,9 +854,11 @@
       </div>
     </div>
 
+    <div class="sub-body">
+
     <!-- Quota progress bar. The server hands pre-formatted strings; the
          "Remained" stat only exists for capped accounts. -->
-    <div class="sub-card sub-quota" :class="{ 'is-unlimited': isUnlimited }">
+    <div class="sub-section sub-quota" :class="{ 'is-unlimited': isUnlimited }">
       <div class="sub-card-head">
         <span class="sub-card-title"><a-icon type="database"></a-icon>{{ i18n "subscription.quota" }}</span>
       </div>
@@ -824,35 +912,33 @@
       </a>
     </div>
 
-    <!-- Individual node links: tap a row to copy it, or grab the whole list.
-         The badge carries the protocol in 4 uppercase letters so a glance
-         reads "VLESS · node-2" instead of a 300-char URI. On a wide screen
-         the rows flow into two columns (see .sub-link-list) so the card does
-         not become a long single ribbon. -->
-    <div class="sub-card" v-if="links.length">
-      <div class="sub-card-head">
-        <span class="sub-card-title"><a-icon type="link"></a-icon>{{ i18n "subscription.individualLinks" }} ([[ links.length ]])</span>
-        <a-button v-if="links.length > 1" type="primary" size="small" icon="copy" @click="copyAll()">
-          {{ i18n "subscription.copyAll" }}
-        </a-button>
-      </div>
-      <div class="sub-link-list">
-        <div class="sub-link-row" v-for="(link, idx) in links" :key="idx" @click="copy(link)"
-          :title="link">
-          <span class="sub-link-badge">[[ protocolBadge(link) ]]</span>
-          <div class="sub-link-host">
-            <span class="sub-link-name">[[ linkName(link, idx) ]]</span>
-            <span class="sub-link-url">[[ link ]]</span>
-          </div>
-          <a-icon class="sub-link-copy" type="copy"></a-icon>
-        </div>
-      </div>
+    <!-- Sanaei-style tab bar over the three panes below. The bar only
+         renders when more than one pane has content; a single-pane page
+         shows that pane directly (visibleTabCount <= 1 in the v-shows). -->
+    <div class="sub-tabs" v-if="visibleTabCount > 1">
+      <button type="button" class="sub-tab" v-if="hasLinksTab"
+        :class="{ active: subTab === 'links' }" @click="setSubTab('links')">
+        <a-icon type="link"></a-icon>
+        <span>{{ i18n "subscription.tabLinks" }}</span>
+      </button>
+      <button type="button" class="sub-tab" v-if="hasConfigsTab"
+        :class="{ active: subTab === 'configs' }" @click="setSubTab('configs')">
+        <a-icon type="unordered-list"></a-icon>
+        <span>{{ i18n "subscription.tabConfigs" }}</span>
+        <span class="sub-tab-count">[[ links.length ]]</span>
+      </button>
+      <button type="button" class="sub-tab" v-if="hasAppsTab"
+        :class="{ active: subTab === 'apps' }" @click="setSubTab('apps')">
+        <a-icon type="appstore"></a-icon>
+        <span>{{ i18n "subscription.tabApps" }}</span>
+      </button>
     </div>
 
+    <div class="sub-pane" v-show="visibleTabCount <= 1 || subTab === 'links'">
     <!-- QR codes. The main subscription QR is the tap-to-copy hero QR; the JSON
          and Clash QRs appear when those formats are enabled. v-show keeps the
          canvases in the DOM for QRious. -->
-    <div class="sub-card" v-show="showQr">
+    <div class="sub-section" v-show="showQr">
       <div class="sub-card-head">
         <span class="sub-card-title"><a-icon type="qrcode"></a-icon>{{ i18n "subscription.scanToInstall" }}</span>
       </div>
@@ -881,7 +967,7 @@
     <!-- Config-file downloads: protocols that cannot be handed over as a link
          (OpenVPN, WireGuard/AmneziaWG, GRE) deliver their profile instead. -->
     {{ if .configs }}
-    <div class="sub-card">
+    <div class="sub-section">
       <div class="sub-card-head">
         <span class="sub-card-title"><a-icon type="file-text"></a-icon>{{ i18n "subscription.configFiles" }}</span>
       </div>
@@ -895,10 +981,39 @@
       </div>
     </div>
     {{ end }}
+    </div>
+
+    <!-- Individual node links: tap a row to copy it, or grab the whole list.
+         The badge carries the protocol in 4 uppercase letters so a glance
+         reads "VLESS · node-2" instead of a 300-char URI. On a wide screen
+         the rows flow into two columns (see .sub-link-list) so the card does
+         not become a long single ribbon. -->
+    <div class="sub-pane" v-if="links.length" v-show="visibleTabCount <= 1 || subTab === 'configs'">
+      <div class="sub-section">
+      <div class="sub-card-head">
+        <span class="sub-card-title"><a-icon type="link"></a-icon>{{ i18n "subscription.individualLinks" }} ([[ links.length ]])</span>
+        <a-button v-if="links.length > 1" type="primary" size="small" icon="copy" @click="copyAll()">
+          {{ i18n "subscription.copyAll" }}
+        </a-button>
+      </div>
+      <div class="sub-link-list">
+        <div class="sub-link-row" v-for="(link, idx) in links" :key="idx" @click="copy(link)"
+          :title="link">
+          <span class="sub-link-badge">[[ protocolBadge(link) ]]</span>
+          <div class="sub-link-host">
+            <span class="sub-link-name">[[ linkName(link, idx) ]]</span>
+            <span class="sub-link-url">[[ link ]]</span>
+          </div>
+          <a-icon class="sub-link-copy" type="copy"></a-icon>
+        </div>
+      </div>
+    </div>
+    </div>
 
     <!-- App installs: the same deep links the panel has always offered, in a
          card grid detected from the visitor's user agent. -->
-    <div class="sub-card" v-if="appGrid.length">
+    <div class="sub-pane" v-if="appGrid.length" v-show="visibleTabCount <= 1 || subTab === 'apps'">
+      <div class="sub-section">
       <div class="sub-card-head">
         <span class="sub-card-title"><a-icon type="appstore"></a-icon>{{ i18n "subscription.installApps" }}</span>
       </div>
@@ -913,6 +1028,9 @@
         </a>
       </div>
     </div>
+    </div>
+
+    </div><!-- /sub-body -->
 
     <!-- Footer: the panel version (so a customer can tell their server is on the
          release the operator advertised) and the stamp the server wrote. -->
@@ -929,7 +1047,7 @@
   data-download="{{ .download }}" data-upload="{{ .upload }}" data-used="{{ .used }}" data-total="{{ .total }}"
   data-remained="{{ .remained }}" data-expire="{{ .expire }}" data-expire-delay="{{ .expireDelayDays }}" data-lastonline="{{ .lastOnline }}"
   data-downloadbyte="{{ .downloadByte }}" data-uploadbyte="{{ .uploadByte }}" data-totalbyte="{{ .totalByte }}"
-  data-datepicker="{{ .datepicker }}" data-host="{{ .host }}"></template>
+  data-datepicker="{{ .datepicker }}" data-host="{{ .host }}" data-has-configs="{{ if .configs }}1{{ end }}"></template>
 <textarea id="subscription-links" style="display:none">{{ range .result }}{{ . }}
 {{ end }}</textarea>
 

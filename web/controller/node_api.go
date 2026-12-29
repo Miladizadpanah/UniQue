@@ -37,6 +37,7 @@ func NewNodeAPIController(g *gin.RouterGroup) *NodeAPIController {
 		inboundService: service.InboundService{},
 		settingService: service.SettingService{},
 		nodeService:    service.NodeService{},
+		tunnelService:  service.TunnelService{},
 	}
 	a.initRouter(g)
 	return a
@@ -88,6 +89,11 @@ func (a *NodeAPIController) initRouter(g *gin.RouterGroup) {
 	// pending request must not need re-approval.
 	gp.POST("/tunnels/request", a.tunnelRequest)
 	gp.GET("/tunnels/request/:id", a.tunnelRequestStatus)
+	// Peer-synced forwarded-port maps: when the requester pins an inbound to
+	// one of this tunnel's ports, it pushes the delta here so this half's
+	// listener binds the same port. Same trust shape as the request route
+	// (node token admits, the tunnel's own shared token must also match).
+	gp.POST("/tunnels/ports", a.tunnelPorts)
 
 	writes := gp.Group("", a.approvalGate)
 	writes.POST("/inbounds", a.createInbound)
@@ -617,6 +623,28 @@ func (a *NodeAPIController) tunnelRequestStatus(c *gin.Context) {
 		return
 	}
 	jsonObj(c, req.ScrubToken(), nil)
+}
+
+// tunnelPorts applies a peer-synced forwarded-port delta to the named
+// tunnel on this panel (see TunnelService.UpsertTunnelPorts). The body
+// carries the tunnel's shared token; it is verified against the row before
+// anything changes.
+func (a *NodeAPIController) tunnelPorts(c *gin.Context) {
+	var body struct {
+		Name    string                `json:"name" form:"name"`
+		Token   string                `json:"token" form:"token"`
+		Upserts []model.TunnelPortMap `json:"upserts" form:"upserts"`
+		Removes []model.TunnelPortMap `json:"removes" form:"removes"`
+	}
+	if err := c.ShouldBind(&body); err != nil || strings.TrimSpace(body.Name) == "" {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("the tunnel name is required"))
+		return
+	}
+	if err := a.tunnelService.UpsertTunnelPorts(body.Name, body.Token, body.Upserts, body.Removes); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	jsonObj(c, gin.H{"name": body.Name}, nil)
 }
 
 // traffic is the node's live core statistics, read from THIS panel's own core.

@@ -1,7 +1,11 @@
 package controller
 
 import (
+	"bytes"
+	"crypto/subtle"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -94,6 +98,18 @@ func (a *NodeAPIController) initRouter(g *gin.RouterGroup) {
 	// listener binds the same port. Same trust shape as the request route
 	// (node token admits, the tunnel's own shared token must also match).
 	gp.POST("/tunnels/ports", a.tunnelPorts)
+
+	// The node-free tunnel peer API: the SAME handlers, but authenticated by
+	// the tunnel's own shared token instead of this panel's node token (see
+	// tunnelPeerGate). Two panels that were never paired as nodes can ask
+	// each other for tunnel halves, poll the decision and sync forwarded
+	// ports with nothing but the tunnel address and its token. The legacy
+	// node-token routes above stay for callers still configured with a peer
+	// node token.
+	tp := g.Group("/panel/tunnelpeer", a.tunnelPeerGate)
+	tp.POST("/tunnels/request", a.tunnelRequest)
+	tp.GET("/tunnels/request/:id", a.tunnelRequestStatus)
+	tp.POST("/tunnels/ports", a.tunnelPorts)
 
 	writes := gp.Group("", a.approvalGate)
 	writes.POST("/inbounds", a.createInbound)
@@ -290,6 +306,103 @@ func (a *NodeAPIController) tokenGate(c *gin.Context) {
 		return
 	}
 	c.Next()
+}
+
+// tunnelPeerGate is the node-free credential for the tunnel peer API: the
+// caller proves it holds the tunnel's shared token, and nothing else — no
+// node pairing, no node token, no hub approval. A tunnel between two panels
+// that were never federated as nodes must still be able to ask, poll and
+// sync ports, and the shared token is the one secret both ends provably
+// hold. What the proof attaches to, per route:
+//
+//   - POST /tunnels/request: the header token must equal the token the
+//     request proposes. Before approval there is no tunnel row here to
+//     match against, so this is a proof of possession of the very secret
+//     being handed over (the request self-certifies: whoever files it knows
+//     the token the half would be built with). The operator approval in
+//     DecideTunnelRequest stays the human gate that actually builds a half.
+//   - GET /tunnels/request/:id: the header token must equal the token
+//     stored on that request row (the same row the status handler then
+//     ownership-checks by requester name).
+//   - POST /tunnels/ports: header and body tokens must both equal the
+//     named tunnel's token on this panel (the handler's service call
+//     re-checks the body token, so the gate is defence in depth).
+func (a *NodeAPIController) tunnelPeerGate(c *gin.Context) {
+	presented := strings.TrimSpace(c.GetHeader("X-Tunnel-Token"))
+	if presented == "" {
+		c.AbortWithStatus(http.StatusUnauthorized)
+		return
+	}
+	// The requester identity rides X-Hub-Name as on every peer call; publish
+	// it as "hubName" so the shared handlers read it the same way the
+	// approval gate provides it on the legacy node routes.
+	c.Set("hubName", strings.TrimSpace(c.GetHeader("X-Hub-Name")))
+	switch {
+	case strings.HasSuffix(c.FullPath(), "/tunnels/ports"):
+		body, ok := readAndRestoreBody(c)
+		if !ok {
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
+		var b struct {
+			Name  string `json:"name"`
+			Token string `json:"token"`
+		}
+		if err := json.Unmarshal(body, &b); err != nil || strings.TrimSpace(b.Name) == "" {
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
+		var tun model.TunnelPair
+		if err := database.GetDB().Where("name = ?", strings.TrimSpace(b.Name)).First(&tun).Error; err != nil {
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(presented), []byte(b.Token)) != 1 ||
+			subtle.ConstantTimeCompare([]byte(b.Token), []byte(tun.Token)) != 1 {
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
+	case c.Request.Method == http.MethodGet:
+		id, err := strconv.Atoi(c.Param("id"))
+		if err != nil || id <= 0 {
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
+		req, err := a.tunnelService.GetTunnelRequest(id)
+		if err != nil || subtle.ConstantTimeCompare([]byte(presented), []byte(req.Token)) != 1 {
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
+	default:
+		body, ok := readAndRestoreBody(c)
+		if !ok {
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
+		var b struct {
+			Token string `json:"token"`
+		}
+		if err := json.Unmarshal(body, &b); err != nil ||
+			subtle.ConstantTimeCompare([]byte(presented), []byte(strings.TrimSpace(b.Token))) != 1 {
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
+	}
+	c.Next()
+}
+
+// readAndRestoreBody buffers a request body capped at 1 MiB and puts it back
+// for the handler's own bind. The gate needs two fields (name/token) before
+// the handler runs; without restoring, the handler would bind an empty body.
+func readAndRestoreBody(c *gin.Context) ([]byte, bool) {
+	if c.Request.Body == nil {
+		return nil, false
+	}
+	data, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
+	_ = c.Request.Body.Close()
+	c.Request.Body = io.NopCloser(bytes.NewReader(data))
+	c.Request.ContentLength = int64(len(data))
+	return data, err == nil
 }
 
 // routeScopeForPath answers "which scope bit does this route require" —

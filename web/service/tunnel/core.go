@@ -261,12 +261,67 @@ func openTransport(ctx context.Context, t *model.TunnelPair, isServer bool) (net
 			return nil, err
 		}
 		return &wsConn{ws: ws}, nil
+	case model.TunnelTransportStealth:
+		raw, err := net.Dial("tcp", target)
+		if err != nil {
+			return nil, err
+		}
+		nc, err := stealthClientConn(raw, t.Token)
+		if err != nil {
+			raw.Close()
+			return nil, err
+		}
+		return &lockedConn{Conn: nc}, nil
+	case model.TunnelTransportTCPMux:
+		raw, err := net.Dial("tcp", target)
+		if err != nil {
+			return nil, err
+		}
+		mc, err := muxClientConn(raw)
+		if err != nil {
+			raw.Close()
+			return nil, err
+		}
+		return &lockedConn{Conn: mc}, nil
+	case model.TunnelTransportWSMux:
+		u := "ws://" + target + "/tunnel"
+		ws, _, err := websocket.DefaultDialer.DialContext(ctx, u, nil)
+		if err != nil {
+			return nil, err
+		}
+		mc, err := muxClientConn(&wsConn{ws: ws})
+		if err != nil {
+			ws.Close()
+			return nil, err
+		}
+		return &lockedConn{Conn: mc}, nil
+	case model.TunnelTransportWSSMux:
+		u := "wss://" + target + "/tunnel"
+		dialer := websocket.Dialer{TLSClientConfig: tlsClientConfig(t.TLSFingerprint)}
+		ws, _, err := dialer.DialContext(ctx, u, nil)
+		if err != nil {
+			return nil, err
+		}
+		mc, err := muxClientConn(&wsConn{ws: ws})
+		if err != nil {
+			ws.Close()
+			return nil, err
+		}
+		return &lockedConn{Conn: mc}, nil
+	case model.TunnelTransportKCP:
+		return kcpDial(target, t.Token, t.Tuning)
+	case model.TunnelTransportQUIC:
+		qc, err := quicDial(ctx, target)
+		if err != nil {
+			return nil, err
+		}
+		return &lockedConn{Conn: qc}, nil
 	case model.TunnelTransportUDP:
 		// UDP is a DATA transport, not a control transport. The stream
 		// relay already supports UDP map rows over the framed TCP/WS
 		// control channel, so a UDP control carrier is intentionally not
 		// accepted as a standalone tunnel.
-		return nil, errors.New("udp is a forwarded-port mode, not a standalone tunnel transport; use tcp, tcp-tls, ws, or wss")
+		return nil, errors.New("udp is a forwarded-port mode, not a standalone tunnel transport; use tcp, tcp-tls, stealth, tcpmux, ws, wss, wsmux, wssmux, kcp, or quic")
 	}
 	return nil, fmt.Errorf("unknown transport %q", t.Transport)
 }
@@ -482,6 +537,32 @@ func (l *lockedListener) Accept() (net.Conn, error) {
 func (l *lockedListener) Close() error   { return l.listener.Close() }
 func (l *lockedListener) Addr() net.Addr { return l.listener.Addr() }
 
+// upgradeListener adapts a listener whose accepted connections need one
+// upgrade step before they are usable carriers: a Noise handshake (stealth),
+// a smux session (the mux carriers), or preset tuning on a KCP session. A
+// failed upgrade closes the raw connection and surfaces as the Accept error,
+// exactly like a failed TLS handshake on the -tls carriers.
+type upgradeListener struct {
+	inner   net.Listener
+	upgrade func(net.Conn) (net.Conn, error)
+}
+
+func (l *upgradeListener) Accept() (net.Conn, error) {
+	raw, err := l.inner.Accept()
+	if err != nil {
+		return nil, err
+	}
+	c, err := l.upgrade(raw)
+	if err != nil {
+		raw.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+func (l *upgradeListener) Close() error   { return l.inner.Close() }
+func (l *upgradeListener) Addr() net.Addr { return l.inner.Addr() }
+
 // listenTransport accepts one control connection on the server role: the
 // matching half of openTransport. WebSocket carriers upgrade over HTTP, TLS
 // carriers load the panel's own certificate pair, and plain TCP is returned
@@ -510,6 +591,35 @@ func listenTransport(ln net.Listener, t *model.TunnelPair, files TLSFiles) (net.
 		cfg := tlsServerConfig(cert)
 		cfg.NextProtos = []string{"http/1.1"}
 		return newWSListener(tls.NewListener(ln, cfg)), func() {}, nil
+
+	case model.TunnelTransportStealth:
+		return &lockedListener{listener: &upgradeListener{inner: ln, upgrade: func(raw net.Conn) (net.Conn, error) {
+			return stealthServerConn(raw, t.Token)
+		}}}, func() {}, nil
+
+	case model.TunnelTransportTCPMux:
+		return &lockedListener{listener: &upgradeListener{inner: ln, upgrade: muxServerUpgrade}}, func() {}, nil
+
+	case model.TunnelTransportWSMux:
+		return &lockedListener{listener: &upgradeListener{inner: newWSListener(ln), upgrade: muxServerUpgrade}}, func() {}, nil
+
+	case model.TunnelTransportWSSMux:
+		cert, err := tls.LoadX509KeyPair(files.CertFile, files.KeyFile)
+		if err != nil {
+			return nil, nil, fmt.Errorf("tunnel WSSMUX certificate: %w", err)
+		}
+		cfg := tlsServerConfig(cert)
+		cfg.NextProtos = []string{"http/1.1"}
+		wsLn := newWSListener(tls.NewListener(ln, cfg))
+		return &lockedListener{listener: &upgradeListener{inner: wsLn, upgrade: muxServerUpgrade}}, func() {}, nil
+
+	case model.TunnelTransportKCP:
+		return &lockedListener{listener: &upgradeListener{inner: ln, upgrade: kcpSessionUpgrade(t.Tuning)}}, func() {}, nil
+
+	case model.TunnelTransportQUIC:
+		// ln is already the QUIC listener adapted to net.Listener (see
+		// runServerOne): one accepted stream per QUIC connection.
+		return &lockedListener{listener: ln}, func() {}, nil
 	}
 	return nil, nil, fmt.Errorf("unknown transport %q", t.Transport)
 }

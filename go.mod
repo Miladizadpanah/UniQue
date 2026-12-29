@@ -84,7 +84,7 @@ require (
 	github.com/prometheus/common v0.72.0 // indirect
 	github.com/prometheus/procfs v0.22.0 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
-	github.com/quic-go/quic-go v0.59.0 // indirect
+	github.com/quic-go/quic-go v0.59.0
 	github.com/refraction-networking/utls v1.8.3-0.20260301010127-aa6edf4b11af // indirect
 	github.com/rogpeppe/go-internal v1.14.1 // indirect
 	github.com/sagernet/sing v0.8.9 // indirect
@@ -113,4 +113,20 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 	gvisor.dev/gvisor v0.0.0-20260122175437-89a5d21be8f0 // indirect
 	lukechampine.com/blake3 v1.4.1 // indirect
+)
+
+require (
+	github.com/flynn/noise v1.1.0
+	github.com/klauspost/reedsolomon v1.14.2
+	github.com/pkg/errors v0.9.1
+	github.com/xtaci/kcp-go/v5 v5.6.72
+	github.com/xtaci/smux v1.5.57
+)
+
+replace (
+	github.com/flynn/noise => ./thirdparty/noise
+	github.com/klauspost/reedsolomon => ./thirdparty/reedsolomon
+	github.com/pkg/errors => ./thirdparty/pkg-errors
+	github.com/xtaci/kcp-go/v5 => ./thirdparty/kcp-go
+	github.com/xtaci/smux => ./thirdparty/smux
 )

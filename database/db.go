@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/config"
@@ -25,6 +26,7 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+	"gorm.io/gorm/schema"
 )
 
 var db *gorm.DB
@@ -49,8 +51,12 @@ const (
 	defaultPassword = "admin"
 )
 
-func initModels() error {
-	models := []any{
+// allModels is every table the panel owns, in migration order. Kept as one
+// list so tests can assert schema invariants (e.g. every NOT NULL column
+// carries a default — see modernizeLegacyColumns) over exactly the set the
+// migrator runs.
+func allModels() []any {
+	return []any{
 		&model.User{},
 		&model.Inbound{},
 		&model.InboundAccess{},
@@ -118,11 +124,83 @@ func initModels() error {
 		&model.HistoryOfSeeders{},
 		&model.CustomGeoResource{},
 	}
-	for _, model := range models {
-		if err := db.AutoMigrate(model); err != nil {
-			log.Printf("Error auto migrating model: %v", err)
+}
+
+func initModels() error {
+	for _, model := range allModels() {
+		if err := migrateModel(model); err != nil {
+			log.Printf("Error auto migrating model %T: %v", model, err)
 			return err
 		}
+	}
+	return nil
+}
+
+// migrateModel migrates ONE table, and never lets a schema gap stop the
+// panel from booting.
+//
+// The failure this exists for: importing a backup taken on an OLDER panel
+// (a Sanaei 3x-ui database is the reported case). Some columns this panel
+// added since are NOT NULL; SQLite refuses ADD COLUMN ... NOT NULL without
+// a non-null DEFAULT on a table that already has rows ("Cannot add a NOT
+// NULL column with default value NULL"), AutoMigrate fails, and the whole
+// boot/import dies over one column while the rest of the schema is fine.
+//
+// The contract now: every NOT NULL field in every model carries a default
+// (asserted by TestEveryNotNullColumnHasADefault), which makes the plain
+// AutoMigrate path safe. If a future column regresses anyway — or the gap
+// is a column GORM will not ADD for another SQLite reason — fall back to
+// adding the missing columns nullable (always legal), then retry
+// AutoMigrate for indexes/types. A still-failing retry (e.g. a unique index
+// that cannot be built over backfilled defaults) is logged loudly and
+// tolerated: a panel that boots with one missing index serves its data; a
+// panel that refuses to boot serves nothing.
+func migrateModel(model any) error {
+	if err := db.AutoMigrate(model); err == nil {
+		return nil
+	} else {
+		log.Printf("auto migrate of %T failed (%v); falling back to additive column migration", model, err)
+	}
+	if !db.Migrator().HasTable(model) {
+		// The table does not exist and CREATE TABLE failed: there is no
+		// additive fallback for a missing table, so surface the error.
+		return db.Migrator().CreateTable(model)
+	}
+	if err := addMissingColumns(model); err != nil {
+		return err
+	}
+	if err := db.AutoMigrate(model); err != nil {
+		log.Printf("WARNING: model %T migrated additively but not perfectly (%v); continuing — indexes/types may lag the model until a later boot completes them", model, err)
+	}
+	return nil
+}
+
+// addMissingColumns adds every column the model declares but the table
+// lacks, with plain nullable DDL (no NOT NULL, no UNIQUE, no DEFAULT — the
+// only ADD COLUMN shapes SQLite always accepts on a populated table).
+// Existing columns are never touched.
+func addMissingColumns(model any) error {
+	sch, err := schema.Parse(model, &sync.Map{}, db.NamingStrategy)
+	if err != nil {
+		return err
+	}
+	cols, err := db.Migrator().ColumnTypes(sch.Table)
+	if err != nil {
+		return err
+	}
+	existing := make(map[string]bool, len(cols))
+	for _, c := range cols {
+		existing[c.Name()] = true
+	}
+	for dbName, field := range sch.FieldsByDBName {
+		if existing[dbName] {
+			continue
+		}
+		ddl := "ALTER TABLE " + sch.Table + " ADD COLUMN " + dbName + " " + db.Dialector.DataTypeOf(field)
+		if err := db.Exec(ddl).Error; err != nil {
+			return fmt.Errorf("add missing column %s.%s: %w", sch.Table, dbName, err)
+		}
+		log.Printf("database: added missing column %s.%s (legacy schema bring-up)", sch.Table, dbName)
 	}
 	return nil
 }
@@ -776,6 +854,13 @@ func InitDB(dbPath string) error {
 	tunnelSnapshot := snapshotTunnelRows()
 
 	if err := initModels(); err != nil {
+		// Leave NO half-open handle behind. The global pointed at a database
+		// whose migration just failed (the import path swaps files under it);
+		// keeping it meant the panel went on reading/writing the imported
+		// file by inode while the path held the restored fallback — and the
+		// failed attempt's WAL beside the fallback file then surfaced at the
+		// next boot as "database disk image is malformed".
+		_ = CloseDB()
 		return err
 	}
 	restoreTunnelRowsIfLost(tunnelSnapshot)
@@ -784,10 +869,12 @@ func InitDB(dbPath string) error {
 
 	isUsersEmpty, err := isTableEmpty("users")
 	if err != nil {
+		_ = CloseDB()
 		return err
 	}
 
 	if err := initUser(); err != nil {
+		_ = CloseDB()
 		return err
 	}
 	// Order matters: promote a super admin before adopting inbounds, since the
@@ -797,6 +884,7 @@ func InitDB(dbPath string) error {
 	migrateInboundOwners()
 	migrateInboundAccess()
 	if err := runSeeders(isUsersEmpty); err != nil {
+		_ = CloseDB()
 		return err
 	}
 	// Say out loud which database this process is on and how much it holds. A
@@ -825,16 +913,20 @@ func GetSettingValue(dbPath, key string) (string, error) {
 	return value, err
 }
 
-// CloseDB closes the database connection if it exists.
+// CloseDB closes the database connection if it exists, and clears the
+// global so a later GetDB can never hand back a closed handle. A second
+// CloseDB is a no-op, which the import path relies on when it closes
+// around a failed InitDB (already self-cleaned) and then restores.
 func CloseDB() error {
-	if db != nil {
-		sqlDB, err := db.DB()
-		if err != nil {
-			return err
-		}
-		return sqlDB.Close()
+	if db == nil {
+		return nil
 	}
-	return nil
+	sqlDB, err := db.DB()
+	db = nil
+	if err != nil {
+		return err
+	}
+	return sqlDB.Close()
 }
 
 // GetDB returns the global GORM database instance.

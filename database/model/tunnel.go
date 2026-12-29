@@ -81,7 +81,7 @@ func (UserSession) TableName() string { return "user_sessions" }
 // the default.
 type ApiToken struct {
 	Id     int    `json:"id" gorm:"primaryKey;autoIncrement"`
-	Name   string `json:"name" gorm:"not null"`      // the operator's label, e.g. "hub-nl-1"
+	Name   string `json:"name" gorm:"not null;default:''"`      // the operator's label, e.g. "hub-nl-1"
 	Secret string `json:"secret" gorm:"uniqueIndex"` // 64 hex chars, the credential
 	// Scope is the capability bitmask, the same reading as model.Permission's
 	// position: a scope of 0 is "no scoped routes at all" (the token still
@@ -356,7 +356,7 @@ func (p TunnelPortMap) String() string {
 type TunnelPair struct {
 	Id int `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
 	// Name is the operator label, e.g. "nl-1 reverse". Unique per panel.
-	Name   string `json:"name" form:"name" gorm:"not null;uniqueIndex"`
+	Name   string `json:"name" form:"name" gorm:"not null;uniqueIndex;default:''"`
 	Remark string `json:"remark" form:"remark" gorm:"default:''"`
 
 	// Direction is the operator's choice and the source of truth: Reverse (this

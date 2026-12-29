@@ -103,7 +103,7 @@ func TestSyncNodeUsageAggregatesAcrossInbounds(t *testing.T) {
 		}
 	}
 	for _, p := range pairs {
-		if p == "6:multi@example.com" {
+		if p == fmt.Sprintf("node:%d:6:multi@example.com", node.Id) {
 			pairOnline = true
 		}
 	}
@@ -111,7 +111,7 @@ func TestSyncNodeUsageAggregatesAcrossInbounds(t *testing.T) {
 		t.Errorf("hub online list missing the node-hosted account: %v", emails)
 	}
 	if !pairOnline {
-		t.Errorf("hub online memberships missing 6:multi@example.com: %v", pairs)
+		t.Errorf("hub online memberships missing node:%d:6:multi@example.com: %v", node.Id, pairs)
 	}
 }
 

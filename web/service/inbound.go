@@ -7096,14 +7096,16 @@ func (s *InboundService) applyPlanCredential(inbound *model.Inbound, client *mod
 }
 
 // seedNodeClientTraffic folds a hub usage seed into the node's traffic row
-// for (email, inbound), creating the row when absent. It never lowers a
-// counter in either direction, and InboundId is set on a created row so the
-// seed ties to the membership it provisioned (the hub keys its per-inbound
-// ownership rows the same way).
+// for the ACCOUNT, creating the row when absent. client_traffics holds one
+// row per email panel-wide (InboundId is the account's home inbound), so a
+// seed arriving for any membership raises THE account row — a per-inbound
+// row cannot exist, and trying to create one would only hit the email
+// unique index. It never lowers a counter in either direction; inboundId
+// is recorded only on a newly created row.
 func seedNodeClientTraffic(db *gorm.DB, email string, seed xray.ClientTraffic, inboundId int) {
 	key := strings.ToLower(strings.TrimSpace(email))
 	var ct xray.ClientTraffic
-	err := db.Where("LOWER(TRIM(email)) = ? AND inbound_id = ?", key, inboundId).First(&ct).Error
+	err := db.Where("LOWER(TRIM(email)) = ?", key).First(&ct).Error
 	if err == nil {
 		changed := false
 		if seed.Up > ct.Up {

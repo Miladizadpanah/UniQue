@@ -77,24 +77,34 @@ func TestSeedRaisesOnly(t *testing.T) {
 	}
 }
 
-// A seed for one inbound does not touch the same email's row on another
-// inbound of the destination (a federated account serves several).
-func TestSeedIsScopedToItsInbound(t *testing.T) {
+// client_traffics holds ONE row per email (email is unique panel-wide;
+// InboundId is merely the account's home inbound). A seed arriving for a
+// SECOND membership must therefore raise that same account row — never
+// create a sibling (the unique index would refuse) and never lower either
+// counter. This replaces the earlier per-inbound-row premise, which the
+// schema cannot represent.
+func TestSeedAppliesToTheSingleAccountRow(t *testing.T) {
 	newAccountsDB(t)
 	db := database.GetDB()
 	const email = "twice@example.com"
-	db.Create(&xray.ClientTraffic{Email: email, InboundId: 7, Up: 100, Down: 100, AllTime: 200, Enable: true})
+	if err := db.Create(&xray.ClientTraffic{Email: email, InboundId: 7, Up: 100, Down: 100, AllTime: 200, Enable: true}).Error; err != nil {
+		t.Fatalf("create home row: %v", err)
+	}
 
+	// A seed for membership 8 (download-heavy): down rises to the hub's
+	// reading, up keeps the node's larger figure, still one row.
 	seedNodeClientTraffic(db, email, xray.ClientTraffic{Email: email, Up: 0, Down: 50_000, Enable: true}, 8)
 
-	var other xray.ClientTraffic
-	db.Where("LOWER(TRIM(email)) = ? AND inbound_id = ?", email, 7).First(&other)
-	if other.Down != 100 {
-		t.Fatalf("inbound 7's row changed to %d by inbound 8's seed", other.Down)
+	var rows []xray.ClientTraffic
+	db.Where("LOWER(TRIM(email)) = ?", email).Find(&rows)
+	if len(rows) != 1 {
+		t.Fatalf("seed left %d rows for one account, want exactly 1", len(rows))
 	}
-	var mine xray.ClientTraffic
-	db.Where("LOWER(TRIM(email)) = ? AND inbound_id = ?", email, 8).First(&mine)
-	if mine.Down != 50_000 || mine.Up != 0 {
-		t.Fatalf("inbound 8's seed = up %d down %d, want 0/50000", mine.Up, mine.Down)
+	ct := rows[0]
+	if ct.Up != 100 || ct.Down != 50_000 {
+		t.Fatalf("account row after cross-membership seed = up %d down %d, want 100/50000 (raise-only per direction)", ct.Up, ct.Down)
+	}
+	if ct.InboundId != 7 {
+		t.Fatalf("home inbound changed to %d by another membership's seed, want 7", ct.InboundId)
 	}
 }

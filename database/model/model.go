@@ -396,9 +396,9 @@ type Setting struct {
 
 type CustomGeoResource struct {
 	Id            int    `json:"id" gorm:"primaryKey;autoIncrement"`
-	Type          string `json:"type" gorm:"not null;uniqueIndex:idx_custom_geo_type_alias;column:geo_type"`
-	Alias         string `json:"alias" gorm:"not null;uniqueIndex:idx_custom_geo_type_alias"`
-	Url           string `json:"url" gorm:"not null"`
+	Type          string `json:"type" gorm:"not null;default:'';uniqueIndex:idx_custom_geo_type_alias;column:geo_type"`
+	Alias         string `json:"alias" gorm:"not null;default:'';uniqueIndex:idx_custom_geo_type_alias"`
+	Url           string `json:"url" gorm:"not null;default:''"`
 	LocalPath     string `json:"localPath" gorm:"column:local_path"`
 	LastUpdatedAt int64  `json:"lastUpdatedAt" gorm:"default:0;column:last_updated_at"`
 	LastModified  string `json:"lastModified" gorm:"column:last_modified"`
@@ -626,7 +626,7 @@ type Account struct {
 	// AccountKey). uniqueIndex here mirrors xray.ClientTraffic.Email's own unique
 	// constraint; relaxing either was rejected twice before (see
 	// multi-inbound-client-plan.md section 8b).
-	Email string `json:"email" gorm:"uniqueIndex;not null"`
+	Email string `json:"email" gorm:"uniqueIndex;not null;default:''"`
 
 	// SubID is the subscription key, and is now INDEXED. It was previously free
 	// text with no index, so a typo silently merged an account into someone else's
@@ -843,7 +843,7 @@ func (InboundGroupMember) TableName() string { return "inbound_group_members" }
 // only - the accounts themselves are never touched.
 type ClientGroup struct {
 	Id        int    `json:"id" gorm:"primaryKey;autoIncrement"`
-	Name      string `json:"name" gorm:"not null"`
+	Name      string `json:"name" gorm:"not null;default:''"`
 	OwnerId   int    `json:"ownerId" gorm:"index"`
 	CreatedAt int64  `json:"createdAt" gorm:"autoCreateTime:milli"`
 }
@@ -900,16 +900,16 @@ func (InboundClientGroup) TableName() string { return "inbound_client_groups" }
 // (Spokes are Iran, Hub abroad). Reverse mode flips the egress direction.
 type TunnelMesh struct {
 	Id         int    `json:"id" gorm:"primaryKey;autoIncrement"`
-	Name       string `json:"name" gorm:"unique;not null"`
+	Name       string `json:"name" gorm:"unique;not null;default:''"`
 	Role       string `json:"role" gorm:"not null;default:direct"` // "direct" | "reverse"
 	Protocol   string `json:"protocol" gorm:"not null;default:xhttp"` // "xhttp" | "tuic" | "naive"
 	// Hub node
-	HubHost string `json:"hubHost" gorm:"not null"` // IP or domain
+	HubHost string `json:"hubHost" gorm:"not null;default:''"` // IP or domain
 	HubPort int    `json:"hubPort" gorm:"not null;default:443"`
 	// CA + server cert for the Hub's TLS. Empty = self-signed (auto-generated).
-	CAPath     string `json:"caPath" gorm:"not null"`
-	CertPath   string `json:"certPath" gorm:"not null"`
-	KeyPath    string `json:"keyPath" gorm:"not null"`
+	CAPath     string `json:"caPath" gorm:"not null;default:''"`
+	CertPath   string `json:"certPath" gorm:"not null;default:''"`
+	KeyPath    string `json:"keyPath" gorm:"not null;default:''"`
 	// Cert metadata for auto-renewal and UI display.
 	CertSerial string `json:"certSerial"`
 	CertExp    int64  `json:"certExp" gorm:"default:0"` // Unix seconds
@@ -961,12 +961,12 @@ type TunnelSpokeStatus struct {
 // not write to it, so a misbehaving remote panel can never reach this one.
 type Node struct {
 	Id    int    `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
-	Name  string `json:"name" form:"name" gorm:"not null"`
+	Name  string `json:"name" form:"name" gorm:"not null;default:''"`
 	// BaseUrl is the remote panel's https base, e.g. https://node2.example.com:2096
-	BaseUrl string `json:"baseUrl" form:"baseUrl" gorm:"not null"`
+	BaseUrl string `json:"baseUrl" form:"baseUrl" gorm:"not null;default:''"`
 	// Token is the remote node's node API token; the hub sends it on the X-Node-Token
 	// header when polling. Stored in plaintext, like other panel credentials.
-	Token string `json:"token" form:"token" gorm:"not null"`
+	Token string `json:"token" form:"token" gorm:"not null;default:''"`
 	Enable bool  `json:"enable" form:"enable" gorm:"default:1"`
 	Remark string `json:"remark" form:"remark"`
 	// LastSeen is UnixNano of the last successful poll. 0 = never polled.

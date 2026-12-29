@@ -1,23 +1,13 @@
-// Temporary browser probe for the E2E PG workflow: loads the three
+// Temporary browser probe for the E2E PG workflow: logs in through the real
+// UI (admin/admin, seeded by the workflow), then loads the three
 // reported-broken panel pages (and Clients as a control) in headless Chrome
-// under the production base path, and prints whether Vue actually mounted,
-// plus every console error / page error / failed request. Delete with the
-// E2E workflow once the regression is fixed.
+// under the production base path, printing whether Vue actually mounted plus
+// every console error / page error / failed request. Delete with the E2E
+// workflow once the regression is fixed.
 import puppeteer from 'puppeteer-core';
-import fs from 'node:fs';
 
 const exe = process.env.CHROME_EXE;
 const base = process.env.PROBE_BASE || 'http://127.0.0.1:2083/subs';
-
-const jar = fs.readFileSync('jarB.txt', 'utf8');
-const cookies = [];
-for (const line of jar.split('\n')) {
-  if (!line || line.startsWith('#')) continue;
-  const f = line.split('\t');
-  if (f.length < 7) continue;
-  cookies.push({ name: f[5], value: f[6], domain: '127.0.0.1', path: f[2] || '/' });
-}
-console.log('COOKIES:', cookies.map(c => c.name).join(',') || '(none)');
 
 const browser = await puppeteer.launch({
   executablePath: exe,
@@ -34,7 +24,18 @@ page.on('pageerror', e => logs.push(`pageerror: ${e.message}`));
 page.on('requestfailed', r => logs.push(`reqfail: ${r.url()} ${(r.failure() || {}).errorText || ''}`));
 page.on('response', r => { if (r.status() >= 400) logs.push(`http${r.status()}: ${r.url()}`); });
 
-await page.setCookie(...cookies);
+// Real UI login, exactly like the operator.
+await page.goto(base + '/login', { waitUntil: 'networkidle2', timeout: 45000 });
+await page.type('#lgt-user', 'admin', { delay: 20 });
+await page.type('#lgt-pass', 'admin', { delay: 20 });
+await page.evaluate(() => {
+  const b = [...document.querySelectorAll('button')].find(x => /log\s?in/i.test(x.textContent));
+  if (b) b.click();
+});
+await new Promise(r => setTimeout(r, 3000));
+const afterLogin = await page.evaluate(() => document.body.innerText.slice(0, 200).replace(/\s+/g, ' '));
+console.log('AFTER-LOGIN:', page.url(), JSON.stringify(afterLogin));
+logs.forEach(l => console.log(`  LOG login ${l}`));
 
 for (const p of ['/panel/inbounds', '/panel/clientTemplates', '/panel/tunnels', '/panel/clients']) {
   logs = [];

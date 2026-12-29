@@ -1064,7 +1064,7 @@ func (l *bhLink) openPool() bool {
 
 	path := ""
 	if l.v.ws {
-		path = "/tunnel/" + strconv.Itoa(rand.Int31())
+		path = "/tunnel/" + strconv.Itoa(int(rand.Int31()))
 	}
 	c, err := l.dialPhysical(path)
 	if err != nil {

@@ -172,32 +172,58 @@ async function probePages(page, state, label, paths) {
     state.logs.slice(0, 40).forEach(l => console.log(`  LOG ${label} ${p} ${l}`));
     if (st && st.appChildren === -1) {
       // The app vanished with no console error: suspect a template COMPILE
-      // failure (production Vue warns silently and renders empty). Recompile
-      // the served #app outerHTML here and report errors / throws.
+      // failure (production Vue swallows it and renders an empty comment).
+      // Vue.compile().errors is gated off in prod, but a failed compile
+      // returns the empty render function — bisect by subtree on render
+      // source length to find the offending element.
       const ct = await page.evaluate(async () => {
-        const out = { vue: typeof Vue, compile: typeof (typeof Vue !== 'undefined' && Vue.compile) };
+        const out = {};
+        const renderLen = html => {
+          try {
+            const c = Vue.compile(html);
+            return (c.render || '').toString().length;
+          } catch (e) {
+            return 'throw:' + String((e && e.message) || e).slice(0, 160);
+          }
+        };
         try {
           const txt = await fetch(location.href, { credentials: 'include' }).then(r => r.text());
           const doc = new DOMParser().parseFromString(txt, 'text/html');
           const appEl = doc.querySelector('#app');
           out.found = !!appEl;
           if (appEl) {
-            const html = appEl.outerHTML;
-            out.len = html.length;
-            try {
-              const c = Vue.compile(html);
-              out.errors = (c.errors || []).slice(0, 12);
-              out.tips = (c.tips || []).slice(0, 6);
-            } catch (e) {
-              out.compileThrow = String((e && e.stack) || e).slice(0, 700);
-            }
+            out.len = appEl.outerHTML.length;
+            out.fullRenderLen = renderLen(appEl.outerHTML);
+            try { out.fullRenderHead = Vue.compile(appEl.outerHTML).render.toString().slice(0, 240); } catch (e) { out.fullRenderHead = 'ERR'; }
+            // Bisect: a subtree containing the bad construct compiles to the
+            // empty render (tiny source); descend into collapsed subtrees
+            // until a leaf whose own markup kills the render is isolated.
+            const wrap = inner => '<div id="app">' + inner + '</div>';
+            const labelOf = el => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/)[0] : '');
+            const collapsed = html => { const l = renderLen(html); return typeof l === 'number' && l < 40; };
+            const findBad = (el, path) => {
+              for (const kid of el.children) {
+                if (collapsed(wrap(kid.outerHTML))) {
+                  const here = [...path, labelOf(kid)];
+                  if (kid.children.length) {
+                    const deeper = findBad(kid, here);
+                    if (deeper) return deeper;
+                  }
+                  return { path: here.join(' > '), html: kid.outerHTML.slice(0, 1600) };
+                }
+              }
+              return null;
+            };
+            const bad = findBad(appEl, ['div#app']);
+            if (bad) { out.badPath = bad.path; out.badHTML = bad.html; }
+            else out.note = 'no single subtree collapses: culprit is on #app itself or an interaction';
           }
         } catch (e) {
           out.fetchErr = String((e && e.stack) || e).slice(0, 300);
         }
         return out;
       }).catch(e => ({ error: e.message }));
-      console.log(`COMPILE-TEST ${label} ${p}: ${JSON.stringify(ct)?.slice(0, 3000)}`);
+      console.log(`COMPILE-TEST ${label} ${p}: ${JSON.stringify(ct)?.slice(0, 4500)}`);
     }
   }
 }

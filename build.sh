@@ -433,6 +433,15 @@ elif [[ "$ARCH" == "arm" ]]; then
     # objects' .arch/.fpu attributes disagree with the Go objects'.
     export CGO_CFLAGS="-march=armv7-a -mfloat-abi=hard -mfpu=vfpv3-d16 -marm -O2"
     export CGO_CXXFLAGS="$CGO_CFLAGS"
+    # GNU ld.bfd (2.46 in CI, but the bug predates it) aborts with
+    # "assertion fail ../../bfd/elf32-arm.c:9783" when merging
+    # .ARM.attributes across Go + gcc objects of a large cgo binary.
+    # lld merges attributes leniently and links the same objects fine,
+    # so prefer it whenever it is installed (CI installs the lld package
+    # for this leg; local builds without it fall back to ld.bfd).
+    if command -v ld.lld >/dev/null 2>&1; then
+        export CGO_LDFLAGS="-fuse-ld=lld"
+    fi
 fi
 CGO_ENABLED=1 GOARCH="$ARCH" go build -ldflags "$LDFLAGS" -o "$OUT_BIN" main.go
 

@@ -126,7 +126,12 @@ jobs:
           - arch: arm
             runner: ubuntu-latest
             cc: arm-linux-gnueabihf-gcc
-            cc_pkg: gcc-arm-linux-gnueabihf
+            # lld matters: GNU ld.bfd dies on this binary with
+            # "assertion fail ../../bfd/elf32-arm.c:9783" while merging
+            # .ARM.attributes between Go and gcc objects (a binutils bug,
+            # present in 2.32 and 2.46 alike); build.sh switches the ARM
+            # link to ld.lld via -fuse-ld=lld when it is present.
+            cc_pkg: "gcc-arm-linux-gnueabihf lld"
             file_token: "ARM"
           - arch: riscv64
             runner: ubuntu-latest

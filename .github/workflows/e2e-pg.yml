@@ -32,8 +32,16 @@ jobs:
       - name: SQLite seed boot, then automatic PostgreSQL migration boot
         run: |
           set -u
-          cd e2e
-          chmod +x vpn-ui-amd64
+          # The panel runs its bundled PostgreSQL as the unprivileged vpnui
+          # account, which must be able to TRAVERSE every ancestor directory
+          # of the install to exec the extracted binaries. The runner home
+          # (/home/runner/...) may not grant that, so run from /opt/e2e whose
+          # ancestors are world-executable — exactly like a real /opt install.
+          ls -ld /home /home/runner /home/runner/work . || true
+          sudo mkdir -p /opt/e2e
+          sudo cp e2e/vpn-ui-amd64 /opt/e2e/vpn-ui-amd64
+          sudo chmod 755 /opt/e2e/vpn-ui-amd64
+          cd /opt/e2e
           file vpn-ui-amd64 || true
           ls -la
 
@@ -72,6 +80,12 @@ jobs:
           BPID=$!
           wait_http B || { tail -80 phaseB.log; fail "phase B panel never answered HTTP"; }
           echo "PHASE-B time to HTTP: $((SECONDS - T0))s (includes any migration)"
+
+          # Diagnostics if the probe inside the panel failed: is the binary
+          # executable, and can the vpnui account reach it?
+          ls -l postgres-bin/bin/postgres 2>&1 || true
+          sudo -u vpnui /opt/e2e/postgres-bin/bin/postgres --version 2>&1 | head -2 || true
+          id vpnui || true
 
           grep -q "migrated SQLite -> PostgreSQL" phaseB.log \
             || { tail -80 phaseB.log; fail "no SQLite->PostgreSQL migration line in phase B log"; }
@@ -112,7 +126,7 @@ jobs:
       - name: Always show the panel logs
         if: always()
         run: |
-          cd e2e 2>/dev/null || exit 0
+          cd /opt/e2e 2>/dev/null || cd e2e 2>/dev/null || exit 0
           for f in phaseA.log phaseB.log; do
             [ -f "$f" ] || continue
             echo "===== $f (database lines) ====="

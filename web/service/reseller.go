@@ -1454,16 +1454,28 @@ func (s *ResellerService) UpdateReseller(caller *model.User, id int, spec Resell
 		if err := tx.Model(model.User{}).Where("id = ?", user.Id).Updates(updates).Error; err != nil {
 			return err
 		}
+		profileUpdates := map[string]any{
+			"unlimited":             spec.Unlimited,
+			"days_per_gb":           spec.DaysPerGB,
+			"min_create_gb":         spec.MinCreateGB,
+			"min_add_gb":            spec.MinAddGB,
+			"allow_external_proxy":  spec.AllowExternalProxy,
+			"allow_overview":        spec.AllowOverview,
+			"allow_overview_manage": spec.AllowOverviewManage,
+		}
+		// The edit modal posts the balance total (whole GB) on every save, so
+		// saving sets it — the absolute move Recharge makes by delta. gbToBytes
+		// clamps a negative to zero, so the total can be cut to (never below)
+		// zero; accounts already sold keep their quota either way, the
+		// reseller simply cannot sell past what remains. While unlimited is on
+		// the stored total is left alone: the field is hidden then, and the
+		// number posted back is whatever the modal loaded, not a decision
+		// anyone made in this save.
+		if !spec.Unlimited {
+			profileUpdates["allowance_bytes"] = gbToBytes(spec.AllowanceGB)
+		}
 		return tx.Model(&model.ResellerProfile{}).Where("user_id = ?", user.Id).
-			Updates(map[string]any{
-				"unlimited":             spec.Unlimited,
-				"days_per_gb":           spec.DaysPerGB,
-				"min_create_gb":         spec.MinCreateGB,
-				"min_add_gb":            spec.MinAddGB,
-				"allow_external_proxy":  spec.AllowExternalProxy,
-				"allow_overview":        spec.AllowOverview,
-				"allow_overview_manage": spec.AllowOverviewManage,
-			}).Error
+			Updates(profileUpdates).Error
 	})
 	if err != nil {
 		return err

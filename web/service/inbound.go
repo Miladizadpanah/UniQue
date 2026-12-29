@@ -762,27 +762,63 @@ func (s *InboundService) emailHolders(email string) []string {
 	return out
 }
 
+// settingsClients parses an inbound settings blob's clients array without
+// interpreting it, keeping each entry's raw fields so a caller can pick
+// whichever key it scans for. Every JSON_EXTRACT/JSON_EACH scan this replaces
+// had to spell out the NULL handling (COALESCE) because a client carrying no
+// such key yields SQL NULL, and scanning NULL into a string fails with
+// "converting NULL to string is unsupported" — an error that propagated out of
+// the duplicate checks, so ONE malformed stored client made every later
+// add/edit of any client fail with "Something went wrong". Reading in Go keeps
+// that hazard impossible AND removes the dialect dependency: those JSON
+// functions exist only in SQLite and error outright on PostgreSQL. A malformed
+// blob yields no clients, a non-object entry a nil map, and a missing or
+// non-string field "" (see clientStringField) — exactly the rows the old
+// COALESCE produced for them.
+func settingsClients(settings string) []map[string]any {
+	var decoded map[string]any
+	if err := json.Unmarshal([]byte(settings), &decoded); err != nil {
+		return nil
+	}
+	raw, _ := decoded["clients"].([]any)
+	out := make([]map[string]any, 0, len(raw))
+	for _, entry := range raw {
+		client, _ := entry.(map[string]any)
+		out = append(out, client)
+	}
+	return out
+}
+
+// clientStringField reads one string field off a parsed client entry. Missing
+// keys, non-object entries and non-string values all read as "" — the value
+// COALESCE(JSON_EXTRACT(...), '') produced for them in SQL.
+func clientStringField(client map[string]any, field string) string {
+	if client == nil {
+		return ""
+	}
+	value, _ := client[field].(string)
+	return value
+}
+
 // getAllEmailsExcludingInbound lists every client email in the DB except one
 // inbound's. An ignoreInboundId of 0 excludes nothing: inbound ids are AUTOINCREMENT
 // and start at 1, so no row can hold 0.
 func (s *InboundService) getAllEmailsExcludingInbound(ignoreInboundId int) ([]string, error) {
 	db := database.GetDB()
 	var emails []string
-	// COALESCE, because a client that carries no `email` key at all yields SQL NULL and
-	// scanning NULL into a string fails with "converting NULL to string is unsupported".
-	// That error propagates out of the duplicate check, so ONE malformed stored client
-	// would make every later add/edit of any client fail with "Something went wrong".
 	// Client JSON is spliced into the settings as posted (AddInboundClient works through
 	// map[string]any), so a caller that omits the field really does store it missing.
 	// An empty entry is harmless here: the callers only look up non-empty values.
-	err := db.Raw(`
-		SELECT COALESCE(JSON_EXTRACT(client.value, '$.email'), '')
-		FROM inbounds,
-			JSON_EACH(JSON_EXTRACT(inbounds.settings, '$.clients')) AS client
-		WHERE inbounds.id != ?
-		`, ignoreInboundId).Scan(&emails).Error
+	var rows []struct{ Settings string }
+	err := db.Model(model.Inbound{}).Select("settings").
+		Where("id != ?", ignoreInboundId).Find(&rows).Error
 	if err != nil {
 		return nil, err
+	}
+	for _, row := range rows {
+		for _, client := range settingsClients(row.Settings) {
+			emails = append(emails, clientStringField(client, "email"))
+		}
 	}
 
 	// Accounts that no inbound serves. They have no settings entry for the scan above
@@ -847,19 +883,20 @@ func (s *InboundService) contains(slice []string, str string) bool {
 func (s *InboundService) getAllPPPUsernames(protocol string) ([]string, error) {
 	db := database.GetDB()
 	var usernames []string
-	// COALESCE for the same reason as getAllEmailsExcludingInbound, and here it is not
-	// hypothetical: model.Client.ID is `json:"id,omitempty"`, so an account created
-	// without a username is stored with NO id key. The NULL that produced then broke this
-	// scan, and with it EVERY subsequent add/edit of a client on that protocol —
-	// "openvpn works but a second account cannot be created" reduces to this one line.
-	err := db.Raw(`
-		SELECT COALESCE(JSON_EXTRACT(client.value, '$.id'), '')
-		FROM inbounds,
-			JSON_EACH(JSON_EXTRACT(inbounds.settings, '$.clients')) AS client
-		WHERE inbounds.protocol = ?
-		`, protocol).Scan(&usernames).Error
+	// The id read is the same NULL-prone one settingsClients documents: model.Client.ID
+	// is `json:"id,omitempty"`, so an account created without a username is stored with
+	// NO id key, and the scan must yield "" for it rather than die — "openvpn works but
+	// a second account cannot be created" reduced to this one line.
+	var rows []struct{ Settings string }
+	err := db.Model(model.Inbound{}).Select("settings").
+		Where("protocol = ?", protocol).Find(&rows).Error
 	if err != nil {
 		return nil, err
+	}
+	for _, row := range rows {
+		for _, client := range settingsClients(row.Settings) {
+			usernames = append(usernames, clientStringField(client, "id"))
+		}
 	}
 	return usernames, nil
 }
@@ -937,18 +974,22 @@ func (s *InboundService) getAllVpnLoginOwners() (map[string]map[string]bool, err
 	for _, p := range vpnLoginProtocols {
 		protocols = append(protocols, string(p))
 	}
-	// COALESCE for the same reason as getAllPPPUsernames: `id` is omitempty, so an
-	// account stored without one yields NULL and a bare scan into a string dies,
+	// `id` is omitempty, so an account stored without one yields "" here (see
+	// settingsClients) instead of the NULL a bare JSON_EXTRACT scan died on,
 	// taking every add and edit of that protocol with it.
-	err := db.Raw(`
-		SELECT COALESCE(JSON_EXTRACT(client.value, '$.id'), '')   AS login,
-		       COALESCE(JSON_EXTRACT(client.value, '$.email'), '') AS email
-		FROM inbounds,
-			JSON_EACH(JSON_EXTRACT(inbounds.settings, '$.clients')) AS client
-		WHERE inbounds.protocol IN ?
-		`, protocols).Scan(&rows).Error
+	var blobs []struct{ Settings string }
+	err := db.Model(model.Inbound{}).Select("settings").
+		Where("protocol IN ?", protocols).Find(&blobs).Error
 	if err != nil {
 		return nil, err
+	}
+	for _, blob := range blobs {
+		for _, client := range settingsClients(blob.Settings) {
+			rows = append(rows, struct {
+				Login string
+				Email string
+			}{clientStringField(client, "id"), clientStringField(client, "email")})
+		}
 	}
 	owners := map[string]map[string]bool{}
 	for _, r := range rows {
@@ -4483,36 +4524,64 @@ func (s *InboundService) MigrationRemoveOrphanedTraffics() {
 
 // removeOrphanedTraffics deletes the counter rows no settings entry claims.
 //
-// It was broken two ways at once, which is why installs still carry orphans that
-// hold an email against a re-create:
+// It was broken several ways at once, which is why installs still carry orphans
+// that hold an email against a re-create:
 //
-//   - NOT IN over a sub-select of JSON_EXTRACT. A client stored with no `email` key
-//     yields SQL NULL, and that really happens (see the COALESCE in
-//     getAllEmailsExcludingInbound, which exists for exactly it). ONE NULL anywhere
-//     in a NOT IN list makes the whole predicate NULL for every row, so the delete
-//     matched NOTHING and the GC was silently inert. NOT EXISTS is NULL-safe.
+//   - NOT IN over a sub-select of JSON_EXTRACT. A client stored with no `email`
+//     key yields SQL NULL, and that really happens (see settingsClients, which
+//     exists for exactly it). ONE NULL anywhere in a NOT IN list makes the whole
+//     predicate NULL for every row, so the delete matched NOTHING and the GC was
+//     silently inert. The membership test below is NULL-safe by construction:
+//     a missing email reads as "" on both sides.
 //   - A byte-exact comparison. Identity is case- and whitespace-insensitive
-//     everywhere else in the panel, so a row spelled "Bob" whose settings entry says
-//     "bob" read as an orphan: on the day the NULL stopped shielding it, this would
-//     have DELETED a live paying account's quota row. LOWER(TRIM()) on BOTH sides.
+//     everywhere else in the panel, so a row spelled "Bob" whose settings entry
+//     says "bob" read as an orphan: on the day the NULL stopped shielding it,
+//     this would have DELETED a live paying account's quota row. Both sides are
+//     lower-cased and trimmed here too.
 //
-// COALESCE around the clients array too, because JSON_EACH must be handed valid
-// JSON: a protocol whose settings carry no clients key at all would otherwise take
-// the whole statement down with "malformed JSON".
+// The served set is read in Go rather than with JSON_EACH/JSON_EXTRACT in SQL:
+// those functions are SQLite-only (PostgreSQL errors on them), and a settings
+// blob with no clients key at all needs no guard once it is parsed this way.
 func removeOrphanedTraffics(db *gorm.DB) error {
 	if db == nil {
 		return nil
 	}
-	return db.Exec(`
-		DELETE FROM client_traffics
-		WHERE NOT EXISTS (
-			SELECT 1
-			FROM inbounds,
-				JSON_EACH(COALESCE(JSON_EXTRACT(inbounds.settings, '$.clients'), '[]')) AS client
-			WHERE LOWER(TRIM(COALESCE(JSON_EXTRACT(client.value, '$.email'), '')))
-				= LOWER(TRIM(client_traffics.email))
-		)
-	`).Error
+	var blobs []struct{ Settings string }
+	if err := db.Model(model.Inbound{}).Select("settings").Find(&blobs).Error; err != nil {
+		return err
+	}
+	served := make(map[string]bool)
+	for _, blob := range blobs {
+		for _, client := range settingsClients(blob.Settings) {
+			served[strings.ToLower(strings.TrimSpace(clientStringField(client, "email")))] = true
+		}
+	}
+	var traffics []struct {
+		Id    int
+		Email string
+	}
+	if err := db.Model(xray.ClientTraffic{}).Select("id, email").Find(&traffics).Error; err != nil {
+		return err
+	}
+	var orphanIds []int
+	for _, traffic := range traffics {
+		if !served[strings.ToLower(strings.TrimSpace(traffic.Email))] {
+			orphanIds = append(orphanIds, traffic.Id)
+		}
+	}
+	// Chunked so a long orphan list stays well under any dialect's bound-parameter
+	// limit (SQLite's is famously small).
+	for len(orphanIds) > 0 {
+		n := len(orphanIds)
+		if n > 500 {
+			n = 500
+		}
+		if err := db.Delete(&xray.ClientTraffic{}, orphanIds[:n]).Error; err != nil {
+			return err
+		}
+		orphanIds = orphanIds[n:]
+	}
+	return nil
 }
 
 // AddClientStat creates the account's counter row.
@@ -5641,18 +5710,35 @@ func (s *InboundService) GetClientTrafficByID(id string) ([]xray.ClientTraffic, 
 	db := database.GetDB()
 	var traffics []xray.ClientTraffic
 
-	err := db.Model(xray.ClientTraffic{}).Where(`email IN(
-		SELECT JSON_EXTRACT(client.value, '$.email') as email
-		FROM inbounds,
-	  	JSON_EACH(JSON_EXTRACT(inbounds.settings, '$.clients')) AS client
-		WHERE
-	  	JSON_EXTRACT(client.value, '$.id') in (?)
-		)`, id).Find(&traffics).Error
-
+	// The emails behind this client id, collected in Go (settingsClients):
+	// JSON_EXTRACT/JSON_EACH are SQLite-only and errored on PostgreSQL.
+	// Only a present string email joins the list — the SQL NULL a missing key
+	// produced never matched an IN list either.
+	var blobs []struct{ Settings string }
+	err := db.Model(model.Inbound{}).Select("settings").Find(&blobs).Error
 	if err != nil {
 		logger.Debug(err)
 		return nil, err
 	}
+	var emails []string
+	for _, blob := range blobs {
+		for _, client := range settingsClients(blob.Settings) {
+			if client == nil || clientStringField(client, "id") != id {
+				continue
+			}
+			if email, ok := client["email"].(string); ok {
+				emails = append(emails, email)
+			}
+		}
+	}
+	if len(emails) > 0 {
+		err = db.Model(xray.ClientTraffic{}).Where("email IN (?)", emails).Find(&traffics).Error
+		if err != nil {
+			logger.Debug(err)
+			return nil, err
+		}
+	}
+
 	// Reconcile enable flag with client settings per email to avoid stale DB value
 	for i := range traffics {
 		if ct, client, e := s.GetClientByEmail(traffics[i].Email); e == nil && ct != nil && client != nil {
@@ -5798,8 +5884,12 @@ func (s *InboundService) MigrationRequirements() {
 	defer func() {
 		if err == nil {
 			tx.Commit()
-			if dbErr := db.Exec(`VACUUM "main"`).Error; dbErr != nil {
-				logger.Warningf("VACUUM failed: %v", dbErr)
+			// VACUUM "main" is SQLite syntax; PostgreSQL has no sidecar file
+			// to fold and errors on the qualifier, so only run it there.
+			if !database.IsPostgresMode() {
+				if dbErr := db.Exec(`VACUUM "main"`).Error; dbErr != nil {
+					logger.Warningf("VACUUM failed: %v", dbErr)
+				}
 			}
 		} else {
 			tx.Rollback()
@@ -5809,16 +5899,16 @@ func (s *InboundService) MigrationRequirements() {
 	// Calculate and backfill all_time from up+down for inbounds and clients
 	err = tx.Exec(`
 		UPDATE inbounds
-		SET all_time = IFNULL(up, 0) + IFNULL(down, 0)
-		WHERE IFNULL(all_time, 0) = 0 AND (IFNULL(up, 0) + IFNULL(down, 0)) > 0
+		SET all_time = COALESCE(up, 0) + COALESCE(down, 0)
+		WHERE COALESCE(all_time, 0) = 0 AND (COALESCE(up, 0) + COALESCE(down, 0)) > 0
 	`).Error
 	if err != nil {
 		return
 	}
 	err = tx.Exec(`
 		UPDATE client_traffics
-		SET all_time = IFNULL(up, 0) + IFNULL(down, 0)
-		WHERE IFNULL(all_time, 0) = 0 AND (IFNULL(up, 0) + IFNULL(down, 0)) > 0
+		SET all_time = COALESCE(up, 0) + COALESCE(down, 0)
+		WHERE COALESCE(all_time, 0) = 0 AND (COALESCE(up, 0) + COALESCE(down, 0)) > 0
 	`).Error
 
 	if err != nil {
@@ -5901,18 +5991,44 @@ func (s *InboundService) MigrationRequirements() {
 	// Remove orphaned traffics
 	tx.Where("inbound_id = 0").Delete(xray.ClientTraffic{})
 
-	// Migrate old MultiDomain to External Proxy
+	// Migrate old MultiDomain to External Proxy. The stream_settings fields are
+	// read in Go: json_extract is SQLite-only and errored on PostgreSQL, which
+	// silently skipped this migration there. security == "tls" with a domains
+	// list present is exactly what the two json_extract predicates selected.
+	var candidates []struct {
+		Id             int
+		Port           int
+		StreamSettings []byte
+	}
+	err = tx.Model(model.Inbound{}).Select("id, port, stream_settings").
+		Where("protocol IN (?)", []string{"vmess", "vless", "trojan"}).Find(&candidates).Error
+	if err != nil {
+		return
+	}
 	var externalProxy []struct {
 		Id             int
 		Port           int
 		StreamSettings []byte
 	}
-	err = tx.Raw(`select id, port, stream_settings
-	from inbounds
-	WHERE protocol in ('vmess','vless','trojan')
-	  AND json_extract(stream_settings, '$.security') = 'tls'
-	  AND json_extract(stream_settings, '$.tlsSettings.settings.domains') IS NOT NULL`).Scan(&externalProxy).Error
-	if err != nil || len(externalProxy) == 0 {
+	for _, candidate := range candidates {
+		var stream map[string]any
+		if json.Unmarshal(candidate.StreamSettings, &stream) != nil {
+			continue
+		}
+		if stream["security"] != "tls" {
+			continue
+		}
+		tlsSettings, ok := stream["tlsSettings"].(map[string]any)
+		if !ok {
+			continue
+		}
+		tlsCfg, ok := tlsSettings["settings"].(map[string]any)
+		if !ok || tlsCfg["domains"] == nil {
+			continue
+		}
+		externalProxy = append(externalProxy, candidate)
+	}
+	if len(externalProxy) == 0 {
 		return
 	}
 
@@ -5941,9 +6057,12 @@ func (s *InboundService) MigrationRequirements() {
 		tx.Model(model.Inbound{}).Where("id = ?", ep.Id).Update("stream_settings", newStream)
 	}
 
+	// REPLACE exists in both engines; the old INSTR(...) > 0 guard is
+	// SQLite-only, so the row filter is a LIKE instead (dots are literal in
+	// LIKE, only % and _ are wildcards).
 	err = tx.Raw(`UPDATE inbounds
 	SET tag = REPLACE(tag, '0.0.0.0:', '')
-	WHERE INSTR(tag, '0.0.0.0:') > 0;`).Error
+	WHERE tag LIKE '%0.0.0.0:%'`).Error
 	if err != nil {
 		return
 	}

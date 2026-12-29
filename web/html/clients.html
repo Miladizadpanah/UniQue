@@ -830,7 +830,22 @@
           if (row.nodeMemberships) row.nodeMemberships.forEach(m => {
             if (m.enabled && this.membershipIsOnline(m)) active.push((m.node ? m.node.nodeName : 'node') + ':' + (m.name || ''));
           });
-          return '{{ i18n "online" }}' + (active.length ? ' — ' + active.join(', ') : '');
+          if (active.length) return '{{ i18n "online" }} — ' + active.join(', ');
+          // Connected, but the evidence names no single config: the core's
+          // per-user stat is the only signal and this account has several
+          // configs it could have come through. Say that — and say WHICH
+          // configs are candidates — instead of a bare "Online" that leaves
+          // the operator guessing about which inbound is carrying them.
+          const maybe = [];
+          if (row.memberships) row.memberships.forEach(m => {
+            if (m.enabled && this.membershipState(m) === 'maybe') maybe.push(m.name || m.inboundId);
+          });
+          if (row.nodeMemberships) row.nodeMemberships.forEach(m => {
+            if (m.enabled && this.membershipState(m) === 'maybe') maybe.push((m.node ? m.node.nodeName : 'node') + ':' + (m.name || ''));
+          });
+          return maybe.length
+            ? '{{ i18n "pages.clients.onlineSharedBadge" }}: ' + maybe.join(', ')
+            : '{{ i18n "online" }}';
         }
         return '{{ i18n "offline" }}';
       },

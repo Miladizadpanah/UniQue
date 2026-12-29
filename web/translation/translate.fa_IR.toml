@@ -949,6 +949,8 @@
 "onlineShared" = "آنلاین، روی یکی از ورودی‌های Xray این حساب. Xray مشخص نمی‌کند کدام یک."
 "connectedNow" = "هم‌اکنون متصل است"
 "onlineSharedBadge" = "آنلاین (مشترک)"
+"removeFromInboundTitle" = "حساب از این اینباند حذف شود؟"
+"quotaEditHint" = "۰ گیگابایت یعنی نامحدود."
 
 "nodesSection" = "نودهای متصل"
 "nodeLabel" = "نود"

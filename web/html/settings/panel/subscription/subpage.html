@@ -1,15 +1,17 @@
 {{ template "page/head_start" .}}
-<script src="{{ .base_path }}assets/moment/moment.min.js"></script>
-<!-- moment-jalali is loaded AGAIN at the foot of this document, after the theme
-     switch component's own copy of moment.min.js. That second copy REPLACES the
+<!-- Vue, moment, antd and util/index.js arrive with page/body_scripts via
+     page/head_end below — do NOT load them here as well: a second copy of
+     util/index.js is a hard SyntaxError ("Identifier 'Msg' has already been
+     declared", its top-level class collides with the first copy's) and the
+     extra vue/antd/moment copies only race the shared ones. QRious is the
+     only library this page needs that body_scripts does not provide. -->
+<script src="{{ .base_path }}assets/qrcode/qrious2.min.js?{{ .asset_ver }}"></script>
+<!-- moment-jalali is loaded at the foot of this document, after the theme
+     switch component's own copy of moment.min.js. That copy REPLACES the
      global moment with the plain (Gregorian-only) one, which is what made every
      "j"-prefixed format token on this page print literally: the customer read
      "j2026/j12/10" instead of the Shamsi date the setting asked for. The
      calendar extension has to be the LAST script to wrap moment. -->
-<script src="{{ .base_path }}assets/vue/vue.min.js?{{ .asset_ver }}"></script>
-<script src="{{ .base_path }}assets/ant-design-vue/antd.min.js"></script>
-<script src="{{ .base_path }}assets/js/util/index.js?{{ .asset_ver }}"></script>
-<script src="{{ .base_path }}assets/qrcode/qrious2.min.js?{{ .asset_ver }}"></script>
 <style>
 /* ==================================================================
  *  UniQue Pro subscription page

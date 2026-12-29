@@ -481,3 +481,161 @@ func TestPerInboundUsageRendersForEveryProtocol(t *testing.T) {
 		})
 	}
 }
+
+// Rule 4, the busy-panel case rule 3 abstains on: the account is on two inbounds
+// and connected over one of them, while the other inbound carried its own
+// single-inbound customers all tick. Both tags are active, so "the only quiet
+// candidate" does not exist — but the other inbound's total is entirely
+// explained by the customer who had nowhere else to be, leaving no room in it
+// for this account's bytes. The page must name the carrying inbound (its lamp
+// and its usage figure), not report the account as online on both.
+func TestCoreTrafficAttributesWhenOtherInboundIsFullyExplained(t *testing.T) {
+	svc := newAccountsDB(t)
+	const user, onlySS, onlyVMess = "busy@example.com", "ss-solo@example.com", "vmess-solo@example.com"
+	client := func(email string) map[string]any {
+		return map[string]any{"id": "login-" + email, "email": email, "enable": true, "totalGB": float64(0)}
+	}
+	vmess := seedTaggedInbound(t, model.VMESS, 48181, []map[string]any{client(user), client(onlyVMess)})
+	ss := seedTaggedInbound(t, model.Shadowsocks, 48182, []map[string]any{client(user), client(onlySS)})
+	seedAccountOn(t, svc, user, vmess, ss)
+	seedAccountTraffic(t, user, vmess.Id)
+	seedAccountOn(t, svc, onlySS, ss)
+	seedAccountTraffic(t, onlySS, ss.Id)
+	seedAccountOn(t, svc, onlyVMess, vmess)
+	seedAccountTraffic(t, onlyVMess, vmess.Id)
+
+	inbounds := &InboundService{}
+	err, _, _, _, _ := inbounds.AddTraffic(
+		[]*xray.Traffic{
+			inboundTotal(vmess.Tag, 3*mb, 6*mb), // onlyVMess 3MB + user 6MB
+			inboundTotal(ss.Tag, 3*mb, 5*mb),     // onlySS alone: 8MB
+		},
+		[]*xray.ClientTraffic{
+			coreRecord(user, 2*mb, 4*mb),
+			coreRecord(onlySS, 3*mb, 5*mb),
+			coreRecord(onlyVMess, 1*mb, 2*mb),
+		},
+	)
+	if err != nil {
+		t.Fatalf("AddTraffic: %v", err)
+	}
+
+	if share := membershipUsageOf(t, user, vmess.Id); share.Up != 2*mb || share.Down != 4*mb {
+		t.Errorf("vmess membership = (up %d, down %d); want (%d, %d): the shadowsocks total is fully explained by its own customer, so these bytes are vmess's",
+			share.Up, share.Down, 2*mb, 4*mb)
+	}
+	if share := membershipUsageOf(t, user, ss.Id); share.Up != 0 || share.Down != 0 {
+		t.Errorf("shadowsocks membership = (up %d, down %d); want nothing: not one of its bytes is this account's",
+			share.Up, share.Down)
+	}
+
+	pairs := inbounds.GetOnlineMemberships()
+	found := false
+	for _, pair := range pairs {
+		if pair == onlineMembershipKey(vmess.Id, user) {
+			found = true
+		}
+		if pair == onlineMembershipKey(ss.Id, user) {
+			t.Errorf("the shadowsocks membership is reported online; the customer connected over vmess")
+		}
+	}
+	if !found {
+		t.Errorf("online memberships = %v; want %q — the lamp must say which inbound the customer is on",
+			pairs, onlineMembershipKey(vmess.Id, user))
+	}
+}
+
+// The solver, directly. cand names one (inbound id, tag) pair an account's
+// core-counted bytes could have come through.
+func cand(id int, tag string) coreCandidate { return coreCandidate{Id: id, Tag: tag} }
+
+// Rule 4's sum step: two unplaced accounts together exactly fill one tag's
+// remainder, so both were there — even though neither tag went quiet.
+func TestAttributeByEliminationExactFill(t *testing.T) {
+	got := attributeByElimination(
+		map[string]int64{"a": 3, "b": 4},
+		map[string][]coreCandidate{
+			"a": {cand(1, "t1"), cand(2, "t2")},
+			"b": {cand(1, "t1"), cand(3, "t3")},
+		},
+		map[string]int64{"t1": 7, "t2": 5, "t3": 9},
+	)
+	if got["a"] != 1 || got["b"] != 1 {
+		t.Fatalf("got %v; want both on inbound 1, whose remainder they exactly fill", got)
+	}
+}
+
+// ...but not when bytes float outside the solver: a candidate-less account's
+// bytes also sit in some tag's total, so an exact fit over a remainder they
+// pollute is coincidence, not proof.
+func TestAttributeByEliminationExactFillRefusedWithUnexplainedBytes(t *testing.T) {
+	got := attributeByElimination(
+		map[string]int64{"a": 3, "b": 4, "blank": 1},
+		map[string][]coreCandidate{
+			"a": {cand(1, "t1"), cand(2, "t2")},
+			"b": {cand(1, "t1"), cand(3, "t3")},
+		},
+		map[string]int64{"t1": 7, "t2": 5, "t3": 9},
+	)
+	if _, ok := got["a"]; ok {
+		t.Fatalf("got %v; a candidate-less account bars the sum rule", got)
+	}
+	if _, ok := got["b"]; ok {
+		t.Fatalf("got %v; a candidate-less account bars the sum rule", got)
+	}
+}
+
+// A tag whose total the forced placements already overspend is tainted: the
+// two halves of the collection disagree about it, and eliminating from a
+// broken remainder would invent evidence. Rule 2 still places its own account.
+func TestAttributeByEliminationTaintedTagEliminatesNothing(t *testing.T) {
+	got := attributeByElimination(
+		map[string]int64{"a": 10, "b": 2},
+		map[string][]coreCandidate{
+			"a": {cand(1, "t1")},
+			"b": {cand(1, "t1"), cand(2, "t2")},
+		},
+		map[string]int64{"t1": 6, "t2": 8},
+	)
+	if got["a"] != 1 {
+		t.Fatalf("got %v; the single-candidate account is placed regardless of the remainder", got)
+	}
+	if _, ok := got["b"]; ok {
+		t.Fatalf("got %v; b must stay unattributed — t1 is tainted and t2 has room to spare", got)
+	}
+}
+
+// An account cannot sit on a tag whose remainder is smaller than its own
+// bytes, even when the remainder is not zero.
+func TestAttributeByEliminationTooBigForRemainder(t *testing.T) {
+	got := attributeByElimination(
+		map[string]int64{"a": 5, "s": 6},
+		map[string][]coreCandidate{
+			"a": {cand(1, "t1"), cand(2, "t2")},
+			"s": {cand(2, "t2")},
+		},
+		map[string]int64{"t1": 60, "t2": 7},
+	)
+	if got["a"] != 1 || got["s"] != 2 {
+		t.Fatalf("got %v; want a on 1 (5 bytes cannot fit t2's remainder of 1) and s on 2", got)
+	}
+}
+
+// A tag absent from the tick's totals is unknown, not quiet: it eliminates
+// nothing, while a known-quiet tag still does.
+func TestAttributeByEliminationAbsentTagIsUnknownNotQuiet(t *testing.T) {
+	got := attributeByElimination(
+		map[string]int64{"a": 2, "b": 2},
+		map[string][]coreCandidate{
+			"a": {cand(1, "gone"), cand(2, "t2")},
+			"b": {cand(1, "gone"), cand(3, "also-gone")},
+		},
+		map[string]int64{"t2": 0},
+	)
+	if got["a"] != 1 {
+		t.Fatalf("got %v; a's known-quiet t2 is eliminated, leaving the absent tag", got)
+	}
+	if _, ok := got["b"]; ok {
+		t.Fatalf("got %v; both of b's tags are unknown this tick, so b stays unattributed", got)
+	}
+}

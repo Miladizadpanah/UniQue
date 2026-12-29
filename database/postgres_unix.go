@@ -103,6 +103,51 @@ func ensureBundledPostgres(dbPath string) error {
 	if err := ensureAppDatabase(dbPath); err != nil {
 		return err
 	}
+	if err := verifyPanelDatabase(dbPath); err != nil {
+		// The maintenance connection said the panel database exists (or
+		// created it), yet the panel database itself refuses the
+		// connection. Whatever answered on our socket is not serving
+		// this data directory — a temporary server initdb left behind,
+		// a postmaster from another install sharing the run dir, a
+		// half-recovered cluster. Trusting the maintenance answer got
+		// the caller no further than its own failed connect and left
+		// the panel on SQLite for this boot; restart the server from
+		// OUR data directory and ensure once more, so the server whose
+		// databases were checked is the server being connected to.
+		log.Printf("database: the PostgreSQL answering on %s is not serving the panel database (%v); restarting it from %s", runDir, err, dataDir)
+		if serr := stopServer(srv); serr != nil {
+			return fmt.Errorf("restarting the bundled PostgreSQL after the panel-database mismatch: stop: %w (original: %v)", serr, err)
+		}
+		if err := startServer(srv); err != nil {
+			return err
+		}
+		srv.startedByUs = true
+		bundledServer = srv
+		if err := ensureAppDatabase(dbPath); err != nil {
+			return err
+		}
+		if err := verifyPanelDatabase(dbPath); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// verifyPanelDatabase connects to the panel database itself — the exact
+// connection the caller is about to make — and reports whether PostgreSQL
+// answers on it. ensureAppDatabase's maintenance check cannot prove this:
+// it talks to dbname=postgres on whatever is listening on the socket, and
+// a listener that is not this data directory's postmaster (initdb's
+// temporary server, a foreign install's server) can answer its EXISTS
+// query honestly for its own cluster while our database is absent from it.
+func verifyPanelDatabase(dbPath string) error {
+	gdb, err := openPostgresGorm(bundledPostgresDSN(dbPath))
+	if err != nil {
+		return err
+	}
+	if sqlDB, e := gdb.DB(); e == nil {
+		_ = sqlDB.Close()
+	}
 	return nil
 }
 

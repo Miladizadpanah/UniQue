@@ -266,7 +266,7 @@
       </a-col>
       <a-col :span="24">
         <a-form-item :label="labels.peerApiToken">
-          <a-input v-model="modal.peerApiToken" :type="password" :placeholder="labels.peerApiTokenPlaceholder"></a-input>
+          <a-input v-model="modal.peerApiToken" :type="'password'" :placeholder="labels.peerApiTokenPlaceholder"></a-input>
           <div :style="{ color: 'var(--text-3)', fontSize: '11px', marginTop: '4px' }">
             {{ i18n "pages.tunnels.peerApiTokenHint" }}
           </div>

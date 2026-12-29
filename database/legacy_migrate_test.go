@@ -1,6 +1,8 @@
 package database
 
 import (
+	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -102,12 +104,30 @@ func TestInitDBMigratesLegacySanaeiSchema(t *testing.T) {
 		t.Fatal("global handle is nil after a successful InitDB")
 	}
 
-	var remark string
+	var remark sql.NullString
 	if err := db.Raw("SELECT remark FROM inbounds WHERE id = 1").Row().Scan(&remark); err != nil {
 		t.Fatalf("read migrated inbound: %v", err)
 	}
-	if remark != "legacy-vless" {
-		t.Fatalf("inbound remark = %q, want the imported row preserved", remark)
+	if !remark.Valid || remark.String != "legacy-vless" {
+		// Dump the whole row: if a migration ever loses values again, CI
+		// should say exactly which columns went NULL, not just "remark".
+		dump := "inbounds row 1 after migration:"
+		if rows, rerr := db.Raw("SELECT * FROM inbounds WHERE id = 1").Rows(); rerr == nil {
+			defer rows.Close()
+			if cols, cerr := rows.Columns(); cerr == nil && rows.Next() {
+				vals := make([]any, len(cols))
+				ptrs := make([]any, len(cols))
+				for i := range vals {
+					ptrs[i] = &vals[i]
+				}
+				if serr := rows.Scan(ptrs...); serr == nil {
+					for i, c := range cols {
+						dump += fmt.Sprintf(" %s=%v", c, vals[i])
+					}
+				}
+			}
+		}
+		t.Fatalf("inbound remark = %q (valid=%v), want the imported row preserved\n%s", remark.String, remark.Valid, dump)
 	}
 	var email string
 	var up int64

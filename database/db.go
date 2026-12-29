@@ -136,50 +136,51 @@ func initModels() error {
 	return nil
 }
 
-// migrateModel migrates ONE table, and never lets a schema gap stop the
-// panel from booting.
+// migrateModel migrates ONE table.
 //
-// The failure this exists for: importing a backup taken on an OLDER panel
-// (a Sanaei 3x-ui database is the reported case). Some columns this panel
-// added since are NOT NULL; SQLite refuses ADD COLUMN ... NOT NULL without
-// a non-null DEFAULT on a table that already has rows ("Cannot add a NOT
-// NULL column with default value NULL"), AutoMigrate fails, and the whole
-// boot/import dies over one column while the rest of the schema is fine.
+// Fresh table: plain AutoMigrate (CREATE TABLE + indexes) - nothing to lose.
 //
-// The contract now: every NOT NULL field in every model carries a default
-// (asserted by TestEveryNotNullColumnHasADefault), which makes the plain
-// AutoMigrate path safe. If a future column regresses anyway — or the gap
-// is a column GORM will not ADD for another SQLite reason — fall back to
-// adding the missing columns nullable (always legal), then retry
-// AutoMigrate for indexes/types. A still-failing retry (e.g. a unique index
-// that cannot be built over backfilled defaults) is logged loudly and
-// tolerated: a panel that boots with one missing index serves its data; a
-// panel that refuses to boot serves nothing.
+// Existing table: ADDITIVE ONLY - add the columns the model declares but
+// the table lacks, then create any missing indexes. AutoMigrate is never
+// run against a populated table: on a schema drift (column type, DEFAULT
+// or nullability differs from an older panel's file) GORM's AutoMigrate
+// "smartly migrates" the column, and the glebarez SQLite migrator
+// implements that as a full table REBUILD (copy out, drop, recreate). A
+// rebuild over a legacy/imported schema can lose column values - observed
+// on a Sanaei-shaped backup where inbounds.remark came back NULL after
+// bring-up (TestInitDBMigratesLegacySanaeiSchema). A panel booting on an
+// existing database only ever needs columns and indexes ADDED; type drift
+// on SQLite is tolerated by the driver's flexible typing and GORM's scan
+// conversion, so existing columns are never rewritten.
+//
+// The failure this structure also absorbs: importing a backup from an
+// OLDER panel (the reported Sanaei case). Columns added since are
+// NOT NULL; SQLite refuses ADD COLUMN ... NOT NULL without a non-null
+// DEFAULT on a populated table ("Cannot add a NOT NULL column with
+// default value NULL"). Every NOT NULL model field therefore carries a
+// default (asserted by TestEveryNotNullColumnHasADefault), which keeps
+// the additive path legal. An index that still cannot be built (e.g. a
+// unique index over backfilled duplicate defaults) is logged loudly and
+// tolerated: a panel that boots with one missing index serves its data;
+// a panel that refuses to boot serves nothing.
 func migrateModel(model any) error {
-	if err := db.AutoMigrate(model); err == nil {
-		return nil
-	} else {
-		log.Printf("auto migrate of %T failed (%v); falling back to additive column migration", model, err)
-	}
 	if !db.Migrator().HasTable(model) {
-		// The table does not exist and CREATE TABLE failed: there is no
-		// additive fallback for a missing table, so surface the error.
-		return db.Migrator().CreateTable(model)
+		if err := db.AutoMigrate(model); err != nil {
+			// Surface CREATE failures: with no table there is nothing to
+			// fall back to, and booting on without the table breaks
+			// every query against it anyway.
+			log.Printf("auto migrate (create) of %T failed (%v); retrying CREATE TABLE", model, err)
+			return db.Migrator().CreateTable(model)
+		}
+		return nil
 	}
-	if err := addMissingColumns(model); err != nil {
-		return err
-	}
-	if err := db.AutoMigrate(model); err != nil {
-		log.Printf("WARNING: model %T migrated additively but not perfectly (%v); continuing — indexes/types may lag the model until a later boot completes them", model, err)
-	}
-	return nil
+	return migrateExistingTable(model)
 }
 
-// addMissingColumns adds every column the model declares but the table
-// lacks, with plain nullable DDL (no NOT NULL, no UNIQUE, no DEFAULT — the
-// only ADD COLUMN shapes SQLite always accepts on a populated table).
-// Existing columns are never touched.
-func addMissingColumns(model any) error {
+// migrateExistingTable brings a populated legacy table up to the model
+// schema additively: missing columns are ALTERed in, missing indexes are
+// created. Existing columns and their values are never rewritten.
+func migrateExistingTable(model any) error {
 	sch, err := schema.Parse(model, &sync.Map{}, db.NamingStrategy)
 	if err != nil {
 		return err
@@ -201,6 +202,14 @@ func addMissingColumns(model any) error {
 			return fmt.Errorf("add missing column %s.%s: %w", sch.Table, dbName, err)
 		}
 		log.Printf("database: added missing column %s.%s (legacy schema bring-up)", sch.Table, dbName)
+	}
+	for _, idx := range sch.ParseIndexes() {
+		if db.Migrator().HasIndex(model, idx.Name) {
+			continue
+		}
+		if err := db.Migrator().CreateIndex(model, idx.Name); err != nil {
+			log.Printf("WARNING: model %T index %s could not be created (%v); continuing without it", model, idx.Name, err)
+		}
 	}
 	return nil
 }

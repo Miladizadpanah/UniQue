@@ -27,6 +27,7 @@ package tunnel
 //	type 0x02 data     (payload):          bytes for that stream
 //	type 0x03 close    (no payload):       the local side ended that stream
 //	type 0x00 keepalive (no payload):      the 15s liveness beat
+//	type 0x06 control   (JSON payload):    management frames (port deltas)
 //
 // The open frame carries the source port because that is the peer's resolver
 // key: "my app connected to port P; relay P to whatever P maps to on your
@@ -37,6 +38,7 @@ package tunnel
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -61,6 +63,23 @@ const maxFramePayload = 1 << 20
 // ErrFrameTooLarge is returned by readFrame for a peer that announced a
 // payload above maxFramePayload. A data channel this wide is not our protocol.
 var ErrFrameTooLarge = errors.New("tunnel frame is too large")
+
+// portDeltaFrame is the payload of a frameControl frame: the forwarded-port
+// changes one end made, for the peer end to apply to its half. It rides the
+// control channel in whichever direction the tunnel was dialed, so sync
+// never needs a fresh inbound connection to the far panel.
+type portDeltaFrame struct {
+	Upserts []model.TunnelPortMap `json:"upserts"`
+	Removes []model.TunnelPortMap `json:"removes"`
+}
+
+// RemoteMapsHandler applies a port-map delta received over the control
+// channel. It is set by the service layer (which owns the database writes);
+// the tunnel package only moves bytes. Nil means "drop the delta": the peer
+// still converges on its next approval re-ask, which carries the full map
+// list. The channel was authenticated by the tunnel token in performControl,
+// so no second credential check happens here.
+var RemoteMapsHandler func(tunnelID int, upserts, removes []model.TunnelPortMap)
 
 // streamReg is one control connection's stream state. The PUMP owns its read
 // direction (it fans data frames out to registered connections); the LOCAL
@@ -218,6 +237,21 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 		switch typ {
 		case frameKeepalive:
 			atomic.StoreInt64(&h.lastByte, time.Now().UnixNano())
+		case frameControl:
+			// A management delta from the peer (today: forwarded-port
+			// changes). Applied in a goroutine: the handler writes the
+			// row and restarts this end's engine, and neither may stall
+			// the pump that is reading the channel it arrived on.
+			// Deltas are idempotent merges, so two racing applications
+			// converge to the same maps.
+			var delta portDeltaFrame
+			if err := json.Unmarshal(payload, &delta); err != nil {
+				logger.Warning("tunnel", t.Name, "malformed control frame from peer")
+				continue
+			}
+			if RemoteMapsHandler != nil {
+				go RemoteMapsHandler(t.Id, delta.Upserts, delta.Removes)
+			}
 		case frameTCPOpen:
 			// The peer opened a stream. Its payload is the source PORT;
 			// the frame's stream id is only a multiplexing key. Resolve the

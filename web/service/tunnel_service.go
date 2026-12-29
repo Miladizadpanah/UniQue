@@ -1035,8 +1035,19 @@ func (s *TunnelService) SyncInboundTunnelRoute(prev, cur *model.Inbound) {
 // pushTunnelPortDelta tells the peer panel to apply the same port-map delta
 // to its half, so its listener binds routePort too. Best effort: the peer
 // converges on the next approval re-ask regardless (DecideTunnelRequest
-// merges the requester's maps), and a failure here is logged.
+// merges the requester's maps), and a failure is logged either way.
+//
+// Direction matters (BackPack semantics): on a Reverse tunnel the abroad
+// end is the DIALING client and must never accept inbound connections —
+// sync rides the control channel it already opened toward us. On a Direct
+// tunnel both panels already accept the peer's dials, so the channel works
+// there too. The HTTP push below is only the fallback for a link that is
+// not up yet.
 func (s *TunnelService) pushTunnelPortDelta(t *model.TunnelPair, upserts, removes []model.TunnelPortMap) {
+	if tunnel.DefaultManager().SendPortDelta(t.Id, upserts, removes) {
+		logger.Info("tunnel", t.Name, ": port-map delta sent over control channel")
+		return
+	}
 	peer := s.resolveTunnelPeer(t)
 	if peer == nil {
 		return
@@ -1050,6 +1061,32 @@ func (s *TunnelService) pushTunnelPortDelta(t *model.TunnelPair, upserts, remove
 	if err := tunnelPeerRoundTrip(peer, "POST", nodeTunnelPortsPath, body, nil); err != nil {
 		logger.Warning("tunnel", t.Name, ": peer", peer.Label, "port-map sync failed:", err)
 	}
+}
+
+// applyRemotePortDelta is the receiving half of a control-channel port
+// delta (tunnel.RemoteMapsHandler). The channel was authenticated by the
+// tunnel token during performControl, so — unlike the HTTP
+// UpsertTunnelPorts below — there is no second credential to check. The
+// merge + apply is the same one the HTTP path runs; applyTunnelPortMaps
+// no-ops when the maps are unchanged, so a delta that arrives twice (once
+// over the channel, once over HTTP) converges instead of flapping.
+func applyRemotePortDelta(tunnelID int, upserts, removes []model.TunnelPortMap) {
+	var t model.TunnelPair
+	if err := database.GetDB().First(&t, tunnelID).Error; err != nil {
+		logger.Warning("tunnel: control-channel port delta for unknown tunnel", tunnelID, ":", err)
+		return
+	}
+	maps, _ := t.ForwardedPortsJSON()
+	svc := &TunnelService{}
+	if err := svc.applyTunnelPortMaps(&t, mergeTunnelPortMaps(maps, upserts, removes)); err != nil {
+		logger.Warning("tunnel", t.Name, ": applying peer port delta failed:", err)
+		return
+	}
+	logger.Info("tunnel", t.Name, ": peer port maps synced over control channel")
+}
+
+func init() {
+	tunnel.RemoteMapsHandler = applyRemotePortDelta
 }
 
 // UpsertTunnelPorts is the RECEIVING half of pushTunnelPortDelta, behind the

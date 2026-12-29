@@ -81,6 +81,12 @@ const (
 	frameUDPAddr    byte = 0x04
 	frameUDPPayload byte = 0x05
 	frameKeepalive  byte = 0x00
+	// frameControl carries tunnel-management payloads (today: forwarded-port
+	// deltas) over the established, token-authenticated control channel, so
+	// a Reverse tunnel's abroad client never has to accept an inbound
+	// connection for sync — it dialed us, and the delta rides its own
+	// connection back. Stream id is unused (0).
+	frameControl byte = 0x06
 )
 
 // tokenLen is the byte length of the shared secret. The panel's token field is

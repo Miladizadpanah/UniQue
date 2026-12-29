@@ -24,6 +24,7 @@ package tunnel
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -118,6 +119,11 @@ type handle struct {
 	// connections is the current open stream/dgram count. The watchdog polls
 	// it: zero for N beats while the control link is also dead = a stall.
 	connections int64
+	// connMu guards conn, the live control connection of the current link
+	// attempt (nil between attempts). SendPortDelta writes through it;
+	// writeFrame's own lock makes the write frame-atomic.
+	connMu sync.Mutex
+	conn   net.Conn
 	// lastByte is the last time either direction moved a byte. A live link
 	// with no user traffic still moves keepalive bytes every 15s, so a quiet
 	// tunnel does not look stalled.
@@ -190,6 +196,29 @@ func DefaultManager() *Manager {
 // IsRunning answers "does this tunnel have a live handle" for the enable
 // path's idempotency check. The handle pointer is returned so a caller that
 // wants the cancel can hold it, but the method's own contract is the bool.
+// setConn records the settled control connection so the service layer can
+// push in-tunnel deltas over it. clearConn is its pair at pumpFrames exit;
+// the identity check keeps a stale teardown from clearing a newer link.
+func (h *handle) setConn(c net.Conn) {
+	h.connMu.Lock()
+	h.conn = c
+	h.connMu.Unlock()
+}
+
+func (h *handle) clearConn(c net.Conn) {
+	h.connMu.Lock()
+	if h.conn == c {
+		h.conn = nil
+	}
+	h.connMu.Unlock()
+}
+
+func (h *handle) getConn() net.Conn {
+	h.connMu.Lock()
+	defer h.connMu.Unlock()
+	return h.conn
+}
+
 func (m *Manager) IsRunning(id int) (*handle, bool) {
 	return m.isRunning(id)
 }
@@ -308,6 +337,29 @@ func (m *Manager) Connections(id int) int {
 // LastByteNano returns the UnixNano of one running tunnel's last byte, so the
 // watchdog can tell a quiet-but-alive link (keepalive bytes move it) from a
 // wedged one (nothing has moved it since the control link died).
+// SendPortDelta pushes a forwarded-port delta to the peer over the LIVE
+// control connection and reports whether it went out that way. False means
+// the tunnel has no settled link right now (down, or still handshaking on
+// its first dial); the caller then falls back to the HTTP peer sync, and
+// ultimately to convergence on the next approval re-ask. The write rides
+// writeFrame's lock, so it is safe alongside the pump's and keepalive's
+// writers.
+func (m *Manager) SendPortDelta(id int, upserts, removes []model.TunnelPortMap) bool {
+	h, ok := m.isRunning(id)
+	if !ok {
+		return false
+	}
+	c := h.getConn()
+	if c == nil {
+		return false
+	}
+	payload, err := json.Marshal(portDeltaFrame{Upserts: upserts, Removes: removes})
+	if err != nil {
+		return false
+	}
+	return writeFrame(c, frameControl, 0, payload) == nil
+}
+
 func (m *Manager) LastByteNano(id int) int64 {
 	h, ok := m.isRunning(id)
 	if !ok {
@@ -539,8 +591,10 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 		m.stampUpSince(t.Id)
 		close(h.clientHandshook)
 		go keepalivePump(ctx, c)
+		h.setConn(c)
 		go startLocalListeners(ctx, t, c, reg, h)
 		pumpFrames(ctx, c, t, reg, h)
+		h.clearConn(c)
 		return nil
 	}
 }
@@ -657,8 +711,10 @@ func (m *Manager) runServerOne(ctx context.Context, t *model.TunnelPair, h *hand
 		m.reportStatus(t.Id, model.TunnelUp, "")
 		m.stampUpSince(t.Id)
 		go keepalivePump(ctx, c)
+		h.setConn(c)
 		go startLocalListeners(ctx, t, c, reg, h)
 		pumpFrames(ctx, c, t, reg, h)
+		h.clearConn(c)
 		return nil
 	}
 }

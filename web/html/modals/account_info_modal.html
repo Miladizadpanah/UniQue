@@ -35,6 +35,10 @@
       </div>
 
       <div class="ai-chips">
+        <!-- Editable in place, by delegation: this switch is the Clients
+             row's own enable toggle (app.toggleEnable), not a second write
+             path. The chip next to it keeps spelling the state out. -->
+        <a-switch :checked="!!row.enable" @change="onToggleEnable"></a-switch>
         <span class="ai-chip" :class="row.enable ? 'ok' : 'err'">
           [[ row.enable ? '{{ i18n "enable" }}' : '{{ i18n "disabled" }}' ]]
         </span>
@@ -63,9 +67,18 @@
       <div class="ai-meter">
         <div class="ai-meter-h">
           <span class="ai-lbl">{{ i18n "pages.clients.quota" }}</span>
-          <span class="ai-meter-v">[[ usedText ]] / [[ totalText ]]</span>
+          <span class="ai-meter-v" v-if="!editingQuota">[[ usedText ]] / [[ totalText ]]
+            <a-button size="small" type="link" icon="edit" @click="startEditQuota"></a-button>
+          </span>
+          <span v-else>
+            <a-input-number v-model.number="quotaGb" :min="0"
+              :style="{ width: '130px' }"></a-input-number> GB
+            <a-button size="small" type="primary" @click="saveQuota">{{ i18n "sure" }}</a-button>
+            <a-button size="small" @click="editingQuota = false">{{ i18n "cancel" }}</a-button>
+          </span>
         </div>
         <div class="ai-bar"><i :style="{ width: quotaPct + '%' }"></i></div>
+        <div class="ai-hint" v-if="!editingQuota">{{ i18n "pages.clients.quotaEditHint" }}</div>
       </div>
       <div class="ai-meter">
         <div class="ai-meter-h">
@@ -95,6 +108,26 @@
       <div class="ai-kv" v-if="row.tgId">
         <span class="k">{{ i18n "pages.clients.telegramId" }}</span>
         <span class="v">[[ row.tgId ]]</span>
+      </div>
+      <div class="ai-sep"></div>
+
+      <!-- Account actions, delegated to the page's own row-menu methods, so
+           this panel edits through exactly the paths the Clients list does
+           (freeze maths, reset fan-out, delete reporting included) instead
+           of growing a second, divergent implementation. Edit opens the
+           full account form — expiry (with its delayed-start semantics),
+           credentials and memberships stay there, where they are already
+           handled correctly. -->
+      <div class="ai-btns">
+        <a-button size="small" type="primary" icon="edit" @click="onEdit">{{ i18n "edit" }}</a-button>
+        <a-button size="small" icon="reload" @click="onResetTraffic">{{ i18n "pages.inbounds.resetTraffic" }}</a-button>
+        <a-button size="small" v-if="hasLocalMemberships" icon="retweet" @click="onRenew">{{ i18n "pages.client.renew" }}</a-button>
+      </div>
+      <div class="ai-btns">
+        <a-button size="small" icon="lock" @click="onToggleFreeze">
+          [[ frozen ? '{{ i18n "pages.client.unfreeze" }}' : '{{ i18n "pages.client.freeze" }}' ]]
+        </a-button>
+        <a-button size="small" type="danger" icon="delete" @click="onDelete">{{ i18n "delete" }}</a-button>
       </div>
       <div class="ai-sep"></div>
 
@@ -142,8 +175,26 @@
           <span class="ai-chip err" v-if="!m.enabled">{{ i18n "disabled" }}</span>
           <span class="ai-chip" v-if="m.kind === 'node'">[[ m.node.nodeName ]]</span>
           <span class="ai-item-use">[[ m.used ]]</span>
-          <!-- This membership only. The pair on the left is the whole account. -->
+          <!-- This membership only. The pair on the left is the whole account.
+               The switch flips this config alone (the expander's own calls,
+               delegated); the QR is this membership's link; remove takes
+               the account off this inbound. Node rows get no remove here:
+               the node delete route is email-keyed across every node
+               membership, so per-node removal stays in the account edit
+               form, which syncs node memberships as a set. -->
           <span class="ai-item-exp" @click.stop>
+            <a-tooltip>
+              <template slot="title">{{ i18n "pages.inbounds.enable" }}</template>
+              <a-switch size="small" :checked="!!m.enabled" @change="v => onToggleMembership(m, v)"></a-switch>
+            </a-tooltip>
+            <a-tooltip>
+              <template slot="title">{{ i18n "qrCode" }}</template>
+              <a-button size="small" icon="qrcode" @click="onMembershipQr(m)"></a-button>
+            </a-tooltip>
+            <a-tooltip v-if="m.kind === 'local'">
+              <template slot="title">{{ i18n "pages.clients.removeFromInbound" }}</template>
+              <a-button size="small" icon="disconnect" @click="onRemoveMembership(m)"></a-button>
+            </a-tooltip>
             <a-tooltip>
               <template slot="title">{{ i18n "pages.inbounds.exportTxt" }}</template>
               <a-button size="small" icon="file-text" @click="exportMembership('txt', m)"></a-button>
@@ -304,6 +355,15 @@
       // The owning page. Every lookup here (inbounds, stats, exports) belongs to it.
       app: null,
       exporting: '',
+      // The inline quota editor (whole GB; 0 is unlimited, matching the
+      // stored totalGB byte count it converts to on save).
+      editingQuota: false,
+      quotaGb: 0,
+    },
+    watch: {
+      // A new (or refreshed) row closes the quota editor: its starting value
+      // was derived from the row it opened on.
+      row() { this.editingQuota = false; },
     },
     computed: {
       row() { return this.accountInfoModal.row; },
@@ -537,6 +597,128 @@
         if (card.remoteId) rows.push('Remote ID: ' + card.remoteId);
         return rows.join('\n');
       },
+      // --- editing, delegated to the owning page ---------------------------
+      // Every write here is the page's own method — the row switch, the row
+      // menu, the expander — called on the instance this modal was handed at
+      // open. Reimplementing any of them here would fork semantics the page
+      // has already settled (freeze maths, the no-inbound fallback, the
+      // protocol-identity addressing), so this modal only adapts its
+      // row-shaped state to those calls and then re-reads the row the page
+      // replaced underneath it.
+      async refreshRow() {
+        if (!this.app || !this.row) return;
+        const email = this.row.email;
+        // The page reloads its list after every write, replacing row objects;
+        // this modal holds the opened one, so point it at the fresh copy (or
+        // close when the account is gone, e.g. after a delete).
+        const fresh = (this.app.clients || []).find(r => r.email === email);
+        if (!fresh) { accountInfoModal.close(); return; }
+        accountInfoModal.row = fresh;
+      },
+      async reloadAndRefresh() {
+        if (this.app && this.app.getDBInbounds) await this.app.getDBInbounds();
+        await this.refreshRow();
+      },
+      async onToggleEnable(next) {
+        if (!this.app || !this.row) return;
+        await this.app.toggleEnable(this.row, next);
+        await this.refreshRow();
+      },
+      startEditQuota() {
+        if (!this.row) return;
+        // Two decimals of a GB, so opening and saving untouched never rounds
+        // a fractional quota (500 MB) down to 0 — which reads as unlimited.
+        this.quotaGb = this.row.totalGB
+          ? Math.round((this.row.totalGB / 1073741824) * 100) / 100
+          : 0;
+        this.editingQuota = true;
+      },
+      async saveQuota() {
+        if (!this.app || !this.row) return;
+        const gb = Math.max(0, Number(this.quotaGb) || 0);
+        this.editingQuota = false;
+        // totalGB is a BYTE count despite the name; 0 is unlimited, which is
+        // also what the editor opens on for an unlimited account.
+        await this.app.applyToAccount(this.row, { totalGB: Math.round(gb * 1073741824) });
+        await this.reloadAndRefresh();
+      },
+      onEdit() {
+        if (!this.app || !this.row) return;
+        const row = this.row;
+        accountInfoModal.close();
+        this.app.openEdit(row);
+      },
+      onResetTraffic() {
+        if (!this.app || !this.row) return;
+        const row = this.row;
+        // The row menu confirms a reset; this button is the same action, so
+        // it earns the same stop.
+        this.$confirm({
+          title: '{{ i18n "pages.inbounds.resetTraffic" }} ' + row.email,
+          content: '{{ i18n "pages.inbounds.resetTrafficContent" }}',
+          class: themeSwitcher.currentTheme,
+          okText: '{{ i18n "reset" }}',
+          cancelText: '{{ i18n "cancel" }}',
+          onOk: async () => {
+            await this.app.resetAccountTraffic(row);
+            await this.refreshRow();
+          },
+        });
+      },
+      async onRenew() {
+        if (!this.app || !this.row) return;
+        await this.app.renewAccount(this.row);
+        await this.refreshRow();
+      },
+      async onToggleFreeze() {
+        if (!this.app || !this.row) return;
+        await this.app.toggleAccountFreeze(this.row);
+        await this.refreshRow();
+      },
+      onDelete() {
+        if (!this.app || !this.row) return;
+        const row = this.row;
+        accountInfoModal.close();
+        this.app.confirmDelete(row);
+      },
+      async onToggleMembership(m, next) {
+        if (!this.app || !m) return;
+        if (m.kind === 'local') {
+          await this.app.switchEnableClient(m.id, m.client, next);
+        } else {
+          // switchEnableNodeMembership reads membership.node and falls back
+          // to membership.row.email; this modal's descriptor carries the
+          // node but no row, so lend it one.
+          await this.app.switchEnableNodeMembership({ node: m.node, row: this.row }, next);
+        }
+        await this.refreshRow();
+      },
+      onMembershipQr(m) {
+        if (!this.app || !m) return;
+        // showMembershipQr speaks the expander's descriptor shape.
+        this.app.showMembershipQr({
+          kind: m.kind, record: m.record, client: m.client,
+          node: m.node, row: this.row, name: m.name,
+        });
+      },
+      onRemoveMembership(m) {
+        if (!this.app || !m || m.kind !== 'local' || !this.row) return;
+        const email = this.row.email;
+        this.$confirm({
+          title: '{{ i18n "pages.clients.removeFromInboundTitle" }}',
+          content: (m.name || ('#' + m.id)) + ' — ' + email,
+          okText: '{{ i18n "delete" }}',
+          cancelText: '{{ i18n "cancel" }}',
+          class: themeSwitcher.currentTheme,
+          okType: 'danger',
+          onOk: async () => {
+            const msg = await HttpUtil.post(
+              '/panel/api/inbounds/' + m.id + '/delClientByEmail/' + encodeURIComponent(email));
+            if (msg && msg.success) await this.reloadAndRefresh();
+          },
+        });
+      },
+
       // Delegated rather than reimplemented: the page's copyText already owns the
       // execCommand fallback (the panel is often served over plain http, where
       // navigator.clipboard does not exist) and the success toast.

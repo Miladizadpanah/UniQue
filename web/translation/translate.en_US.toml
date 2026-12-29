@@ -857,6 +857,9 @@
 "onlineShared" = "Online, on one of this account's Xray inbounds. Xray does not report which one."
 "connectedNow" = "Connected now"
 "onlineSharedBadge" = "Online (shared)"
+"removeFromInbound" = "Remove this account from this inbound"
+"removeFromInboundTitle" = "Remove from this inbound?"
+"quotaEditHint" = "0 GB means unlimited."
 "unknownOnline" = "Unknown"
 
 "nodesSection" = "Remote nodes"

@@ -8,18 +8,21 @@
 //
 //	"tcp"       plain TCP relay (a control connection + data connections)
 //	"tcp-tls"   TLS 1.3 over TCP
+//	"stealth"   TCP under Noise NNpsk0 (BackPack's stealth transport)
+//	"tcpmux"    smux-multiplexed streams over TCP (BackPack)
 //	"ws"        WebSocket relay
 //	"wss"       TLS 1.3 over WebSocket
-//	"udp"       datagram relay (UDP forwarded ports only)
+//	"wsmux"     smux over WebSocket (BackPack)
+//	"wssmux"    smux over WSS (BackPack)
+//	"kcp"       KCP ARQ+FEC over UDP (BackPack)
+//	"quic"      QUIC (TLS 1.3 streams) over UDP (BackPack)
+//	"udp"       datagram relay (UDP forwarded ports only — a port mode,
+//	            not a standalone carrier)
 //
 // A shared token gates the control channel: the first bytes of the tunnel are
 // the token, verified on both ends. Everything after the control connection is
 // established is a stream of (source, target, payload) frames — the
 // forwarded-port relay. UDP maps are datagram versions of the same frame.
-//
-// The heavier carriers KCP/QUIC/Noise/ICMP and layer-3 GRE tunnels are
-// follow-up phases; a plain encrypted tunnel already covers the
-// "Iran ⇄ abroad" reverse case, which is the point.
 package tunnel
 
 import (
@@ -536,7 +539,7 @@ func isHex(c byte) bool {
 // be created as two rows on two ports).
 func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, token [tokenLen]byte) error {
 	if t.Transport == model.TunnelTransportUDP {
-		return errors.New("udp is a forwarded-port mode, not a standalone tunnel transport; use tcp, tcp-tls, ws, or wss")
+		return errors.New("udp is a forwarded-port mode, not a standalone tunnel transport; use tcp, tcp-tls, stealth, tcpmux, ws, wss, wsmux, wssmux, kcp, or quic")
 	}
 	reg := newStreamReg()
 	// Same derivation as start(): Direction decides, Role is the mirror.
@@ -649,7 +652,7 @@ func (m *Manager) runServerOne(ctx context.Context, t *model.TunnelPair, h *hand
 	// here rather than accepting a half-configured listener that would fail
 	// every handshake (or, worse, silently answer with no certificate).
 	files := ResolveTLSFiles()
-	if t.Transport == model.TunnelTransportTCPTLS || t.Transport == model.TunnelTransportWSS {
+	if t.Transport == model.TunnelTransportTCPTLS || t.Transport == model.TunnelTransportWSS || t.Transport == model.TunnelTransportWSSMux {
 		if err := ValidateTLSFiles(files); err != nil {
 			return err
 		}
@@ -671,7 +674,21 @@ func (m *Manager) runServerOne(ctx context.Context, t *model.TunnelPair, h *hand
 	if host == "" || isRemoteOnlyHost(host) {
 		host = "0.0.0.0"
 	}
-	ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(t.ServerAddr.Port)))
+	bindAddr := net.JoinHostPort(host, strconv.Itoa(t.ServerAddr.Port))
+	// The two UDP carriers own their base listener (a KCP listener, a QUIC
+	// listener on a UDP socket); every stream carrier starts from a plain
+	// TCP listener that listenTransport then wraps (TLS, WebSocket, Noise,
+	// smux). The wrap below is transport-shaped either way.
+	var ln net.Listener
+	var err error
+	switch t.Transport {
+	case model.TunnelTransportKCP:
+		ln, err = kcpListen(bindAddr, t.Token, t.Tuning)
+	case model.TunnelTransportQUIC:
+		ln, err = quicListen(bindAddr)
+	default:
+		ln, err = net.Listen("tcp", bindAddr)
+	}
 	if err != nil {
 		return err
 	}

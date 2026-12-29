@@ -184,8 +184,14 @@
           <a-select v-model="modal.transport">
             <a-select-option value="tcp">TCP</a-select-option>
             <a-select-option value="tcp-tls">TCP + TLS</a-select-option>
+            <a-select-option value="stealth">Stealth (Noise)</a-select-option>
+            <a-select-option value="tcpmux">TCP Mux (smux)</a-select-option>
             <a-select-option value="ws">WebSocket</a-select-option>
             <a-select-option value="wss">WSS (TLS)</a-select-option>
+            <a-select-option value="wsmux">WS Mux (smux)</a-select-option>
+            <a-select-option value="wssmux">WSS Mux (smux)</a-select-option>
+            <a-select-option value="kcp">KCP + FEC (UDP)</a-select-option>
+            <a-select-option value="quic">QUIC (UDP)</a-select-option>
           </a-select>
         </a-form-item>
       </a-col>
@@ -204,8 +210,14 @@
             :placeholder="labels.fallbacksPlaceholder">
             <a-select-option value="tcp">TCP</a-select-option>
             <a-select-option value="tcp-tls">TCP + TLS</a-select-option>
+            <a-select-option value="stealth">Stealth (Noise)</a-select-option>
+            <a-select-option value="tcpmux">TCP Mux (smux)</a-select-option>
             <a-select-option value="ws">WebSocket</a-select-option>
             <a-select-option value="wss">WSS (TLS)</a-select-option>
+            <a-select-option value="wsmux">WS Mux (smux)</a-select-option>
+            <a-select-option value="wssmux">WSS Mux (smux)</a-select-option>
+            <a-select-option value="kcp">KCP + FEC (UDP)</a-select-option>
+            <a-select-option value="quic">QUIC (UDP)</a-select-option>
           </a-select>
         </a-form-item>
       </a-col>
@@ -248,7 +260,7 @@
       </a-col>
       <a-col :span="24">
         <a-form-item :label="labels.peerApiToken">
-          <a-input v-model="modal.peerApiToken" :type="password" placeholder="Node API token"></a-input>
+          <a-input v-model="modal.peerApiToken" :type="password" :placeholder="labels.peerApiTokenPlaceholder"></a-input>
           <div :style="{ color: 'var(--text-3)', fontSize: '11px', marginTop: '4px' }">
             {{ i18n "pages.tunnels.peerApiTokenHint" }}
           </div>
@@ -277,7 +289,7 @@
           </div>
         </a-form-item>
       </a-col>
-      <a-col :span="24" v-if="modal.transport === 'tcp-tls' || modal.transport === 'wss'">
+      <a-col :span="24" v-if="modal.transport === 'tcp-tls' || modal.transport === 'wss' || modal.transport === 'wssmux'">
         <a-form-item :label="labels.fingerprint">
           <a-input v-model="modal.fingerprint" :placeholder="labels.fingerprintPlaceholder"></a-input>
         </a-form-item>
@@ -384,6 +396,7 @@
         localAddrPlaceholder: '{{ i18n "pages.tunnels.localAddrPlaceholder" }}',
         peerApiUrl: '{{ i18n "pages.tunnels.peerApiUrl" }}',
         peerApiToken: '{{ i18n "pages.tunnels.peerApiToken" }}',
+        peerApiTokenPlaceholder: '{{ i18n "pages.tunnels.peerApiTokenPlaceholder" }}',
         hostPlaceholder: '{{ i18n "pages.tunnels.hostPlaceholder" }}',
         portPlaceholder: '{{ i18n "pages.tunnels.portPlaceholder" }}',
         token: '{{ i18n "pages.tunnels.token" }}',

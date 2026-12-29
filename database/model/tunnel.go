@@ -260,11 +260,17 @@ const (
 type TunnelTransport string
 
 const (
-	TunnelTransportTCP    TunnelTransport = "tcp"
-	TunnelTransportTCPTLS TunnelTransport = "tcp-tls" // TLS 1.3 over TCP
-	TunnelTransportWS     TunnelTransport = "ws"
-	TunnelTransportWSS    TunnelTransport = "wss" // TLS 1.3 over WebSocket
-	TunnelTransportUDP    TunnelTransport = "udp"
+	TunnelTransportTCP     TunnelTransport = "tcp"
+	TunnelTransportTCPTLS  TunnelTransport = "tcp-tls" // TLS 1.3 over TCP
+	TunnelTransportStealth TunnelTransport = "stealth" // TCP under Noise NNpsk0 (BackPack)
+	TunnelTransportTCPMux  TunnelTransport = "tcpmux"  // smux over TCP (BackPack)
+	TunnelTransportWS      TunnelTransport = "ws"
+	TunnelTransportWSS     TunnelTransport = "wss"     // TLS 1.3 over WebSocket
+	TunnelTransportWSMux   TunnelTransport = "wsmux"   // smux over WebSocket (BackPack)
+	TunnelTransportWSSMux  TunnelTransport = "wssmux"  // smux over WSS (BackPack)
+	TunnelTransportKCP     TunnelTransport = "kcp"     // KCP ARQ+FEC over UDP (BackPack)
+	TunnelTransportQUIC    TunnelTransport = "quic"    // QUIC TLS 1.3 streams over UDP (BackPack)
+	TunnelTransportUDP     TunnelTransport = "udp"     // forwarded-port mode, not a carrier
 )
 
 // TunnelAddr is one endpoint of the tunnel: the server's listen host:port or

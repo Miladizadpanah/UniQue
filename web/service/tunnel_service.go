@@ -287,9 +287,12 @@ func (s *TunnelService) validate(t *model.TunnelPair, ignorePorts map[int]struct
 	}
 	switch t.Transport {
 	case model.TunnelTransportTCP, model.TunnelTransportTCPTLS,
-		model.TunnelTransportWS, model.TunnelTransportWSS:
+		model.TunnelTransportStealth, model.TunnelTransportTCPMux,
+		model.TunnelTransportWS, model.TunnelTransportWSS,
+		model.TunnelTransportWSMux, model.TunnelTransportWSSMux,
+		model.TunnelTransportKCP, model.TunnelTransportQUIC:
 	case model.TunnelTransportUDP:
-		return fmt.Errorf("udp is a forwarded-port mode, not a standalone tunnel transport; use tcp, tcp-tls, ws, or wss")
+		return fmt.Errorf("udp is a forwarded-port mode, not a standalone tunnel transport; use tcp, tcp-tls, stealth, tcpmux, ws, wss, wsmux, wssmux, kcp, or quic")
 	default:
 		return fmt.Errorf("unknown transport %q", t.Transport)
 	}
@@ -298,7 +301,7 @@ func (s *TunnelService) validate(t *model.TunnelPair, ignorePorts map[int]struct
 	// -tls is the operator's "which cert?" question, answered here as a
 	// validation error rather than a silent self-signed at runtime.
 	if t.Role == model.TunnelRoleServer &&
-		(t.Transport == model.TunnelTransportTCPTLS || t.Transport == model.TunnelTransportWSS) {
+		(t.Transport == model.TunnelTransportTCPTLS || t.Transport == model.TunnelTransportWSS || t.Transport == model.TunnelTransportWSSMux) {
 		// The TLS server needs a usable certificate pair. The panel's
 		// active web certificate is the same pair its HTTPS listener uses.
 		if err := tunnel.ValidateTLSFiles(tunnel.ResolveTLSFiles()); err != nil {
@@ -478,11 +481,16 @@ const (
 	TunnelReqUnreachable = "unreachable"
 )
 
-// node API paths for the tunnel request channel.
+// Tunnel-peer API paths for the tunnel request channel. These are the
+// node-free routes (see NodeAPIController.tunnelPeerGate): the caller
+// authenticates with the tunnel's own shared token, never a node token, so
+// a tunnel asks its peer for approval without any node pairing existing.
+// tunnelPeerRoundTrip rewrites the prefix to /panel/node/ for the legacy
+// mode (an explicitly configured peer node token).
 const (
-	nodeTunnelRequestPath     = "/panel/node/tunnels/request"
-	nodeTunnelRequestStatusOf = "/panel/node/tunnels/request/" // + id
-	nodeTunnelPortsPath       = "/panel/node/tunnels/ports"
+	tunnelPeerRequestPath     = "/panel/tunnelpeer/tunnels/request"
+	tunnelPeerRequestStatusOf = "/panel/tunnelpeer/tunnels/request/" // + id
+	tunnelPeerPortsPath       = "/panel/tunnelpeer/tunnels/ports"
 )
 
 // RequestTunnel registers an incoming tunnel request on THIS panel (the
@@ -794,7 +802,7 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 			"localPort": t.LocalAddr.Port,
 		}
 		var created model.TunnelRequest
-		if err := tunnelPeerRoundTrip(peer, "POST", nodeTunnelRequestPath, body, &created); err != nil {
+		if err := tunnelPeerRoundTrip(peer, "POST", tunnelPeerRequestPath, body, &created); err != nil {
 			logger.Warning("tunnel", t.Name, ": the peer panel", peer.Label, "could not be asked for approval:", err)
 			state = TunnelReqUnreachable
 			// A refusal from the PEER is not "unreachable" to the operator:
@@ -825,7 +833,7 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 					time.Sleep(30 * time.Second)
 				}
 				var cur model.TunnelRequest
-				if err := tunnelPeerRoundTrip(peer, "GET", nodeTunnelRequestStatusOf+fmt.Sprintf("%d", created.Id), nil, &cur); err != nil {
+				if err := tunnelPeerRoundTrip(peer, "GET", tunnelPeerRequestStatusOf+fmt.Sprintf("%d", created.Id), nil, &cur); err != nil {
 					continue // a blip must not end the wait
 				}
 				state = cur.Status
@@ -1058,7 +1066,7 @@ func (s *TunnelService) pushTunnelPortDelta(t *model.TunnelPair, upserts, remove
 		"upserts": upserts,
 		"removes": removes,
 	}
-	if err := tunnelPeerRoundTrip(peer, "POST", nodeTunnelPortsPath, body, nil); err != nil {
+	if err := tunnelPeerRoundTrip(peer, "POST", tunnelPeerPortsPath, body, nil); err != nil {
 		logger.Warning("tunnel", t.Name, ": peer", peer.Label, "port-map sync failed:", err)
 	}
 }
@@ -1164,27 +1172,6 @@ func attachTunnelShareHosts(inbounds []*model.Inbound) {
 	}
 }
 
-// findPeerNode matches the tunnel's peer address against the node registry by
-// host, so "the tunnel points at a panel I am already federated with" needs
-// no extra credential from the operator.
-func (s *TunnelService) findPeerNode(t *model.TunnelPair) *model.Node {
-	nodes, err := (&NodeService{}).List()
-	if err != nil {
-		return nil
-	}
-	peer := strings.ToLower(strings.TrimSpace(t.ServerAddr.Host))
-	for i := range nodes {
-		n := &nodes[i]
-		if n.Token == "" || !n.Enable || !n.PairingApproved {
-			continue
-		}
-		if strings.EqualFold(baseHostOf(n.BaseUrl), peer) {
-			return n
-		}
-	}
-	return nil
-}
-
 // tunnelPeer is the OTHER panel as a tunnel sees it: its node-API base url and
 // the credential to call it with. It is deliberately NOT a model.Node — a
 // tunnel and a node are different relations between two panels, and requiring
@@ -1193,27 +1180,37 @@ type tunnelPeer struct {
 	BaseUrl string
 	Token   string
 	Label   string
+	// Legacy marks the pre-independence mode: PeerApiToken holds the peer
+	// panel's NODE API token and the calls go to its node API. Tunnels
+	// without an explicit legacy token never take this path — they
+	// authenticate with the tunnel's own shared token (Token = t.Token) on
+	// the tunnel-peer API, with no node pairing anywhere in sight.
+	Legacy bool
 }
 
 // resolveTunnelPeer answers "which panel do I ask to build the other half".
 //
-// Order matters. The tunnel's OWN columns win: an operator who typed a peer
-// address on the tunnel meant that panel, whether or not it also happens to be
-// registered as a node. Only when the tunnel carries none do we fall back to
-// the node registry (matching by host), which keeps every tunnel created
-// before these columns existed working without a migration step.
+// A tunnel is node-independent by construction: the peer is the address on
+// the tunnel row (PeerApiUrl), and the credential is the tunnel's OWN
+// shared token — the same secret both ends already hold for the wire. No
+// node registry lookup, no node token, no pairing approval: two panels that
+// were never federated can still build a tunnel pair (PeerApiUrl is the
+// base URL of the other panel's web API, e.g. https://ans.uniqueme.ir:2053).
+//
+// The one legacy exception: an operator who explicitly filled PeerApiToken
+// (the peer panel's node API token, from before tunnels were independent)
+// keeps working against the peer's node API until they clear the field.
+// Rows with the field set predate the tunnel-peer API; rows without it —
+// every tunnel created in the current UI — are fully node-free.
 func (s *TunnelService) resolveTunnelPeer(t *model.TunnelPair) *tunnelPeer {
-	if url := strings.TrimSpace(t.PeerApiUrl); url != "" && strings.TrimSpace(t.PeerApiToken) != "" {
-		return &tunnelPeer{
-			BaseUrl: url,
-			Token:   strings.TrimSpace(t.PeerApiToken),
-			Label:   t.PeerApiUrl,
-		}
+	url := strings.TrimSpace(t.PeerApiUrl)
+	if url == "" {
+		return nil
 	}
-	if n := s.findPeerNode(t); n != nil {
-		return &tunnelPeer{BaseUrl: n.BaseUrl, Token: n.Token, Label: n.Name}
+	if tok := strings.TrimSpace(t.PeerApiToken); tok != "" {
+		return &tunnelPeer{BaseUrl: url, Token: tok, Label: url, Legacy: true}
 	}
-	return nil
+	return &tunnelPeer{BaseUrl: url, Token: t.Token, Label: url}
 }
 
 // tunnelPeerRoundTrip calls one route on the PEER panel's node API using the
@@ -1236,13 +1233,24 @@ func tunnelPeerRoundTrip(p *tunnelPeer, method, path string, body any, out any) 
 		}
 		reader = bytes.NewReader(b)
 	}
+	if p.Legacy {
+		// The legacy credential is the peer's node token, and the node API
+		// routes live under /panel/node/ — the one place a tunnel still
+		// speaks node. Every other tunnel uses the tunnel-peer API and
+		// authenticates with its own shared token.
+		path = strings.Replace(path, "/panel/tunnelpeer/", "/panel/node/", 1)
+	}
 	u := strings.TrimRight(p.BaseUrl, "/") + path
 	req, err := http.NewRequest(method, u, reader)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Node-Token", p.Token)
+	if p.Legacy {
+		req.Header.Set("X-Node-Token", p.Token)
+	} else {
+		req.Header.Set("X-Tunnel-Token", p.Token)
+	}
 	req.Header.Set("X-Hub-Name", NodeHubIdentity())
 	client := &http.Client{Timeout: nodePollTimeout}
 	resp, err := client.Do(req)
@@ -1256,7 +1264,7 @@ func tunnelPeerRoundTrip(p *tunnelPeer, method, path string, body any, out any) 
 	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return common.NewError("the peer panel refused this panel's tunnel credential (HTTP ",
-			strconv.Itoa(resp.StatusCode), "); set the peer API token on the tunnel")
+			strconv.Itoa(resp.StatusCode), "); check the tunnel's peer panel API URL (and clear the legacy peer API token if set)")
 	}
 	if out == nil {
 		return nil

@@ -379,3 +379,225 @@ func certPool(t *testing.T, cert tls.Certificate) *x509.CertPool {
 	pool.AddCert(leaf)
 	return pool
 }
+
+// ---------------------------------------------------------------------------
+// BackPack-family carriers: stealth (Noise), tcpmux (smux), kcp, quic.
+// Each test runs the real production pair — openTransport dials, the
+// matching base listener + listenTransport serves — and proves bytes echo
+// through the carrier in both directions.
+// ---------------------------------------------------------------------------
+
+const testTunnelToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+// echoCarrierAccept accepts one carrier connection and echoes one message.
+func echoCarrierAccept(t *testing.T, ln net.Listener) {
+	t.Helper()
+	c, err := ln.Accept()
+	if err != nil {
+		t.Errorf("accept carrier: %v", err)
+		return
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+	buf := make([]byte, 5)
+	if _, err := io.ReadFull(c, buf); err != nil {
+		t.Errorf("server read: %v", err)
+		return
+	}
+	if string(buf) != "hello" {
+		t.Errorf("server got %q, want hello", buf)
+		return
+	}
+	if _, err := c.Write([]byte("pong!")); err != nil {
+		t.Errorf("server write: %v", err)
+	}
+}
+
+func echoCarrierClient(t *testing.T, conn net.Conn) {
+	t.Helper()
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := conn.Write([]byte("hello")); err != nil {
+		t.Fatalf("client write: %v", err)
+	}
+	buf := make([]byte, 5)
+	if _, err := io.ReadFull(conn, buf); err != nil {
+		t.Fatalf("client read: %v", err)
+	}
+	if string(buf) != "pong!" {
+		t.Fatalf("client got %q, want pong!", buf)
+	}
+}
+
+func addrParts(t *testing.T, addr net.Addr) (string, int) {
+	t.Helper()
+	host, portStr, err := net.SplitHostPort(addr.String())
+	if err != nil {
+		t.Fatalf("split %s: %v", addr, err)
+	}
+	var port int
+	if _, err := fmt.Sscanf(portStr, "%d", &port); err != nil {
+		t.Fatalf("port %q: %v", portStr, err)
+	}
+	return host, port
+}
+
+func TestStealthTransportRoundTrip(t *testing.T) {
+	tun := &model.TunnelPair{Transport: model.TunnelTransportStealth, Token: testTunnelToken}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, cleanup, err := listenTransport(ln, tun, TLSFiles{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	defer ln.Close()
+	go echoCarrierAccept(t, ln)
+
+	host, port := addrParts(t, ln.Addr())
+	dialTun := &model.TunnelPair{
+		Transport:  model.TunnelTransportStealth,
+		Token:      testTunnelToken,
+		ServerAddr: model.TunnelAddr{Host: host, Port: port},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	conn, err := openTransport(ctx, dialTun, false)
+	if err != nil {
+		t.Fatalf("openTransport(stealth): %v", err)
+	}
+	echoCarrierClient(t, conn)
+}
+
+func TestStealthWrongTokenRejected(t *testing.T) {
+	tun := &model.TunnelPair{Transport: model.TunnelTransportStealth, Token: testTunnelToken}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, cleanup, err := listenTransport(ln, tun, TLSFiles{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	defer ln.Close()
+	// The server side rejects the handshake in Accept; drain attempts until
+	// the test ends.
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+
+	raw, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := stealthClientConn(raw, "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("stealth handshake with a wrong token succeeded, want rejection")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("stealth handshake with a wrong token did not fail within 10s")
+	}
+}
+
+func TestTCPMuxTransportRoundTrip(t *testing.T) {
+	tun := &model.TunnelPair{Transport: model.TunnelTransportTCPMux, Token: testTunnelToken}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, cleanup, err := listenTransport(ln, tun, TLSFiles{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	defer ln.Close()
+	go echoCarrierAccept(t, ln)
+
+	host, port := addrParts(t, ln.Addr())
+	dialTun := &model.TunnelPair{
+		Transport:  model.TunnelTransportTCPMux,
+		Token:      testTunnelToken,
+		ServerAddr: model.TunnelAddr{Host: host, Port: port},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	conn, err := openTransport(ctx, dialTun, false)
+	if err != nil {
+		t.Fatalf("openTransport(tcpmux): %v", err)
+	}
+	echoCarrierClient(t, conn)
+}
+
+func TestKCPTransportRoundTrip(t *testing.T) {
+	tun := &model.TunnelPair{Transport: model.TunnelTransportKCP, Token: testTunnelToken, Tuning: "turbo"}
+	base, err := kcpListen("127.0.0.1:0", testTunnelToken, "turbo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, cleanup, err := listenTransport(base, tun, TLSFiles{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	defer ln.Close()
+	go echoCarrierAccept(t, ln)
+
+	host, port := addrParts(t, ln.Addr())
+	dialTun := &model.TunnelPair{
+		Transport:  model.TunnelTransportKCP,
+		Token:      testTunnelToken,
+		Tuning:     "turbo",
+		ServerAddr: model.TunnelAddr{Host: host, Port: port},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	conn, err := openTransport(ctx, dialTun, false)
+	if err != nil {
+		t.Fatalf("openTransport(kcp): %v", err)
+	}
+	echoCarrierClient(t, conn)
+}
+
+func TestQUICStreamRoundTrip(t *testing.T) {
+	tun := &model.TunnelPair{Transport: model.TunnelTransportQUIC, Token: testTunnelToken}
+	base, err := quicListen("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, cleanup, err := listenTransport(base, tun, TLSFiles{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	defer ln.Close()
+	go echoCarrierAccept(t, ln)
+
+	host, port := addrParts(t, ln.Addr())
+	dialTun := &model.TunnelPair{
+		Transport:  model.TunnelTransportQUIC,
+		Token:      testTunnelToken,
+		ServerAddr: model.TunnelAddr{Host: host, Port: port},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	conn, err := openTransport(ctx, dialTun, false)
+	if err != nil {
+		t.Fatalf("openTransport(quic): %v", err)
+	}
+	echoCarrierClient(t, conn)
+}

@@ -114,6 +114,9 @@
 "protocol" = "Protocol"
 "share" = "Share"
 "refreshed" = "Updated"
+"tabLinks" = "Links"
+"tabConfigs" = "Configs"
+"tabApps" = "Apps"
 
 [menu]
 "navigation" = "Main navigation"

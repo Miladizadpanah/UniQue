@@ -713,7 +713,7 @@
                                        no edit/delete here and no core reload. The lamp is green
                                        when at least one of this inbound's node-hosted accounts is
                                        connected right now. -->
-                                  <a-card :title="i18n 'pages.inbounds.nodeInboundsTitle'" :style="{ marginTop: '16px' }">
+                                  <a-card title='{{ i18n "pages.inbounds.nodeInboundsTitle" }}' :style="{ marginTop: '16px' }">
                                     <a-button size="small" :loading="nodeInboundsLoading"
                                       @click="loadNodeInbounds" style="margin-bottom: 8px">
                                       <a-icon type="sync"></a-icon> {{ i18n "pages.inbounds.nodeInboundsRefresh" }}

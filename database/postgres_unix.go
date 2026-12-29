@@ -99,7 +99,7 @@ func ensureBundledPostgres(dbPath string) error {
 	}
 	srv.startedByUs = srv.startedByUs || started
 	bundledServer = srv
-	log.Printf("database: bundled PostgreSQL %s (user %s)", map[bool]string{true: "started", false: "already running"}[!started], usr.username)
+	log.Printf("database: bundled PostgreSQL %s (user %s)", map[bool]string{true: "started", false: "already running"}[started], usr.username)
 	if err := ensureAppDatabase(dbPath); err != nil {
 		return err
 	}

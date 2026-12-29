@@ -1,10 +1,13 @@
 name: Release
 
-# Builds the self-contained panel binary and attaches it to a GitHub release.
+# Builds the self-contained panel binary for every supported server
+# architecture and attaches each to a GitHub release.
 #
-# deploy.sh — and the panel's own in-app updater — download the asset by NAME from
-#   https://github.com/Miladizadpanah/UniQue/releases/latest/download/vpn-ui-amd64
-# so the file uploaded here must keep exactly that name. Cut a release by tagging:
+# deploy.sh and the panel's own in-app updater detect the host CPU and download
+# the matching asset by NAME from
+#   https://github.com/Miladizadpanah/UniQue/releases/latest/download/vpn-ui-<arch>
+# (amd64, arm64, arm, riscv64, ppc64le, s390x), so the files uploaded here must
+# keep exactly those names. Cut a release by tagging:
 #
 #   git tag v1.0.0 && git push origin v1.0.0
 #
@@ -101,7 +104,46 @@ jobs:
 
   build:
     needs: test
-    runs-on: ubuntu-latest
+    # One leg per server architecture a panel can land on. amd64 and arm64
+    # build NATIVELY (their runners also run the bundled-daemon docker build);
+    # the rest cross-compile the panel + Xray core from an amd64 runner — the
+    # daemon bundle has no build for them and is skipped, so those hosts use
+    # the distro packages for the auxiliary daemons.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+            cc: gcc
+            cc_pkg: ""
+            file_token: "x86-64"
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            cc: gcc
+            cc_pkg: ""
+            file_token: "ARM aarch64"
+          - arch: arm
+            runner: ubuntu-latest
+            cc: arm-linux-gnueabihf-gcc
+            cc_pkg: gcc-arm-linux-gnueabihf
+            file_token: "ARM"
+          - arch: riscv64
+            runner: ubuntu-latest
+            cc: riscv64-linux-gnu-gcc
+            cc_pkg: gcc-riscv64-linux-gnu
+            file_token: "RISC-V"
+          - arch: ppc64le
+            runner: ubuntu-latest
+            cc: powerpc64le-linux-gnu-gcc
+            cc_pkg: gcc-powerpc64le-linux-gnu
+            file_token: "PowerPC64"
+          - arch: s390x
+            runner: ubuntu-latest
+            cc: s390x-linux-gnu-gcc
+            cc_pkg: gcc-s390x-linux-gnu
+            file_token: "IBM S/390"
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     steps:
       - name: Checkout (with the Xray-core + telemt submodules)
@@ -119,6 +161,14 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
                       /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h /
+
+      # sqlite is cgo, so a cross build needs that arch's C compiler; build.sh
+      # refuses to guess (the host gcc dies pages deep in linker errors).
+      - name: Install the C cross compiler
+        if: matrix.cc_pkg != ''
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ${{ matrix.cc_pkg }}
 
       # The repository the in-panel updater downloads its next release from.
       #
@@ -212,7 +262,9 @@ jobs:
           echo "::notice::the build matches tag '$tag'"
 
       - name: Build the panel (core + geo files + daemon bundle + binary)
-        run: bash build.sh
+        env:
+          CC: ${{ matrix.cc }}
+        run: bash build.sh --arch ${{ matrix.arch }}
 
       # A build that "succeeded" but produced no binary, or an HTML error page, must
       # not reach the release. deploy.sh applies the same ELF check before installing.
@@ -225,10 +277,15 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
+          ARCH: ${{ matrix.arch }}
+          FILE_TOKEN: ${{ matrix.file_token }}
         run: |
           set -euo pipefail
-          test -x build/out/vpn-ui-amd64
-          file build/out/vpn-ui-amd64 | grep -q ELF
+          test -x "build/out/vpn-ui-$ARCH"
+          # ELF magic catches an HTML error page; the machine token makes sure
+          # the cross build really emitted THIS leg's architecture.
+          file "build/out/vpn-ui-$ARCH" | grep -q ELF
+          file "build/out/vpn-ui-$ARCH" | grep -q "$FILE_TOKEN"
           ls -lh build/out/
 
           if [[ "$EVENT" == "workflow_dispatch" ]]; then tag="$INPUT_TAG"; else tag="$GITHUB_REF_NAME"; fi
@@ -254,6 +311,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
+          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           if [[ "$EVENT" == "workflow_dispatch" ]]; then tag="$INPUT_TAG"; else tag="$GITHUB_REF_NAME"; fi
@@ -271,14 +329,20 @@ jobs:
           # A release that already exists (a moved tag, a re-run of this workflow)
           # is edited rather than created: it must end up published and latest too,
           # or the updater keeps offering the PREVIOUS version.
+          # Every arch leg lands on the SAME release in parallel, so create/edit
+          # must tolerate the sibling that got there first; the upload itself is
+          # per-arch and cannot collide.
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --title "$tag" --generate-notes --draft=false --latest \
-              || gh release create "$tag" --title "$tag" --generate-notes --draft=false
-          else
-            gh release edit "$tag" --draft=false --latest \
-              || gh release edit "$tag" --draft=false
+              || gh release create "$tag" --title "$tag" --generate-notes --draft=false \
+              || true
           fi
-          gh release upload "$tag" build/out/vpn-ui-amd64 --clobber
+          gh release edit "$tag" --draft=false --latest \
+            || gh release edit "$tag" --draft=false \
+            || true
+          gh release upload "$tag" "build/out/vpn-ui-$ARCH" --clobber
+          gh release view "$tag" --json assets --jq '.assets[].name' | grep -qx "vpn-ui-$ARCH" \
+            || { echo "::error::release $tag does not carry vpn-ui-$ARCH after upload"; exit 1; }
 
           # The API is the authority on "latest", and the write is spelled out
           # here because the CLI's --latest flag is recent: a release that is
@@ -306,5 +370,5 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: vpn-ui-amd64
-          path: build/out/vpn-ui-amd64
+          name: vpn-ui-${{ matrix.arch }}
+          path: build/out/vpn-ui-${{ matrix.arch }}

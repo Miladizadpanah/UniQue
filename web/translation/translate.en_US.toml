@@ -1924,6 +1924,8 @@
 "pairingApprove" = "Approve"
 "pairingDecline" = "Decline"
 "pairingDecided" = "Connection request decided"
+"pairingDelConfirm" = "Remove this connection? The hub will be disconnected from this panel."
+"pairingDeleted" = "Connection removed"
 "pairingNotApproved" = "This node has not approved this panel's connection request yet"
 "pairingHint" = "Federation features (node inbounds, provisioning) unlock once the node's operator approves the connection"
 "pairingFrom" = "wants to connect"

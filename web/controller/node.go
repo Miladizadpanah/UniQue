@@ -122,6 +122,7 @@ func (a *NodeController) initRouter(g *gin.RouterGroup) {
 	nodes.POST("/:id/requestPairing", a.requestPairing)
 	nodes.GET("/pairings", a.listPairings)
 	nodes.POST("/pairings/decide/:id", a.decidePairing)
+	nodes.POST("/pairings/del/:id", a.delPairing)
 	// Mint a fresh random token for THIS panel's node API, replacing the old one.
 	nodes.POST("/token/generate", a.generateToken)
 	// Scoped API tokens: the operator's granular node-API credentials, one
@@ -948,6 +949,23 @@ func (a *NodeController) decidePairing(c *gin.Context) {
 		}
 	}
 	jsonMsg(c, I18nWeb(c, "pages.nodes.pairingDecided"), nil)
+}
+
+// delPairing is the node-side disconnect: the operator removes the
+// incoming request, and the hub's next status probe answers "none", so
+// the federation is severed from this side too (the hub's own Delete on
+// its node card severs it from the other).
+func (a *NodeController) delPairing(c *gin.Context) {
+	id, perr := strconv.Atoi(c.Param("id"))
+	if perr != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), perr)
+		return
+	}
+	if err := a.nodeService.DeletePairing(id); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	jsonMsg(c, I18nWeb(c, "pages.nodes.pairingDeleted"), nil)
 }
 
 // updatePanels is the hub's bulk "update these nodes" action: each named node's

@@ -2081,6 +2081,15 @@ func (s *NodeService) DecidePairing(id int, approve bool) error {
 	return db.Save(&req).Error
 }
 
+// DeletePairing removes one incoming connection request outright — the
+// node-side disconnect. The hub's status probe answers "none" from the
+// next poll on, so an approved pairing loses its trust here exactly as
+// the hub loses it when the operator deletes the node there; a declined
+// or pending row is simply cleaned off the list.
+func (s *NodeService) DeletePairing(id int) error {
+	return database.GetDB().Delete(&model.NodePairingRequest{}, id).Error
+}
+
 // PairingStatusFor is the node's answer to a hub's status probe: its current
 // decision for the named hub, "none" when it never asked.
 func (s *NodeService) PairingStatusFor(hubName string) string {

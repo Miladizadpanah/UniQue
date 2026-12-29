@@ -2047,6 +2047,8 @@
 "pairingApprove" = "تایید"
 "pairingDecline" = "رد"
 "pairingDecided" = "درخواست تعیین شد"
+"pairingDelConfirm" = "این اتصال حذف شود؟ هاب از این پنل قطع خواهد شد."
+"pairingDeleted" = "اتصال حذف شد"
 "pairingNotApproved" = "این نود هنوز درخواست اتصال این پنل را تایید نکرده است"
 "pairingHint" = "امکانات فدراسیون (اینباندهای نود و ساخت اکانت) بعد از تایید اپراتور نود فعال می‌شوند"
 "pairingFrom" = "می‌خواهد متصل شود"

@@ -2022,6 +2022,15 @@ li.ant-calendar-time-picker-select-option-selected {
   overflow-x:hidden;
 }
 
+/* Compact inbound rows. Ant's default cell padding (16px) makes each row
+   tall and, with the surplus width shared over the columns, the gaps
+   between cells read as wasted space. Tighter cells keep every column
+   legible at a denser pitch. */
+.inbounds-page .ant-table-thead > tr > th,
+.inbounds-page .ant-table-tbody > tr > td {
+  padding: 8px 10px;
+}
+
 .inbounds-page .ant-table .ant-table-content .ant-table-scroll .ant-table-body,
 .clients-page .ant-table .ant-table-content .ant-table-scroll .ant-table-body {
   overflow-y:hidden;

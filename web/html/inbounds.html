@@ -312,10 +312,16 @@
                       [[ groupLabel(g) ]] ([[ folderCount(g) ]])
                     </a-button>
                   </div>
+                  <!-- Capped width: antd shares the surplus over the column
+                       ratios, so on a wide screen the table ballooned far
+                       past its content. The cap keeps it at reading width;
+                       narrower viewports are unaffected (the scroll takes
+                       over below it). -->
+                  <div :style="{ maxWidth: '1120px' }">
                   <a-table-sortable :columns="isMobile ? mobileColumns : columns"
                     :row-key="dbInbound => dbInbound.id"
                     :data-source="tableInbounds"
-                    :scroll="isMobile ? {} : { x: 1000 }"
+                    :scroll="isMobile ? {} : { x: 880 }"
                     :pagination=pagination(tableInbounds)
                     v-on:onSort="moveInboundByDrag"
                     :style="{ marginTop: '10px' }"
@@ -700,6 +706,7 @@
                       </a-popover>
                     </template>
                   </a-table-sortable>
+                  </div>
                                   <!-- Inbounds that live on NODES: the hub's mirror of what each
                                        destination reports (NodeService.SyncNodeInbounds). Read-only
                                        on purpose — they belong to the node's own core, so there is
@@ -928,43 +935,43 @@
   // shares the surplus out in these ratios.
   const columns = [{
     align: 'center',
-    width: 25,
+    width: 22,
     slots: { title: 'selectAllHeader' },
     scopedSlots: { customRender: 'select' },
   }, {
     title: '{{ i18n "pages.inbounds.operate" }}',
     align: 'center',
-    width: 30,
+    width: 28,
     scopedSlots: { customRender: 'action' },
   }, {
     title: '{{ i18n "pages.inbounds.enable" }}',
     align: 'center',
-    width: 35,
+    width: 32,
     scopedSlots: { customRender: 'enable' },
   }, {
     title: '{{ i18n "pages.inbounds.inbound" }}',
     align: 'left',
-    width: 110,
+    width: 105,
     scopedSlots: { customRender: 'identity' },
   }, {
     title: '{{ i18n "pages.inbounds.endpoint" }}',
     align: 'right',
-    width: 120,
+    width: 110,
     scopedSlots: { customRender: 'endpoint' },
   }, {
     title: '{{ i18n "pages.inbounds.traffic" }}',
     align: 'left',
-    width: 90,
+    width: 95,
     scopedSlots: { customRender: 'data' },
   }, {
     title: '{{ i18n "clients" }}',
     align: 'left',
-    width: 80,
+    width: 95,
     scopedSlots: { customRender: 'accounts' },
   }, {
     title: '{{ i18n "pages.inbounds.expireDate" }}',
     align: 'center',
-    width: 48,
+    width: 42,
     scopedSlots: { customRender: 'expiryTime' },
   }];
 

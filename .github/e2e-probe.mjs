@@ -217,26 +217,65 @@ async function probePages(page, state, label, paths) {
             const bad = findBad(appEl, ['div#app']);
             if (bad) { out.badPath = bad.path; out.badHTML = bad.html; }
             else out.note = 'no single subtree collapses: culprit is on #app itself or an interaction';
-            // Micro-bisect the isolated bad element: mutate one feature at a
-            // time and see which mutation restores a healthy render length.
+            // Orphan scan: every v-else / v-else-if in the served DOM must be
+            // immediately preceded by an element sibling carrying v-if or
+            // v-else-if. Vue's compiler hard-errors otherwise (prod: empty
+            // render). Also deep-bisect by token presence in render source.
             if (bad) {
               const root = bad.el;
-              const variants = {};
-              const withRoot = fn => { const c = root.cloneNode(true); fn(c); return wrap(c.outerHTML); };
-              variants.full = renderLen(wrap(root.outerHTML));
-              variants.noAppear = renderLen(withRoot(c => c.removeAttribute('appear')));
-              variants.noName = renderLen(withRoot(c => c.removeAttribute('name')));
-              variants.divWrap = renderLen((() => {
-                const d = document.createElement('div');
-                for (const a of root.attributes) { if (a.name !== 'name' && a.name !== 'appear') d.setAttribute(a.name, a.value); }
-                d.innerHTML = root.innerHTML;
-                return wrap(d.outerHTML);
-              })());
-              variants.onlyFirstRow = renderLen(withRoot(c => { while (c.children.length > 1) c.lastElementChild.remove(); }));
-              variants.onlySecondRow = renderLen(withRoot(c => { c.firstElementChild.remove(); c.querySelector('[v-else]')?.removeAttribute('v-else'); }));
-              variants.noElseAttr = renderLen(withRoot(c => c.querySelector('[v-else]')?.removeAttribute('v-else')));
-              variants.noIfAttr = renderLen(withRoot(c => c.querySelector('[v-if]')?.removeAttribute('v-if')));
-              out.variants = variants;
+              const scan = base => {
+                const rows = [];
+                base.querySelectorAll('*').forEach(el => {
+                  const kind = el.hasAttribute('v-else-if') ? 'v-else-if' : (el.hasAttribute('v-else') ? 'v-else' : null);
+                  if (!kind) return;
+                  const p = el.previousElementSibling;
+                  rows.push({
+                    kind,
+                    tag: el.tagName.toLowerCase(),
+                    cls: (el.getAttribute('class') || '').slice(0, 36),
+                    prev: p ? p.tagName.toLowerCase() + '.' + (p.getAttribute('class') || '').slice(0, 24) : 'NONE',
+                    prevIf: p ? (p.hasAttribute('v-if') || p.hasAttribute('v-else-if')) : false,
+                  });
+                });
+                return rows;
+              };
+              const all = scan(appEl);
+              out.elseTotal = all.length;
+              out.orphans = all.filter(r => !r.prevIf);
+              const srcOf = html => { try { return Vue.compile(html, { delimiters: ['[[', ']]'] }).render.toString(); } catch (e) { return 'THROW:' + String((e && e.message) || e).slice(0, 120); } };
+              const tokOf = el => {
+                const c = (el.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean)[0];
+                if (c) return c;
+                if (el.id) return el.id;
+                const t = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+                return t || el.tagName.toLowerCase();
+              };
+              const badHere = el => {
+                const s = srcOf(wrap(el.outerHTML));
+                if (s.startsWith('THROW')) return true;
+                if (s.length < 40) return true;
+                const tk = tokOf(el);
+                return tk ? !s.includes(tk) : false;
+              };
+              const descend = (el, path) => {
+                for (const kid of el.children) {
+                  if (badHere(kid)) {
+                    const here = [...path, labelOf(kid)];
+                    if (kid.children.length) { const d = descend(kid, here); if (d) return d; }
+                    const p = kid.previousElementSibling;
+                    return {
+                      path: here.join(' > '),
+                      html: kid.outerHTML.slice(0, 1400),
+                      prevSib: p ? p.tagName.toLowerCase() + ' attrs=' + [...p.attributes].map(a => a.name).join(',') : 'NONE',
+                      attrs: [...kid.attributes].map(a => a.name + '=' + (a.value || '').slice(0, 40)).join(' | '),
+                    };
+                  }
+                }
+                return null;
+              };
+              const deep = descend(root, ['transition']);
+              if (deep) { out.deepPath = deep.path; out.deepHTML = deep.html; out.deepPrev = deep.prevSib; out.deepAttrs = deep.attrs; }
+              else out.deepNote = 'token bisect found nothing under transition';
             }
           }
         } catch (e) {

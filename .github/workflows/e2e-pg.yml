@@ -59,7 +59,7 @@ jobs:
               code="$(curl -s -b "$2" -o "probe-$1-$name.json" -w '%{http_code}' --max-time 10 "http://127.0.0.1:2083$path")"
               echo "PROBE $1 $name HTTP $code body: $(head -c 600 "probe-$1-$name.json" | tr '\n' ' ')"
             done
-            for ep in "inbounds:/panel/inbounds" "templates:/clientTemplates" "tunnels:/panel/tunnels"; do
+            for ep in "inbounds:/panel/inbounds" "templates:/panel/clientTemplates" "tunnels:/panel/tunnels"; do
               name="${ep%%:*}"; path="${ep#*:}"
               code="$(curl -s -b "$2" -o /dev/null -w '%{http_code} redirect=%{redirect_url}' --max-time 10 "http://127.0.0.1:2083$path")"
               echo "PAGE $1 $name $code"
@@ -97,7 +97,7 @@ jobs:
           echo "PHASE-A DB OK"
 
           echo "===== SEED: inbound + client template + tunnel + restricted second admin (SQLite, offline) ====="
-          python3 - <<'PYEOF' || echo "SEED SCRIPT FAILED (see output above)"
+          sudo python3 - <<'PYEOF' || echo "SEED SCRIPT FAILED (see output above)"
           import sqlite3, json
           db = sqlite3.connect('vpn-ui.db')
           def cols(t):

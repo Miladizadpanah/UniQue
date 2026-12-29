@@ -158,6 +158,7 @@
 "restart" = "Restart"
 "showLog" = "Show log"
 "subtitle" = "Cores, system services and provisioning"
+"restartAll" = "Restart All Cores"
 "version" = "Version"
 "configTitle" = "Advanced config editor"
 "configIntro" = "The panel writes this file from your inbound settings. Saving an edit freezes it: inbounds and clients you add later will not appear in this file, and where the core reads its client list from it they will not be able to connect, until you reset to default. The panel checks what it can and puts the old text back if the core will not start, but a config that starts and then misbehaves is not something it can catch."

@@ -6,7 +6,7 @@
       <a-spin :spinning="spinning" :delay="300" tip='{{ i18n "loading"}}' size="large">
         <a-row :gutter="[16, 16]" :style="{ margin: 0 }">
           <a-col :span="24">
-            <a-card hoverable>
+            <div class="bo-tile">
               <div :style="{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginBottom: '12px' }">
                 <a-button type="primary" icon="plus" @click="openAdd()">
                   {{ i18n "pages.clientTemplates.add" }}
@@ -64,7 +64,7 @@
               </a-table>
 
               <a-empty v-if="!templates.length" :description="'{{ i18n "pages.clientTemplates.empty" }}'" />
-            </a-card>
+            </div>
           </a-col>
         </a-row>
       </a-spin>

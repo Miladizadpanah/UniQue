@@ -626,7 +626,6 @@ func (s *bhServer) handleUserTCP(ctx context.Context, user net.Conn, target stri
 		// Mux data streams announce with a plain binary string (upstream
 		// mux mode carries no signal byte); physical pool connections
 		// announce with the transport string.
-		var err error
 		if s.v.mux {
 			err = bhSendString(pc, []byte(target))
 		} else {

@@ -170,6 +170,35 @@ async function probePages(page, state, label, paths) {
     const st = await page.evaluate(deepSnap).catch(e => ({ error: e.message }));
     console.log(`${label} ${p}: ${JSON.stringify(st)}`);
     state.logs.slice(0, 40).forEach(l => console.log(`  LOG ${label} ${p} ${l}`));
+    if (st && st.appChildren === -1) {
+      // The app vanished with no console error: suspect a template COMPILE
+      // failure (production Vue warns silently and renders empty). Recompile
+      // the served #app outerHTML here and report errors / throws.
+      const ct = await page.evaluate(async () => {
+        const out = { vue: typeof Vue, compile: typeof (typeof Vue !== 'undefined' && Vue.compile) };
+        try {
+          const txt = await fetch(location.href, { credentials: 'include' }).then(r => r.text());
+          const doc = new DOMParser().parseFromString(txt, 'text/html');
+          const appEl = doc.querySelector('#app');
+          out.found = !!appEl;
+          if (appEl) {
+            const html = appEl.outerHTML;
+            out.len = html.length;
+            try {
+              const c = Vue.compile(html);
+              out.errors = (c.errors || []).slice(0, 12);
+              out.tips = (c.tips || []).slice(0, 6);
+            } catch (e) {
+              out.compileThrow = String((e && e.stack) || e).slice(0, 700);
+            }
+          }
+        } catch (e) {
+          out.fetchErr = String((e && e.stack) || e).slice(0, 300);
+        }
+        return out;
+      }).catch(e => ({ error: e.message }));
+      console.log(`COMPILE-TEST ${label} ${p}: ${JSON.stringify(ct)?.slice(0, 3000)}`);
+    }
   }
 }
 

@@ -73,7 +73,7 @@ jobs:
             # $1 = phase label; echoes seconds until the panel answers
             local t0=$SECONDS code
             for _ in $(seq 1 90); do
-              code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:2083/ 2>/dev/null || true)"
+              code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:2083${BASEPATH}/" 2>/dev/null || true)"
               case "$code" in
                 2*|3*) echo "HTTP $code after $((SECONDS - t0))s"; return 0 ;;
               esac

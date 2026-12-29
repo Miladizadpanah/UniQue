@@ -192,10 +192,10 @@ func (s *ClientTemplateService) resolveTargets(tpl *model.ClientTemplate, inboun
 }
 
 // createOnInbound mints the client on ONE inbound: the NodeAddClient
-// splice, with the template's plan in place of the hub's. allowExisting
-// distinguishes the first landing (panel-wide uniqueness) from later
-// ones (the same account joining its remaining inbounds).
-func (s *ClientTemplateService) createOnInbound(inbound *model.Inbound, tpl *model.ClientTemplate, email string, allowExisting bool) error {
+// splice, with the template's plan in place of the hub's. firstLanding
+// distinguishes the first target (panel-wide uniqueness is asserted)
+// from later ones (the same account joining its remaining inbounds).
+func (s *ClientTemplateService) createOnInbound(inbound *model.Inbound, tpl *model.ClientTemplate, email string, firstLanding bool) error {
 	if !inbound.Enable {
 		return common.NewError("inbound ", inbound.Id, " is disabled")
 	}
@@ -210,6 +210,18 @@ func (s *ClientTemplateService) createOnInbound(inbound *model.Inbound, tpl *mod
 	for i := range current {
 		if sameEmail(current[i].Email, email) {
 			return common.NewError("email ", email, " already exists on this inbound")
+		}
+	}
+	if firstLanding {
+		// Panel-wide uniqueness, asserted here rather than by the strict
+		// add form: that form expects only the NEW entries in the posted
+		// settings and reads the stored clients this splice carries along
+		// as duplicates. The allowing form below is the shape the splice
+		// was built for (NodeAddClient's path).
+		if existEmail, cerr := isvc.checkEmailsExistForClients([]model.Client{{Email: email}}); cerr != nil {
+			return cerr
+		} else if existEmail != "" {
+			return duplicateEmailError(existEmail, isvc.emailHolders(existEmail)...)
 		}
 	}
 
@@ -287,12 +299,7 @@ func (s *ClientTemplateService) createOnInbound(inbound *model.Inbound, tpl *mod
 	}
 
 	payload := &model.Inbound{Id: inbound.Id, Settings: string(newSettings)}
-	var needRestart bool
-	if allowExisting {
-		needRestart, err = isvc.AddInboundClientAllowingOtherInbounds(payload)
-	} else {
-		needRestart, err = isvc.AddInboundClient(payload)
-	}
+	needRestart, err := isvc.AddInboundClientAllowingOtherInbounds(payload)
 	if err != nil {
 		return err
 	}
@@ -333,7 +340,7 @@ func (s *ClientTemplateService) CreateClientFromTemplate(tplId int, email string
 		// The first successful landing claims the panel-wide identity;
 		// later memberships ride the allowing form (same rule as a
 		// hand-made multi-inbound account).
-		if cerr := s.createOnInbound(inbound, tpl, email, landed); cerr != nil {
+		if cerr := s.createOnInbound(inbound, tpl, email, !landed); cerr != nil {
 			res.Failed = append(res.Failed, TemplateInboundFailure{InboundId: id, Error: cerr.Error()})
 			continue
 		}

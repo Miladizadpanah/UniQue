@@ -209,7 +209,7 @@ async function probePages(page, state, label, paths) {
                     const deeper = findBad(kid, here);
                     if (deeper) return deeper;
                   }
-                  return { path: here.join(' > '), html: kid.outerHTML.slice(0, 1600) };
+                  return { path: here.join(' > '), html: kid.outerHTML.slice(0, 1600), el: kid };
                 }
               }
               return null;
@@ -217,6 +217,27 @@ async function probePages(page, state, label, paths) {
             const bad = findBad(appEl, ['div#app']);
             if (bad) { out.badPath = bad.path; out.badHTML = bad.html; }
             else out.note = 'no single subtree collapses: culprit is on #app itself or an interaction';
+            // Micro-bisect the isolated bad element: mutate one feature at a
+            // time and see which mutation restores a healthy render length.
+            if (bad) {
+              const root = bad.el;
+              const variants = {};
+              const withRoot = fn => { const c = root.cloneNode(true); fn(c); return wrap(c.outerHTML); };
+              variants.full = renderLen(wrap(root.outerHTML));
+              variants.noAppear = renderLen(withRoot(c => c.removeAttribute('appear')));
+              variants.noName = renderLen(withRoot(c => c.removeAttribute('name')));
+              variants.divWrap = renderLen((() => {
+                const d = document.createElement('div');
+                for (const a of root.attributes) { if (a.name !== 'name' && a.name !== 'appear') d.setAttribute(a.name, a.value); }
+                d.innerHTML = root.innerHTML;
+                return wrap(d.outerHTML);
+              })());
+              variants.onlyFirstRow = renderLen(withRoot(c => { while (c.children.length > 1) c.lastElementChild.remove(); }));
+              variants.onlySecondRow = renderLen(withRoot(c => { c.firstElementChild.remove(); c.querySelector('[v-else]')?.removeAttribute('v-else'); }));
+              variants.noElseAttr = renderLen(withRoot(c => c.querySelector('[v-else]')?.removeAttribute('v-else')));
+              variants.noIfAttr = renderLen(withRoot(c => c.querySelector('[v-if]')?.removeAttribute('v-if')));
+              out.variants = variants;
+            }
           }
         } catch (e) {
           out.fetchErr = String((e && e.stack) || e).slice(0, 300);

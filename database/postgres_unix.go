@@ -98,6 +98,44 @@ func ensureBundledPostgres(dbPath string) error {
 	srv.startedByUs = srv.startedByUs || started
 	bundledServer = srv
 	log.Printf("database: bundled PostgreSQL %s (user %s)", map[bool]string{true: "started", false: "already running"}[!started], usr.username)
+	if err := ensureAppDatabase(dbPath); err != nil {
+		return err
+	}
+	return nil
+}
+
+// ensureAppDatabase creates the panel's database inside the bundled server
+// when it does not exist yet. initdb only ever creates the maintenance
+// database ("postgres"), so without this the panel's first connection to
+// its own database fails with "database \"vpnui\" does not exist" on EVERY
+// install — fresh or migrated. Idempotent (probed first), so it also heals
+// a data directory whose previous boot died between server start and
+// database creation.
+func ensureAppDatabase(dbPath string) error {
+	maintenanceDSN := fmt.Sprintf("host='%s' user=%s dbname=postgres sslmode=disable",
+		strings.ReplaceAll(pgRunDir(dbPath), "'", `\'`), pgSuperUser)
+	gdb, err := openPostgresGorm(maintenanceDSN)
+	if err != nil {
+		return fmt.Errorf("opening the bundled PostgreSQL maintenance connection: %w", err)
+	}
+	defer func() {
+		if sqlDB, e := gdb.DB(); e == nil {
+			_ = sqlDB.Close()
+		}
+	}()
+	var exists bool
+	if err := gdb.Raw("SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname = ?)", pgDBName).Scan(&exists).Error; err != nil {
+		return fmt.Errorf("checking for the panel database %q: %w", pgDBName, err)
+	}
+	if exists {
+		return nil
+	}
+	// pgDBName is a compile-time constant identifier; quote it anyway so the
+	// statement stays correct if the constant ever gains a special character.
+	if err := gdb.Exec(fmt.Sprintf(`CREATE DATABASE "%s"`, pgDBName)).Error; err != nil {
+		return fmt.Errorf("creating the panel database %q: %w", pgDBName, err)
+	}
+	log.Printf("database: created the PostgreSQL panel database %q", pgDBName)
 	return nil
 }
 

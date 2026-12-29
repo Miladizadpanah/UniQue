@@ -209,7 +209,7 @@ async function probePages(page, state, label, paths) {
                     const deeper = findBad(kid, here);
                     if (deeper) return deeper;
                   }
-                  return { path: here.join(' > '), html: kid.outerHTML.slice(0, 1600), el: kid };
+                  return { path: here.join(' > '), html: kid.outerHTML.slice(0, 500), el: kid };
                 }
               }
               return null;
@@ -217,65 +217,62 @@ async function probePages(page, state, label, paths) {
             const bad = findBad(appEl, ['div#app']);
             if (bad) { out.badPath = bad.path; out.badHTML = bad.html; }
             else out.note = 'no single subtree collapses: culprit is on #app itself or an interaction';
-            // Orphan scan: every v-else / v-else-if in the served DOM must be
-            // immediately preceded by an element sibling carrying v-if or
-            // v-else-if. Vue's compiler hard-errors otherwise (prod: empty
-            // render). Also deep-bisect by token presence in render source.
+            // Template-aware orphan scan (v-else inside <template> content
+            // fragments included) + guided descent logging exact render
+            // lengths at each level (partial compiles show as low ratios).
             if (bad) {
               const root = bad.el;
-              const scan = base => {
-                const rows = [];
-                base.querySelectorAll('*').forEach(el => {
+              const rows = [];
+              const walkElse = (node, path) => {
+                if (!node || !node.children) return;
+                for (const el of node.children) {
                   const kind = el.hasAttribute('v-else-if') ? 'v-else-if' : (el.hasAttribute('v-else') ? 'v-else' : null);
-                  if (!kind) return;
-                  const p = el.previousElementSibling;
-                  rows.push({
-                    kind,
-                    tag: el.tagName.toLowerCase(),
-                    cls: (el.getAttribute('class') || '').slice(0, 36),
-                    prev: p ? p.tagName.toLowerCase() + '.' + (p.getAttribute('class') || '').slice(0, 24) : 'NONE',
-                    prevIf: p ? (p.hasAttribute('v-if') || p.hasAttribute('v-else-if')) : false,
-                  });
-                });
-                return rows;
-              };
-              const all = scan(appEl);
-              out.elseTotal = all.length;
-              out.orphans = all.filter(r => !r.prevIf);
-              const srcOf = html => { try { return Vue.compile(html, { delimiters: ['[[', ']]'] }).render.toString(); } catch (e) { return 'THROW:' + String((e && e.message) || e).slice(0, 120); } };
-              const tokOf = el => {
-                const c = (el.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean)[0];
-                if (c) return c;
-                if (el.id) return el.id;
-                const t = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24);
-                return t || el.tagName.toLowerCase();
-              };
-              const badHere = el => {
-                const s = srcOf(wrap(el.outerHTML));
-                if (s.startsWith('THROW')) return true;
-                if (s.length < 40) return true;
-                const tk = tokOf(el);
-                return tk ? !s.includes(tk) : false;
-              };
-              const descend = (el, path) => {
-                for (const kid of el.children) {
-                  if (badHere(kid)) {
-                    const here = [...path, labelOf(kid)];
-                    if (kid.children.length) { const d = descend(kid, here); if (d) return d; }
-                    const p = kid.previousElementSibling;
-                    return {
-                      path: here.join(' > '),
-                      html: kid.outerHTML.slice(0, 1400),
-                      prevSib: p ? p.tagName.toLowerCase() + ' attrs=' + [...p.attributes].map(a => a.name).join(',') : 'NONE',
-                      attrs: [...kid.attributes].map(a => a.name + '=' + (a.value || '').slice(0, 40)).join(' | '),
-                    };
+                  if (kind) {
+                    const p = el.previousElementSibling;
+                    rows.push({
+                      path: [...path, labelOf(el)].join(' > '),
+                      kind,
+                      prev: p ? labelOf(p) : 'NONE',
+                      prevIf: p ? (p.hasAttribute('v-if') || p.hasAttribute('v-else-if')) : false,
+                      prevAttrs: p ? [...p.attributes].map(a => a.name).join(',').slice(0, 80) : '',
+                    });
                   }
+                  if (el.tagName === 'TEMPLATE' && el.content) walkElse(el.content, [...path, 'template']);
+                  else walkElse(el, [...path, el.tagName.toLowerCase()]);
                 }
-                return null;
               };
-              const deep = descend(root, ['transition']);
-              if (deep) { out.deepPath = deep.path; out.deepHTML = deep.html; out.deepPrev = deep.prevSib; out.deepAttrs = deep.attrs; }
-              else out.deepNote = 'token bisect found nothing under transition';
+              walkElse(appEl, ['div#app']);
+              out.elseTotal = rows.length;
+              out.orphans = rows.filter(r => !r.prevIf).slice(0, 10);
+              out.allElse = rows.map(r => r.path + ' [' + r.kind + '] prev=' + r.prev).slice(0, 24);
+              // Guided descent from the transition, following the child with
+              // the lowest render/html ratio; logs sibling lens per level.
+              const lens = el => renderLen(wrap(el.outerHTML));
+              let cur = root;
+              const trail = [];
+              for (let depth = 0; depth < 14; depth++) {
+                const kids = [...cur.children];
+                if (!kids.length) break;
+                const info = kids.map(k => ({ el: k, label: labelOf(k), len: lens(k), htmlLen: k.outerHTML.length }));
+                trail.push({
+                  at: labelOf(cur) + ' len=' + lens(cur) + ' html=' + cur.outerHTML.length,
+                  kids: info.map(i => i.label + ' r=' + i.len + '/' + i.htmlLen),
+                });
+                const scored = info.filter(i => i.htmlLen > 160);
+                const pool = scored.length ? scored : info;
+                pool.sort((a, b) => (a.len / Math.max(1, a.htmlLen)) - (b.len / Math.max(1, b.htmlLen)));
+                const pick = pool[0];
+                if (!pick) break;
+                const ratio = pick.len / Math.max(1, pick.htmlLen);
+                if (pick.len >= 40 && ratio > 0.3) { trail.push({ stop: 'all children look healthy at ' + pick.label }); break; }
+                cur = pick.el;
+                if (depth === 13) trail.push({ stop: 'max depth at ' + labelOf(cur) });
+              }
+              out.trail = trail;
+              out.deepHTML = cur.outerHTML.slice(0, 1500);
+              const pp = cur.previousElementSibling;
+              out.deepPrev = pp ? labelOf(pp) + ' attrs=' + [...pp.attributes].map(a => a.name).join(',') : 'NONE';
+              out.deepAttrs = [...cur.attributes].map(a => a.name + '=' + (a.value || '').slice(0, 50)).join(' | ');
             }
           }
         } catch (e) {
@@ -283,7 +280,7 @@ async function probePages(page, state, label, paths) {
         }
         return out;
       }).catch(e => ({ error: e.message }));
-      console.log(`COMPILE-TEST ${label} ${p}: ${JSON.stringify(ct)?.slice(0, 4500)}`);
+      console.log(`COMPILE-TEST ${label} ${p}: ${JSON.stringify(ct)?.slice(0, 9000)}`);
     }
   }
 }

@@ -180,7 +180,7 @@ async function probePages(page, state, label, paths) {
         const out = {};
         const renderLen = html => {
           try {
-            const c = Vue.compile(html);
+            const c = Vue.compile(html, { delimiters: ['[[', ']]'] });
             return (c.render || '').toString().length;
           } catch (e) {
             return 'throw:' + String((e && e.message) || e).slice(0, 160);
@@ -194,7 +194,7 @@ async function probePages(page, state, label, paths) {
           if (appEl) {
             out.len = appEl.outerHTML.length;
             out.fullRenderLen = renderLen(appEl.outerHTML);
-            try { out.fullRenderHead = Vue.compile(appEl.outerHTML).render.toString().slice(0, 240); } catch (e) { out.fullRenderHead = 'ERR'; }
+            try { out.fullRenderHead = Vue.compile(appEl.outerHTML, { delimiters: ['[[', ']]'] }).render.toString().slice(0, 240); } catch (e) { out.fullRenderHead = 'ERR'; }
             // Bisect: a subtree containing the bad construct compiles to the
             // empty render (tiny source); descend into collapsed subtrees
             // until a leaf whose own markup kills the render is isolated.

@@ -17,7 +17,9 @@ package database
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net"
 	"os"
@@ -97,7 +99,45 @@ func ensureBundledPostgres(dbPath string) error {
 	}
 	srv.startedByUs = srv.startedByUs || started
 	bundledServer = srv
-	log.Printf("database: bundled PostgreSQL %s (user %s)", map[bool]string{true: "started", false: "already running"}[!started], usr.username)
+	log.Printf("database: bundled PostgreSQL %s (user %s)", map[bool]string{true: "started", false: "already running"}[started], usr.username)
+	if err := ensureAppDatabase(dbPath); err != nil {
+		return err
+	}
+	return nil
+}
+
+// ensureAppDatabase creates the panel's database inside the bundled server
+// when it does not exist yet. initdb only ever creates the maintenance
+// database ("postgres"), so without this the panel's first connection to
+// its own database fails with "database \"vpnui\" does not exist" on EVERY
+// install — fresh or migrated. Idempotent (probed first), so it also heals
+// a data directory whose previous boot died between server start and
+// database creation.
+func ensureAppDatabase(dbPath string) error {
+	maintenanceDSN := fmt.Sprintf("host='%s' user=%s dbname=postgres sslmode=disable",
+		strings.ReplaceAll(pgRunDir(dbPath), "'", `\'`), pgSuperUser)
+	gdb, err := openPostgresGorm(maintenanceDSN)
+	if err != nil {
+		return fmt.Errorf("opening the bundled PostgreSQL maintenance connection: %w", err)
+	}
+	defer func() {
+		if sqlDB, e := gdb.DB(); e == nil {
+			_ = sqlDB.Close()
+		}
+	}()
+	var exists bool
+	if err := gdb.Raw("SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname = ?)", pgDBName).Scan(&exists).Error; err != nil {
+		return fmt.Errorf("checking for the panel database %q: %w", pgDBName, err)
+	}
+	if exists {
+		return nil
+	}
+	// pgDBName is a compile-time constant identifier; quote it anyway so the
+	// statement stays correct if the constant ever gains a special character.
+	if err := gdb.Exec(fmt.Sprintf(`CREATE DATABASE "%s"`, pgDBName)).Error; err != nil {
+		return fmt.Errorf("creating the panel database %q: %w", pgDBName, err)
+	}
+	log.Printf("database: created the PostgreSQL panel database %q", pgDBName)
 	return nil
 }
 
@@ -178,6 +218,13 @@ func probeBinaries(usr *pgRunUser, binDir string) error {
 	defer cancel()
 	out, err := runAsCmd(ctx, usr, filepath.Join(binDir, "postgres"), "--version").CombinedOutput()
 	if err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			// The binaries are right there but the server account cannot
+			// execute them — almost always a parent directory of the
+			// install that %s cannot traverse (a 750 $HOME, say). Name
+			// it, instead of the misleading "does not run on this host".
+			return fmt.Errorf("the %s account cannot execute the bundled PostgreSQL binaries under %s (%v): a parent directory of the install is likely not traversable by it (installs under /opt do not have this problem)", usr.username, binDir, err)
+		}
 		return fmt.Errorf("the bundled PostgreSQL does not run on this host (%v: %s)", err, tailLines(string(out), 2))
 	}
 	return nil

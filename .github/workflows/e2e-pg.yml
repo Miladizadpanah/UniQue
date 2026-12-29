@@ -22,6 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: vpn-ui-amd64
@@ -47,8 +48,10 @@ jobs:
 
           fail() { echo "E2E-PG-FAIL: $*"; exit 1; }
 
+          BASEPATH="" # set to /subs before Phase B to mirror production
+
           login() { # $1 jar, $2 user, $3 pass, $4 label
-            curl -s -c "$1" -X POST --data-urlencode "username=$2" --data-urlencode "password=$3" --max-time 10 http://127.0.0.1:2083/login > "login-$4.txt" 2>&1 || true
+            curl -s -c "$1" -X POST --data-urlencode "username=$2" --data-urlencode "password=$3" --max-time 10 "http://127.0.0.1:2083${BASEPATH}/login" > "login-$4.txt" 2>&1 || true
             echo "LOGIN $4: $(head -c 200 "login-$4.txt" | tr '\n' ' ')"
           }
 
@@ -56,12 +59,12 @@ jobs:
             local ep name path code
             for ep in "inbounds:/panel/api/inbounds/list" "templates:/panel/api/clientTemplates/list" "tunnels:/panel/api/tunnels/list" "clients:/panel/api/clients/list"; do
               name="${ep%%:*}"; path="${ep#*:}"
-              code="$(curl -s -b "$2" -o "probe-$1-$name.json" -w '%{http_code}' --max-time 10 "http://127.0.0.1:2083$path")"
+              code="$(curl -s -b "$2" -o "probe-$1-$name.json" -w '%{http_code}' --max-time 10 "http://127.0.0.1:2083${BASEPATH}$path")"
               echo "PROBE $1 $name HTTP $code body: $(head -c 600 "probe-$1-$name.json" | tr '\n' ' ')"
             done
             for ep in "inbounds:/panel/inbounds" "templates:/panel/clientTemplates" "tunnels:/panel/tunnels"; do
               name="${ep%%:*}"; path="${ep#*:}"
-              code="$(curl -s -b "$2" -o /dev/null -w '%{http_code} redirect=%{redirect_url}' --max-time 10 "http://127.0.0.1:2083$path")"
+              code="$(curl -s -b "$2" -o /dev/null -w '%{http_code} redirect=%{redirect_url}' --max-time 10 "http://127.0.0.1:2083${BASEPATH}$path")"
               echo "PAGE $1 $name $code"
             done
           }
@@ -164,6 +167,21 @@ jobs:
           sleep 2
           echo "PHASE-A2 DONE"
 
+          echo "===== BASE PATH: mirror production (/subs/) before the migration boot ====="
+          sudo python3 - <<'PYEOF'
+          import sqlite3
+          db = sqlite3.connect('vpn-ui.db')
+          cur = db.execute("UPDATE settings SET value = '/subs/' WHERE key = 'webBasePath'")
+          if cur.rowcount == 0:
+              db.execute("INSERT INTO settings (key, value) VALUES ('webBasePath', '/subs/')")
+          db.commit()
+          print("webBasePath set, rows affected:", cur.rowcount)
+          db.close()
+          PYEOF
+          BASEPATH=/subs
+          export BASEPATH
+          echo "BASEPATH=$BASEPATH"
+
           echo "===== PHASE B: untouched reboot (expect automatic migration) ====="
           T0=$SECONDS
           sudo ./vpn-ui-amd64 > phaseB.log 2>&1 &
@@ -218,6 +236,27 @@ jobs:
           curl -s --max-time 5 http://127.0.0.1:2083/ | head -c 400 || true
           echo
 
+          echo "===== BROWSER PROBE (headless Chrome, production base path) ====="
+          cp "$GITHUB_WORKSPACE/.github/e2e-probe.mjs" ./probe.mjs || echo "probe.mjs copy failed"
+          CHROME_EXE=""
+          for c in google-chrome google-chrome-stable chromium chromium-browser chrome; do
+            if command -v "$c" >/dev/null 2>&1; then CHROME_EXE="$(command -v "$c")"; break; fi
+          done
+          echo "system chrome: ${CHROME_EXE:-none}"
+          if [ -z "$CHROME_EXE" ]; then
+            npx -y @puppeteer/browsers install chrome-headless-shell@stable --path "$PWD/pptr-browsers" > pptr-install.log 2>&1 || true
+            CHROME_EXE="$(find "$PWD/pptr-browsers" -name chrome-headless-shell -type f 2>/dev/null | head -1)"
+            echo "downloaded chrome-headless-shell: ${CHROME_EXE:-none}"
+          fi
+          npm init -y >/dev/null 2>&1 || true
+          npm install --no-fund --no-audit puppeteer-core@23 > npm.log 2>&1 || npm install --no-fund --no-audit puppeteer-core >> npm.log 2>&1 || true
+          if [ -n "$CHROME_EXE" ]; then
+            CHROME_EXE="$CHROME_EXE" PROBE_BASE="http://127.0.0.1:2083${BASEPATH}" node probe.mjs 2>&1 | tee browser.log || true
+          else
+            echo "BROWSER-PROBE-SKIPPED: no chrome available"
+          fi
+          echo "===== END BROWSER PROBE ====="
+
           kill -TERM "$BPID" 2>/dev/null || true
           wait "$BPID" 2>/dev/null || true
           sleep 2
@@ -235,7 +274,7 @@ jobs:
             head -c 3000 "$f" || true
             echo
           done
-          for f in phaseA.log phaseA2.log phaseB.log; do
+          for f in phaseA.log phaseA2.log phaseB.log browser.log; do
             [ -f "$f" ] || continue
             echo "===== $f (database lines) ====="
             grep -iE "database:|postgres|migrat" "$f" | head -40 || true

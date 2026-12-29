@@ -1036,8 +1036,6 @@
       // Withheld by getDefaultSettings from callers without PermPanelSettings, so
       // an empty list here is the normal state for a reseller, not a failure.
       sslCertificates: [],
-      // Active tunnels for the "Route via Tunnel" option in the inbound form.
-      tunnelOptions: [],
       defaultKey: '',
       clientCount: [],
       onlineClients: [],
@@ -1841,6 +1839,8 @@
           speedLimitAfter: dbInbound.speedLimitAfter,
           ipLimit: dbInbound.ipLimit,
           ipLimitStrategy: dbInbound.ipLimitStrategy,
+          tunnelRouteId: dbInbound.tunnelRouteId || 0,
+          tunnelRoutePort: dbInbound.tunnelRoutePort || 0,
 
           listen: '',
           port: RandomUtil.randomInteger(10000, 60000),
@@ -1970,6 +1970,8 @@
           speedLimitAfter: dbInbound.speedLimitAfter,
           ipLimit: dbInbound.ipLimit,
           ipLimitStrategy: dbInbound.ipLimitStrategy,
+          tunnelRouteId: dbInbound.tunnelRouteId || 0,
+          tunnelRoutePort: dbInbound.tunnelRoutePort || 0,
 
           listen: inbound.listen,
           port: inbound.port,
@@ -2006,6 +2008,8 @@
           speedLimitAfter: dbInbound.speedLimitAfter,
           ipLimit: dbInbound.ipLimit,
           ipLimitStrategy: dbInbound.ipLimitStrategy,
+          tunnelRouteId: dbInbound.tunnelRouteId || 0,
+          tunnelRoutePort: dbInbound.tunnelRoutePort || 0,
 
           listen: inbound.listen,
           port: inbound.port,
@@ -2074,6 +2078,8 @@
           speedLimitAfter: dbInbound.speedLimitAfter,
           ipLimit: dbInbound.ipLimit,
           ipLimitStrategy: dbInbound.ipLimitStrategy,
+          tunnelRouteId: dbInbound.tunnelRouteId || 0,
+          tunnelRoutePort: dbInbound.tunnelRoutePort || 0,
 
           listen: inbound.listen,
           port: inbound.port,
@@ -2516,12 +2522,9 @@
       // the list rather than only when the manage dialog opens.
       this.loadGroups();
 
-      // Fetch active tunnels for the "Route via Tunnel" inbound form option.
-      HttpUtil.get('/panel/api/tunnels/list').then(res => {
-        if (res && res.success && Array.isArray(res.obj)) {
-          this.tunnelOptions = res.obj.filter(t => t.enable && t.status === 'up');
-        }
-      }).catch(() => {});
+      // (The inbound form's tunnel-route options load in the inbound modal
+      // instance — see modals/inbound_modal.html. A fetch here would land in
+      // the page instance, which the form cannot see.)
 
       // Initial data fetch
       this.getDBInbounds().then(() => {

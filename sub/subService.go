@@ -520,7 +520,11 @@ func (s *SubService) genMtprotoLink(inbound *model.Inbound, email string) string
 			endpoints = append(endpoints, endpoint{host: ep.Dest, port: ep.Port})
 		}
 	default:
-		endpoints = append(endpoints, endpoint{host: s.address, port: inbound.Port})
+		host, port := s.address, inbound.Port
+		if addr, p, routed := s.routedShare(inbound); routed {
+			host, port = addr, p
+		}
+		endpoints = append(endpoints, endpoint{host: host, port: port})
 	}
 
 	var links []string
@@ -582,6 +586,10 @@ func (s *SubService) genConnectionCard(inbound *model.Inbound, email string) str
 	c := clients[idx]
 
 	server := s.address
+	sharePort := inbound.Port
+	if addr, p, routed := s.routedShare(inbound); routed {
+		server, sharePort = addr, p
+	}
 	if l := strings.TrimSpace(inbound.Listen); l != "" && l != "0.0.0.0" {
 		server = l
 	}
@@ -645,7 +653,7 @@ func (s *SubService) genConnectionCard(inbound *model.Inbound, email string) str
 	u := url.URL{
 		Scheme:   "trojan",
 		User:     url.User(secret),
-		Host:     net.JoinHostPort(server, strconv.Itoa(inbound.Port)),
+		Host:     net.JoinHostPort(server, strconv.Itoa(sharePort)),
 		Fragment: s.genRemark(inbound, email, strings.Join(details, " ")),
 	}
 	return u.String()
@@ -770,11 +778,11 @@ func (s *SubService) genVmessLink(inbound *model.Inbound, email string) string {
 	if inbound.Protocol != model.VMESS {
 		return ""
 	}
-	address := s.resolveInboundAddress(inbound)
+	address, sharePort := s.resolveInboundShare(inbound)
 	obj := map[string]any{
 		"v":    "2",
 		"add":  address,
-		"port": inbound.Port,
+		"port": sharePort,
 		"type": "none",
 	}
 	stream := unmarshalStreamSettings(inbound.StreamSettings)
@@ -808,12 +816,11 @@ func (s *SubService) genVlessLink(inbound *model.Inbound, email string) string {
 	if inbound.Protocol != model.VLESS {
 		return ""
 	}
-	address := s.resolveInboundAddress(inbound)
+	address, port := s.resolveInboundShare(inbound)
 	stream := unmarshalStreamSettings(inbound.StreamSettings)
 	clients, _ := s.inboundService.GetClients(inbound)
 	clientIndex := findClientIndex(clients, email)
 	uuid := clients[clientIndex].ID
-	port := inbound.Port
 	// A snapshot that does not carry the network (a node inbound captured from
 	// an older panel, a hand-written settings blob) used to panic here on the
 	// type assertion, taking the whole request with it.
@@ -872,12 +879,11 @@ func (s *SubService) genTrojanLink(inbound *model.Inbound, email string) string 
 	if inbound.Protocol != model.Trojan {
 		return ""
 	}
-	address := s.resolveInboundAddress(inbound)
+	address, port := s.resolveInboundShare(inbound)
 	stream := unmarshalStreamSettings(inbound.StreamSettings)
 	clients, _ := s.inboundService.GetClients(inbound)
 	clientIndex := findClientIndex(clients, email)
 	password := clients[clientIndex].Password
-	port := inbound.Port
 	// A snapshot that does not carry the network (a node inbound captured from
 	// an older panel, a hand-written settings blob) used to panic here on the
 	// type assertion, taking the whole request with it.
@@ -926,7 +932,7 @@ func (s *SubService) genShadowsocksLink(inbound *model.Inbound, email string) st
 	if inbound.Protocol != model.Shadowsocks {
 		return ""
 	}
-	address := s.resolveInboundAddress(inbound)
+	address, sharePort := s.resolveInboundShare(inbound)
 	stream := unmarshalStreamSettings(inbound.StreamSettings)
 	clients, _ := s.inboundService.GetClients(inbound)
 
@@ -975,7 +981,7 @@ func (s *SubService) genShadowsocksLink(inbound *model.Inbound, email string) st
 		)
 	}
 
-	link := fmt.Sprintf("ss://%s@%s:%d", base64.StdEncoding.EncodeToString([]byte(encPart)), address, inbound.Port)
+	link := fmt.Sprintf("ss://%s@%s:%d", base64.StdEncoding.EncodeToString([]byte(encPart)), address, sharePort)
 	return buildLinkWithParams(link, params, s.genRemark(inbound, email, ""))
 }
 
@@ -1085,7 +1091,11 @@ func (s *SubService) genHysteriaLink(inbound *model.Inbound, email string) strin
 	}
 
 	// No external proxy configured — fall back to the request host.
-	link := fmt.Sprintf("%s://%s@%s:%d", protocol, auth, s.address, inbound.Port)
+	linkHost, linkPort := s.address, inbound.Port
+	if addr, p, routed := s.routedShare(inbound); routed {
+		linkHost, linkPort = addr, p
+	}
+	link := fmt.Sprintf("%s://%s@%s:%d", protocol, auth, linkHost, linkPort)
 	url, _ := url.Parse(link)
 	q := url.Query()
 	for k, v := range params {
@@ -1114,7 +1124,7 @@ func (s *SubService) genAnytlsLink(inbound *model.Inbound, email string) string 
 	if clientIndex < 0 {
 		return ""
 	}
-	address := s.resolveInboundAddress(inbound)
+	address, sharePort := s.resolveInboundShare(inbound)
 	stream := unmarshalStreamSettings(inbound.StreamSettings)
 	// url.User pre-escapes, so a hand-typed password holding a '@' or a ':' still
 	// parses. Left raw it would make url.Parse fail, and every caller here ignores
@@ -1153,7 +1163,7 @@ func (s *SubService) genAnytlsLink(inbound *model.Inbound, email string) string 
 		)
 	}
 
-	link := fmt.Sprintf("anytls://%s@%s", userinfo, net.JoinHostPort(address, strconv.Itoa(inbound.Port)))
+	link := fmt.Sprintf("anytls://%s@%s", userinfo, net.JoinHostPort(address, strconv.Itoa(sharePort)))
 	return buildLinkWithParams(link, params, s.genRemark(inbound, email, ""))
 }
 
@@ -1287,8 +1297,9 @@ func (s *SubService) buildEndpointLinks(
 ) string {
 	externalProxies, _ := stream["externalProxy"].([]any)
 	if len(externalProxies) == 0 {
+		shareAddr, sharePort := s.resolveInboundShare(inbound)
 		return buildLinkWithParams(
-			makeLink(s.resolveInboundAddress(inbound), inbound.Port),
+			makeLink(shareAddr, sharePort),
 			params,
 			s.genRemark(inbound, email, ""),
 		)
@@ -1320,6 +1331,39 @@ func (s *SubService) resolveInboundAddress(inbound *model.Inbound) string {
 		return s.address
 	}
 	return inbound.Listen
+}
+
+// resolveInboundShare is the (address, port) a share link must advertise.
+// Identical to (resolveInboundAddress, inbound.Port) unless the inbound is
+// routed via a tunnel, in which case clients connect to the peer panel on
+// the tunnel's forwarded port and the tunnel streams them to this inbound.
+// Mirrored by Inbound.shareTarget in web/assets/js/model/inbound.js — the
+// copy-link button and the subscription URL must not disagree.
+func (s *SubService) resolveInboundShare(inbound *model.Inbound) (string, int) {
+	address := s.resolveInboundAddress(inbound)
+	port := inbound.Port
+	if inbound.TunnelRouteId > 0 && inbound.TunnelRoutePort > 0 {
+		var tunnel model.TunnelPair
+		if err := database.GetDB().First(&tunnel, inbound.TunnelRouteId).Error; err == nil && tunnel.Enable {
+			port = inbound.TunnelRoutePort
+			if host := service.TunnelShareHost(&tunnel); host != "" {
+				address = host
+			}
+		}
+	}
+	return address, port
+}
+
+// routedShare is resolveInboundShare for the generators that address by the
+// request host (s.address) rather than the listen IP: it reports a share
+// target only when a tunnel route actually changes the answer, so those
+// generators stay byte-identical for direct inbounds.
+func (s *SubService) routedShare(inbound *model.Inbound) (string, int, bool) {
+	addr, port := s.resolveInboundShare(inbound)
+	if port == inbound.Port {
+		return "", 0, false
+	}
+	return addr, port, true
 }
 
 func findClientIndex(clients []model.Client, email string) int {

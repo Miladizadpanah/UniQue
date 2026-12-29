@@ -132,6 +132,7 @@
         }) {
             this.title = title;
             this.okText = okText;
+            loadTunnelRouteOptions();
             if (inbound) {
                 this.inbound = Inbound.fromJson(inbound.toJson());
             } else {
@@ -242,6 +243,17 @@
         },
     });
 
+    // Enabled tunnels for the route picker, (re)loaded on every dialog
+    // open so a tunnel created since page load is offered too. Best
+    // effort: a failed fetch just leaves the picker hidden.
+    function loadTunnelRouteOptions() {
+        HttpUtil.get('/panel/api/tunnels/list').then(res => {
+            if (res && res.success && Array.isArray(res.obj) && inboundModalVueInstance) {
+                inboundModalVueInstance.tunnelOptions = res.obj.filter(tn => tn.enable);
+            }
+        }).catch(() => {});
+    }
+
     // Store Vue instance globally to ensure methods are always accessible
     let inboundModalVueInstance = null;
 
@@ -250,6 +262,11 @@
         el: "#inbound-modal",
         data: {
             inModal: inModal,
+            // Enabled tunnels for the inbound form's "Route via Tunnel"
+            // picker. Loaded HERE (the modal's own instance): the form
+            // renders in this instance, so options fetched into the page
+            // instance were invisible to it — the original dead option.
+            tunnelOptions: [],
             delayedStart: false,
             ikev2CertWarning: "",
             get inbound() {
@@ -412,6 +429,20 @@
                     : 0;
                 const days = NumberFormatter.toFixed(gb * RESELLER.daysPerGb, 1);
                 return days + ' ' + '{{ i18n "pages.client.expireDays" }}';
+            },
+            // The selected tunnel's defined forwarded ports, for the
+            // route-port picker. Parsed from its JSON blob; an unparsable
+            // blob reads as "no defined ports" (the form then offers a
+            // free port input, and save creates the map).
+            tunnelRoutePorts() {
+                const tn = (this.tunnelOptions || []).find(x => x.id === this.dbInbound.tunnelRouteId);
+                if (!tn) return [];
+                try {
+                    const arr = JSON.parse(tn.forwardedPorts || '[]');
+                    return Array.isArray(arr) ? arr.filter(m => m && m.local > 0) : [];
+                } catch (e) {
+                    return [];
+                }
             },
             ovpnAeadCiphers() {
                 return Inbound.OpenvpnSettings.CIPHERS_AEAD;
@@ -666,6 +697,20 @@
             },
         },
         methods: {
+            // Tunnel picker changed: keep the port inside the newly selected
+            // tunnel's defined ports (first one wins), or clear it when the
+            // route is removed. Runs on the select's @change, in the modal
+            // instance that owns the form state.
+            onTunnelRouteChange() {
+                if (!this.dbInbound.tunnelRouteId) {
+                    this.dbInbound.tunnelRoutePort = 0;
+                    return;
+                }
+                const ports = this.tunnelRoutePorts;
+                if (ports.length && !ports.some(m => m.local === this.dbInbound.tunnelRoutePort)) {
+                    this.dbInbound.tunnelRoutePort = ports[0].local;
+                }
+            },
             // Count the form items inside each section and, if that changed, publish it.
             //
             // The equality check is load-bearing, not an optimisation: this runs from

@@ -276,6 +276,7 @@ func (s *InboundService) getInboundsWhere(ids []int) ([]*model.Inbound, error) {
 	if err := s.attachClientStats(db, inbounds); err != nil {
 		return nil, err
 	}
+	attachTunnelShareHosts(inbounds)
 	// Enrich client stats with UUID/SubId from inbound settings
 	for _, inbound := range inbounds {
 		clients, _ := s.GetClients(inbound)
@@ -394,6 +395,7 @@ func (s *InboundService) GetAllInbounds() ([]*model.Inbound, error) {
 	if err := s.attachClientStats(db, inbounds); err != nil {
 		return nil, err
 	}
+	attachTunnelShareHosts(inbounds)
 	// Enrich client stats with UUID/SubId from inbound settings
 	for _, inbound := range inbounds {
 		clients, _ := s.GetClients(inbound)
@@ -1723,6 +1725,9 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 		}
 	}
 
+	if err == nil && inbound.Id > 0 {
+		(&TunnelService{}).SyncInboundTunnelRoute(nil, inbound)
+	}
 	return inbound, needRestart, err
 }
 
@@ -1863,7 +1868,11 @@ func (s *InboundService) DelInbound(id int) (bool, error) {
 		}
 	}
 
-	return needRestart, db.Delete(model.Inbound{}, id).Error
+	err = db.Delete(model.Inbound{}, id).Error
+	if err == nil {
+		(&TunnelService{}).SyncInboundTunnelRoute(inbound, nil)
+	}
+	return needRestart, err
 }
 
 // LoadClientStats fills in an inbound's traffic rows, for the callers that fetched the
@@ -1881,7 +1890,11 @@ func (s *InboundService) LoadClientStats(inbound *model.Inbound) error {
 	if inbound == nil {
 		return nil
 	}
-	return s.attachClientStats(database.GetDB(), []*model.Inbound{inbound})
+	if err := s.attachClientStats(database.GetDB(), []*model.Inbound{inbound}); err != nil {
+		return err
+	}
+	attachTunnelShareHosts([]*model.Inbound{inbound})
+	return nil
 }
 
 func (s *InboundService) GetInbound(id int) (*model.Inbound, error) {
@@ -2101,6 +2114,8 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 	oldInbound.SpeedLimitAfter = inbound.SpeedLimitAfter
 	oldInbound.IPLimit = inbound.IPLimit
 	oldInbound.IPLimitStrategy = inbound.IPLimitStrategy
+	oldInbound.TunnelRouteId = inbound.TunnelRouteId
+	oldInbound.TunnelRoutePort = inbound.TunnelRoutePort
 	oldInbound.Listen = inbound.Listen
 	oldInbound.Port = inbound.Port
 	oldInbound.Protocol = inbound.Protocol
@@ -2166,7 +2181,11 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 		s.xrayApi.Close()
 	}
 
-	return inbound, needRestart, tx.Save(oldInbound).Error
+	saveErr := tx.Save(oldInbound).Error
+	if saveErr == nil {
+		(&TunnelService{}).SyncInboundTunnelRoute(&pristineOldInbound, oldInbound)
+	}
+	return inbound, needRestart, saveErr
 }
 
 func (s *InboundService) buildRuntimeInboundForAPI(tx *gorm.DB, inbound *model.Inbound) (*model.Inbound, error) {
@@ -5753,6 +5772,7 @@ func (s *InboundService) SearchInbounds(query string) ([]*model.Inbound, error) 
 	if err := s.attachClientStats(db, inbounds); err != nil {
 		return nil, err
 	}
+	attachTunnelShareHosts(inbounds)
 	return inbounds, nil
 }
 

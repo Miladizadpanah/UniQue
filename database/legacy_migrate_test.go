@@ -103,7 +103,7 @@ func TestInitDBMigratesLegacySanaeiSchema(t *testing.T) {
 	}
 
 	var remark string
-	if err := db.Raw("SELECT remark FROM inbounds WHERE id = 1").Scan(&remark).Error; err != nil {
+	if err := db.Raw("SELECT remark FROM inbounds WHERE id = 1").Row().Scan(&remark); err != nil {
 		t.Fatalf("read migrated inbound: %v", err)
 	}
 	if remark != "legacy-vless" {
@@ -132,7 +132,7 @@ func TestInitDBMigratesLegacySanaeiSchema(t *testing.T) {
 	}
 	// The imported node row itself survives the bring-up.
 	var nodeName string
-	if err := db.Raw("SELECT name FROM nodes WHERE id = 1").Scan(&nodeName).Error; err != nil {
+	if err := db.Raw("SELECT name FROM nodes WHERE id = 1").Row().Scan(&nodeName); err != nil {
 		t.Fatalf("read migrated node: %v", err)
 	}
 	if nodeName != "de-fra-1" {

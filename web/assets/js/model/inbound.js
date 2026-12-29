@@ -1991,6 +1991,20 @@ class Inbound extends XrayCommonClass {
         this.tag = tag;
         this.sniffing = sniffing;
         this.clientStats = clientStats;
+        this.tunnelRouteId = 0;
+        this.tunnelRoutePort = 0;
+        this.tunnelShareHost = '';
+    }
+
+    // The (address, port) share links advertise. Identical to the caller's
+    // listen-derived pair unless this inbound is routed via a tunnel, in
+    // which case clients enter through the peer panel on the tunnel's
+    // forwarded port. Mirrors resolveInboundShare in sub/subService.go.
+    shareTarget(addr, port) {
+        if (this.tunnelRouteId > 0 && this.tunnelRoutePort > 0) {
+            return { addr: this.tunnelShareHost || addr, port: this.tunnelRoutePort };
+        }
+        return { addr, port };
     }
     getClientStats() {
         return this.clientStats;
@@ -3022,11 +3036,13 @@ class Inbound extends XrayCommonClass {
     }
 
     genWireguardConfigs(remark = '', remarkModel = '-ieo') {
-        const addr = !ObjectUtil.isEmpty(this.listen) && this.listen !== "0.0.0.0" ? this.listen : location.hostname;
+        let addr = !ObjectUtil.isEmpty(this.listen) && this.listen !== "0.0.0.0" ? this.listen : location.hostname;
+        const wgTarget = this.shareTarget(addr, this.port);
+        addr = wgTarget.addr;
         const separationChar = remarkModel.charAt(0);
         let links = [];
         this.settings.peers.forEach((p, index) => {
-            links.push(this.getWireguardTxt(addr, this.port, remark + separationChar + (index + 1), index));
+            links.push(this.getWireguardTxt(addr, wgTarget.port, remark + separationChar + (index + 1), index));
         });
         return links.join('\r\n');
     }
@@ -3061,6 +3077,9 @@ class Inbound extends XrayCommonClass {
         let email = client ? client.email : '';
         let addr = !ObjectUtil.isEmpty(this.listen) && this.listen !== "0.0.0.0" ? this.listen : location.hostname;
         let port = this.port;
+        const shareT = this.shareTarget(addr, port);
+        addr = shareT.addr;
+        port = shareT.port;
         // MTProto: one link per mode the INBOUND accepts, so an account yields several.
         // The same 16-byte secret is reused across modes (only the prefix differs), so a
         // disabled mode must not be offered here, the proxy would refuse it
@@ -3113,6 +3132,9 @@ class Inbound extends XrayCommonClass {
 
     genInboundLinks(remark = '', remarkModel = '-ieo') {
         let addr = !ObjectUtil.isEmpty(this.listen) && this.listen !== "0.0.0.0" ? this.listen : location.hostname;
+        const shareT = this.shareTarget(addr, this.port);
+        addr = shareT.addr;
+        const sharePort = shareT.port;
         if (this.clients) {
             let links = [];
             this.clients.forEach((client) => {
@@ -3122,7 +3144,7 @@ class Inbound extends XrayCommonClass {
             });
             return links.join('\r\n');
         } else {
-            if (this.protocol == Protocols.SHADOWSOCKS && !this.isSSMultiUser) return this.genSSLink(addr, this.port, 'same', remark);
+            if (this.protocol == Protocols.SHADOWSOCKS && !this.isSSMultiUser) return this.genSSLink(addr, sharePort, 'same', remark);
             if (this.protocol == Protocols.WIREGUARD) {
                 return this.genWireguardConfigs(remark, remarkModel);
             }
@@ -3155,6 +3177,9 @@ class Inbound extends XrayCommonClass {
             Sniffing.fromJson(json.sniffing),
             json.clientStats
         );
+        inbound.tunnelRouteId = json.tunnelRouteId || 0;
+        inbound.tunnelRoutePort = json.tunnelRoutePort || 0;
+        inbound.tunnelShareHost = json.tunnelShareHost || '';
         // The second case where rewriting on load is right, and for the same reason:
         // the form has no control that could describe or undo this state.
         //
@@ -3195,7 +3220,10 @@ class Inbound extends XrayCommonClass {
             streamSettings: streamSettings,
             tag: this.tag,
             sniffing: this.sniffing.toJson(),
-            clientStats: this.clientStats
+            clientStats: this.clientStats,
+            tunnelRouteId: this.tunnelRouteId || 0,
+            tunnelRoutePort: this.tunnelRoutePort || 0,
+            tunnelShareHost: this.tunnelShareHost || ''
         };
     }
 }

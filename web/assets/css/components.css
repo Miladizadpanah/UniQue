@@ -3426,6 +3426,13 @@ code,
   border-radius: var(--radius-md);
   border: 1px solid var(--glass-border);
 }
+.bo-tunnel-route-port {
+  margin-top: var(--sp-3);
+  padding: var(--sp-4);
+  background: var(--accent-weak);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--glass-border);
+}
 
 /* UniQue UI subtitle: small, muted, under the main title */
 .vpn-ui-sub {

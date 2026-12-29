@@ -164,6 +164,67 @@
             :style="{ width: '90px' }"
         ></a-input>
     </a-form-item>
+
+    <!-- Route via a token tunnel: the inbound still listens locally, but
+         clients are handed the tunnel peer's address and the forwarded
+         port. Shown only when an enabled tunnel exists; no tunnel, no row.
+         (Kept identical to form/inbound.html so the legacy layout does not
+         silently lose the feature.) -->
+    <a-form-item
+        v-if="tunnelOptions && tunnelOptions.length"
+        class="bo-tunnel-route"
+    >
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">
+                    <span>Route this inbound through a tunnel: clients dial the
+                    tunnel peer's address on the forwarded port instead of this
+                    panel's own address. The tunnel then forwards to the inbound's
+                    local port.</span>
+                </template>
+                Route via Tunnel
+                <a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-select
+            v-model.number="dbInbound.tunnelRouteId"
+            :style="{ width: '100%' }"
+            @change="onTunnelRouteChange"
+        >
+            <a-select-option :value="0">Direct (no tunnel)</a-select-option>
+            <a-select-option
+                v-for="tn in tunnelOptions"
+                :key="tn.id"
+                :value="tn.id"
+            >
+                [[ tn.name ]]
+            </a-select-option>
+        </a-select>
+        <a-select
+            v-if="dbInbound.tunnelRouteId && tunnelRoutePorts.length"
+            class="bo-tunnel-route-port"
+            v-model.number="dbInbound.tunnelRoutePort"
+            :style="{ width: '100%', marginTop: '8px' }"
+            @change="value => { dbInbound.tunnelRoutePort = value || 0; }"
+        >
+            <a-select-option
+                v-for="mp in tunnelRoutePorts"
+                :key="mp.local"
+                :value="mp.local"
+            >
+                [[ mp.local ]] (backend [[ mp.backend ]])
+            </a-select-option>
+        </a-select>
+        <a-input-number
+            v-else-if="dbInbound.tunnelRouteId"
+            class="bo-tunnel-route-port"
+            v-model.number="dbInbound.tunnelRoutePort"
+            :min="0"
+            :max="65535"
+            :style="{ width: '100%', marginTop: '8px' }"
+            placeholder="Forwarded port"
+        ></a-input-number>
+    </a-form-item>
     <!-- OpenVPN-only multi-port UI (TCP/UDP, optional separate ports). IKEv2 is
          excluded from BOTH this and the single-port field above: its Port + NAT-T
          Port live in the ikev2 protocol form (form/ikev2). Do NOT change this back to

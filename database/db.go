@@ -839,10 +839,16 @@ func InitDB(dbPath string) error {
 	c := &gorm.Config{
 		Logger: gormLogger,
 	}
-	db, err = gorm.Open(sqlite.Open(dbPath+sqliteDSNParams), c)
+	opened, err := gorm.Open(sqlite.Open(dbPath+sqliteDSNParams), c)
 	if err != nil {
+		// gorm.Open returns a NON-NIL partial handle alongside the error
+		// (it builds the DB value before the dialer initializes). Leaving
+		// it in the global is exactly the half-open state the import
+		// failure path then trips over.
+		db = nil
 		return err
 	}
+	db = opened
 
 	// Snapshot the tunnel rows BEFORE AutoMigrate touches the schema. A
 	// migration that rebuilds a table (SQLite has no ALTER for many column

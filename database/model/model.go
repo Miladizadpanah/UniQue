@@ -328,6 +328,19 @@ type Inbound struct {
 	// empty string to reject anyway, so the default is belt-and-braces, not the contract).
 	IPLimitStrategy string `json:"ipLimitStrategy" form:"ipLimitStrategy" gorm:"default:reject"`
 
+	// TunnelRouteId/TunnelRoutePort route this inbound's clients through a
+	// tunnel: share links advertise the tunnel's forwarded port on the peer
+	// panel, and the tunnel row carries a port map
+	// {Local: TunnelRoutePort, Backend: "127.0.0.1:<Port>"} so streamed
+	// traffic lands on this inbound. Columns rather than Settings keys for
+	// the same reason as the blocks above: Settings goes to Xray verbatim.
+	// 0 = direct (no tunnel). TunnelShareHost is the resolved peer host the
+	// link generators advertise, filled on read (attachTunnelShareHosts);
+	// never persisted.
+	TunnelRouteId   int    `json:"tunnelRouteId" form:"tunnelRouteId" gorm:"default:0"`
+	TunnelRoutePort int    `json:"tunnelRoutePort" form:"tunnelRoutePort" gorm:"default:0"`
+	TunnelShareHost string `json:"tunnelShareHost,omitempty" gorm:"-"`
+
 	// Xray configuration fields
 	Listen         string   `json:"listen" form:"listen"`
 	Port           int      `json:"port" form:"port"`

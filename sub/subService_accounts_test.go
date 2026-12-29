@@ -170,7 +170,7 @@ func TestGetSubsReportsAccountQuotaAcrossThreeInbounds(t *testing.T) {
 	seedTraffic(t, vless.Id, email, 3*gb, 7*gb, 100*gb, expiry)
 	seedAccount(t, email, 100*gb, expiry, vless.Id, trojan.Id, l2tp.Id)
 
-	links, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com")
+	links, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com", "")
 	if err != nil {
 		t.Fatalf("GetSubs: %v", err)
 	}
@@ -260,7 +260,7 @@ func TestGetSubsPrefersAccountQuotaOverStaleTrafficRow(t *testing.T) {
 	seedTraffic(t, vless.Id, email, gb, gb, 10*gb, time.Now().UnixMilli())
 	seedAccount(t, email, 200*gb, accountExpiry, vless.Id)
 
-	_, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com")
+	_, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com", "")
 	if err != nil {
 		t.Fatalf("GetSubs: %v", err)
 	}
@@ -286,7 +286,7 @@ func TestGetSubsReportsAccountWithNoTrafficRowYet(t *testing.T) {
 	vless := seedSubInbound(t, model.VLESS, 40501, "Germany", subClient(email, subId))
 	seedAccount(t, email, 5*gb, expiry, vless.Id)
 
-	_, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com")
+	_, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com", "")
 	if err != nil {
 		t.Fatalf("GetSubs: %v", err)
 	}
@@ -321,7 +321,7 @@ func TestGetSubsIgnoresAccountsBeforeMigrationCompletes(t *testing.T) {
 	// this test catches it.
 	seedAccount(t, email, 999*gb, expiry+86400000, vless.Id, trojan.Id)
 
-	_, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com")
+	_, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com", "")
 	if err != nil {
 		t.Fatalf("GetSubs: %v", err)
 	}
@@ -355,7 +355,7 @@ func TestGetSubsReportsAnUnmigratedMultiInboundClient(t *testing.T) {
 	home := seedSubInbound(t, model.Trojan, 40653, "Turkey", subClient(email, subId))
 	seedTraffic(t, home.Id, email, 500*mb, 512*mb, 10*gb, expiry)
 
-	links, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com")
+	links, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com", "")
 	if err != nil {
 		t.Fatalf("GetSubs: %v", err)
 	}
@@ -394,7 +394,7 @@ func TestGetSubsReportsAnUnmigratedClientWithNoTrafficRowYet(t *testing.T) {
 	entry["expiryTime"] = expiry
 	seedSubInbound(t, model.VLESS, 40661, "Germany", entry)
 
-	_, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com")
+	_, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com", "")
 	if err != nil {
 		t.Fatalf("GetSubs: %v", err)
 	}
@@ -454,7 +454,7 @@ func TestGetSubsLegacyAggregationIsUnchanged(t *testing.T) {
 			seedTraffic(t, first.Id, "first@example.com", c.first.Up, c.first.Down, c.first.Total, c.first.ExpiryTime)
 			seedTraffic(t, second.Id, "second@example.com", c.second.Up, c.second.Down, c.second.Total, c.second.ExpiryTime)
 
-			_, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com")
+			_, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com", "")
 			if err != nil {
 				t.Fatalf("GetSubs: %v", err)
 			}
@@ -491,7 +491,7 @@ func TestGetSubsMixesAccountAndLegacyEntries(t *testing.T) {
 	seedTraffic(t, solo.Id, "bob@example.com", gb, gb, 20*gb, expiry)
 	seedAccount(t, "bob@example.com", 20*gb, expiry, solo.Id)
 
-	_, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com")
+	_, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com", "")
 	if err != nil {
 		t.Fatalf("GetSubs: %v", err)
 	}
@@ -521,7 +521,7 @@ func TestGetSubsMatchesAccountIdentityCaseInsensitively(t *testing.T) {
 	seedTraffic(t, vless.Id, "alice@example.com", gb, gb, 42*gb, expiry)
 	seedAccount(t, "alice@example.com", 42*gb, expiry, vless.Id, trojan.Id)
 
-	_, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com")
+	_, _, traffic, err := subSvc().GetSubs(subId, "vpn.example.com", "")
 	if err != nil {
 		t.Fatalf("GetSubs: %v", err)
 	}
@@ -559,7 +559,7 @@ func TestGetSubsGivesEveryMembershipItsOwnName(t *testing.T) {
 			seedTraffic(t, a.Id, email, 0, 0, 10*gb, 0)
 			seedAccount(t, email, 10*gb, 0, a.Id, b.Id, c.Id)
 
-			links, _, _, err := subSvc().GetSubs(subId, "vpn.example.com")
+			links, _, _, err := subSvc().GetSubs(subId, "vpn.example.com", "")
 			if err != nil {
 				t.Fatalf("GetSubs: %v", err)
 			}
@@ -603,7 +603,7 @@ func TestSingleMembershipRemarksAreByteIdentical(t *testing.T) {
 			seedTraffic(t, inbound.Id, email, 0, 0, 10*gb, 0)
 			seedAccount(t, email, 10*gb, 0, inbound.Id)
 
-			links, _, _, err := subSvc().GetSubs(subId, "vpn.example.com")
+			links, _, _, err := subSvc().GetSubs(subId, "vpn.example.com", "")
 			if err != nil {
 				t.Fatalf("GetSubs: %v", err)
 			}
@@ -625,7 +625,7 @@ func TestDistinctAccountsOnEquallyRemarkedInboundsKeepTheirNames(t *testing.T) {
 	seedSubInbound(t, model.VLESS, 41201, "Germany", subClient("alice@example.com", subId))
 	seedSubInbound(t, model.VLESS, 41202, "Germany", subClient("bob@example.com", subId))
 
-	links, _, _, err := subSvc().GetSubs(subId, "vpn.example.com")
+	links, _, _, err := subSvc().GetSubs(subId, "vpn.example.com", "")
 	if err != nil {
 		t.Fatalf("GetSubs: %v", err)
 	}
@@ -678,7 +678,7 @@ func TestShowInfoSuffixIsOnEveryMembership(t *testing.T) {
 	seedTraffic(t, a.Id, email, gb, gb, 100*gb, expiry)
 	seedAccount(t, email, 100*gb, expiry, a.Id, b.Id)
 
-	links, _, _, err := NewSubService(true, "-ieo").GetSubs(subId, "vpn.example.com")
+	links, _, _, err := NewSubService(true, "-ieo").GetSubs(subId, "vpn.example.com", "")
 	if err != nil {
 		t.Fatalf("GetSubs: %v", err)
 	}
@@ -712,7 +712,7 @@ func TestDisabledAccountIsMarkedOnEveryMembership(t *testing.T) {
 		t.Fatalf("disable account: %v", err)
 	}
 
-	links, _, _, err := NewSubService(true, "-ieo").GetSubs(subId, "vpn.example.com")
+	links, _, _, err := NewSubService(true, "-ieo").GetSubs(subId, "vpn.example.com", "")
 	if err != nil {
 		t.Fatalf("GetSubs: %v", err)
 	}
@@ -836,7 +836,7 @@ func TestBuildPageDataUsesTheConfiguredDatepicker(t *testing.T) {
 	seedSubInbound(t, model.VLESS, 41901, "Germany", subClient("alice@example.com", subId))
 
 	svc := subSvc()
-	subs, lastOnline, traffic, err := svc.GetSubs(subId, "vpn.example.com")
+	subs, lastOnline, traffic, err := svc.GetSubs(subId, "vpn.example.com", "")
 	if err != nil {
 		t.Fatalf("GetSubs: %v", err)
 	}

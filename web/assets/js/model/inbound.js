@@ -1994,6 +1994,13 @@ class Inbound extends XrayCommonClass {
         this.tunnelRouteId = 0;
         this.tunnelRoutePort = 0;
         this.tunnelShareHost = '';
+        this.trafficResetDay = 0;
+        this.preserveClientTraffic = false;
+        this.shareAddrStrategy = 'node';
+        this.shareAddr = '';
+        this.subSortIndex = 0;
+        this.excludeFromSub = false;
+        this.disableFlow = false;
     }
 
     // The (address, port) share links advertise. Identical to the caller's
@@ -2003,6 +2010,13 @@ class Inbound extends XrayCommonClass {
     shareTarget(addr, port) {
         if (this.tunnelRouteId > 0 && this.tunnelRoutePort > 0) {
             return { addr: this.tunnelShareHost || addr, port: this.tunnelRoutePort };
+        }
+        if (this.shareAddrStrategy === 'custom' && this.shareAddr) {
+            return { addr: this.shareAddr, port };
+        }
+        if (this.shareAddrStrategy === 'listen' && this.listen &&
+            this.listen !== '0.0.0.0' && this.listen !== '::' && this.listen !== '::0') {
+            return { addr: this.listen, port };
         }
         return { addr, port };
     }
@@ -2595,7 +2609,7 @@ class Inbound extends XrayCommonClass {
                 if (this.stream.tls.settings.echConfigList?.length > 0) {
                     params.set("ech", this.stream.tls.settings.echConfigList);
                 }
-                if (type == "tcp" && !ObjectUtil.isEmpty(flow)) {
+                if (type == "tcp" && !ObjectUtil.isEmpty(flow) && !this.disableFlow) {
                     params.set("flow", flow);
                 }
             }
@@ -2617,7 +2631,7 @@ class Inbound extends XrayCommonClass {
             if (!ObjectUtil.isEmpty(this.stream.reality.settings.mldsa65Verify)) {
                 params.set("pqv", this.stream.reality.settings.mldsa65Verify);
             }
-            if (type == 'tcp' && !ObjectUtil.isEmpty(flow)) {
+            if (type == 'tcp' && !ObjectUtil.isEmpty(flow) && !this.disableFlow) {
                 params.set("flow", flow);
             }
         }
@@ -3180,6 +3194,13 @@ class Inbound extends XrayCommonClass {
         inbound.tunnelRouteId = json.tunnelRouteId || 0;
         inbound.tunnelRoutePort = json.tunnelRoutePort || 0;
         inbound.tunnelShareHost = json.tunnelShareHost || '';
+        inbound.trafficResetDay = json.trafficResetDay || 0;
+        inbound.preserveClientTraffic = !!json.preserveClientTraffic;
+        inbound.shareAddrStrategy = json.shareAddrStrategy || 'node';
+        inbound.shareAddr = json.shareAddr || '';
+        inbound.subSortIndex = json.subSortIndex || 0;
+        inbound.excludeFromSub = !!json.excludeFromSub;
+        inbound.disableFlow = !!json.disableFlow;
         // The second case where rewriting on load is right, and for the same reason:
         // the form has no control that could describe or undo this state.
         //
@@ -3223,7 +3244,14 @@ class Inbound extends XrayCommonClass {
             clientStats: this.clientStats,
             tunnelRouteId: this.tunnelRouteId || 0,
             tunnelRoutePort: this.tunnelRoutePort || 0,
-            tunnelShareHost: this.tunnelShareHost || ''
+            tunnelShareHost: this.tunnelShareHost || '',
+            trafficResetDay: this.trafficResetDay || 0,
+            preserveClientTraffic: !!this.preserveClientTraffic,
+            shareAddrStrategy: this.shareAddrStrategy || 'node',
+            shareAddr: this.shareAddr || '',
+            subSortIndex: this.subSortIndex || 0,
+            excludeFromSub: !!this.excludeFromSub,
+            disableFlow: !!this.disableFlow
         };
     }
 }
@@ -3326,6 +3354,20 @@ Inbound.ClientBase = class extends XrayCommonClass {
         this.reset = reset;
         this.created_at = created_at;
         this.updated_at = updated_at;
+        // Upstream-parity account options. Plain properties, not ctor
+        // params: the positional commonArgsFromJson contract every protocol
+        // subclass shares must not shift. They ride _clientBaseToJson when
+        // set; the Clients-page modal is the editor that reads them back.
+        this.limitHwid = 0;
+        this.trafficReset = '';
+        this.trafficResetDay = 0;
+        this.resetWeekday = 0;
+        this.resetMax = 0;
+        this.group = '';
+        this.forwardedPorts = '';
+        this.wgDeviceLimit = 0;
+        this.adTag = '';
+        this.secret = '';
     }
 
     static commonArgsFromJson(json = {}) {
@@ -3345,7 +3387,7 @@ Inbound.ClientBase = class extends XrayCommonClass {
     }
 
     _clientBaseToJson() {
-        return {
+        const json = {
             email: this.email,
             limitIp: this.limitIp,
             totalGB: this.totalGB,
@@ -3358,6 +3400,20 @@ Inbound.ClientBase = class extends XrayCommonClass {
             created_at: this.created_at,
             updated_at: this.updated_at,
         };
+        // Upstream-parity options: emitted only when set, so a client that
+        // never had them grows no keys (the server's projection strips and
+        // re-adds them the same way; see renderClientEntry).
+        if (this.limitHwid) json.limitHwid = this.limitHwid;
+        if (this.trafficReset) json.trafficReset = this.trafficReset;
+        if (this.trafficResetDay) json.trafficResetDay = this.trafficResetDay;
+        if (this.resetWeekday) json.resetWeekday = this.resetWeekday;
+        if (this.resetMax) json.resetMax = this.resetMax;
+        if (this.group) json.group = this.group;
+        if (this.forwardedPorts) json.forwardedPorts = this.forwardedPorts;
+        if (this.wgDeviceLimit) json.wgDeviceLimit = this.wgDeviceLimit;
+        if (this.adTag) json.adTag = this.adTag;
+        if (this.secret) json.secret = this.secret;
+        return json;
     }
 
     get _expiryTime() {

@@ -638,6 +638,12 @@ func (s *Server) startTask() {
 	// Run once a month, midnight, first of month
 	s.schedule.AddJob("@monthly", job.NewPeriodicTrafficResetJob("monthly"))
 
+	// Day-specific monthly inbound resets and per-account automatic resets.
+	// Hourly cadence with an in-service "already reset today" stamp, so a
+	// panel that was off at midnight still fires on the right calendar day.
+	s.schedule.AddJob("@hourly", job.NewTrafficResetDayJob())
+	s.schedule.AddJob("@hourly", job.NewClientTrafficResetJob())
+
 	// Renew the managed TLS certificate when it comes due. This is the only renewal
 	// scheduler on the box: acme.sh's own cron is deliberately not installed, because
 	// two of them racing for port 80 fail validation and failed validations are the

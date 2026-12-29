@@ -2116,6 +2116,13 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 	oldInbound.IPLimitStrategy = inbound.IPLimitStrategy
 	oldInbound.TunnelRouteId = inbound.TunnelRouteId
 	oldInbound.TunnelRoutePort = inbound.TunnelRoutePort
+	oldInbound.TrafficResetDay = inbound.TrafficResetDay
+	oldInbound.PreserveClientTraffic = inbound.PreserveClientTraffic
+	oldInbound.ShareAddrStrategy = inbound.ShareAddrStrategy
+	oldInbound.ShareAddr = inbound.ShareAddr
+	oldInbound.SubSortIndex = inbound.SubSortIndex
+	oldInbound.ExcludeFromSub = inbound.ExcludeFromSub
+	oldInbound.DisableFlow = inbound.DisableFlow
 	oldInbound.Listen = inbound.Listen
 	oldInbound.Port = inbound.Port
 	oldInbound.Protocol = inbound.Protocol
@@ -4550,6 +4557,10 @@ func (s *InboundService) AddClientStat(tx *gorm.DB, inboundId int, client *model
 	clientTraffic.Up = 0
 	clientTraffic.Down = 0
 	clientTraffic.Reset = client.Reset
+	clientTraffic.TrafficReset = client.TrafficReset
+	clientTraffic.TrafficResetDay = client.TrafficResetDay
+	clientTraffic.ResetWeekday = client.ResetWeekday
+	clientTraffic.ResetMax = client.ResetMax
 	result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&clientTraffic)
 	if result.Error != nil {
 		return result.Error
@@ -4579,6 +4590,10 @@ func (s *InboundService) AddClientStat(tx *gorm.DB, inboundId int, client *model
 			"total":       client.TotalGB,
 			"expiry_time": client.ExpiryTime,
 			"reset":       client.Reset,
+			"traffic_reset":     client.TrafficReset,
+			"traffic_reset_day": client.TrafficResetDay,
+			"reset_weekday":     client.ResetWeekday,
+			"reset_max":         client.ResetMax,
 			"up":          0,
 			"down":        0,
 			// all_time as well, not just up/down. It is monotonic across a traffic

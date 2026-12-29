@@ -2,6 +2,7 @@
 package model
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/mhsanaei/3x-ui/v2/util/json_util"
@@ -341,6 +342,28 @@ type Inbound struct {
 	TunnelRoutePort int    `json:"tunnelRoutePort" form:"tunnelRoutePort" gorm:"default:0"`
 	TunnelShareHost string `json:"tunnelShareHost,omitempty" gorm:"-"`
 
+	// Upstream-parity inbound options (Sanaei field set). Columns, for the
+	// same reason as the blocks above: Settings goes to Xray verbatim.
+	//
+	// TrafficResetDay is the day of month (1-31; 0 = unset) a "monthly"
+	// inbound resets on instead of the monthly cron's day, clamped to the
+	// month's last day. PreserveClientTraffic keeps client counters alive
+	// across SCHEDULED inbound resets only; a manual reset still zeroes
+	// clients on purpose. ShareAddrStrategy picks the host share links
+	// advertise: "node" (the legacy resolution), "listen" (the inbound's
+	// concrete Listen), "custom" (ShareAddr). SubSortIndex orders this
+	// inbound's links inside subscription output (lower first; 0 reads as
+	// 1; ties by id). ExcludeFromSub keeps the inbound out of subscriptions
+	// entirely. DisableFlow strips the vless flow from every projected
+	// client entry (see renderClientEntry).
+	TrafficResetDay       int    `json:"trafficResetDay" form:"trafficResetDay" gorm:"default:0"`
+	PreserveClientTraffic bool   `json:"preserveClientTraffic" form:"preserveClientTraffic" gorm:"default:0"`
+	ShareAddrStrategy     string `json:"shareAddrStrategy" form:"shareAddrStrategy" gorm:"default:node"`
+	ShareAddr             string `json:"shareAddr" form:"shareAddr" gorm:"default:''"`
+	SubSortIndex          int    `json:"subSortIndex" form:"subSortIndex" gorm:"default:0"`
+	ExcludeFromSub        bool   `json:"excludeFromSub" form:"excludeFromSub" gorm:"default:0"`
+	DisableFlow           bool   `json:"disableFlow" form:"disableFlow" gorm:"default:0"`
+
 	// Xray configuration fields
 	Listen         string   `json:"listen" form:"listen"`
 	Port           int      `json:"port" form:"port"`
@@ -393,11 +416,55 @@ func (i *Inbound) GenXrayInboundConfig() *xray.InboundConfig {
 		Listen:         json_util.RawMessage(listen),
 		Port:           i.Port,
 		Protocol:       string(i.Protocol),
-		Settings:       json_util.RawMessage(i.Settings),
+		Settings:       json_util.RawMessage(i.effectiveSettings()),
 		StreamSettings: json_util.RawMessage(i.StreamSettings),
 		Tag:            i.Tag,
 		Sniffing:       json_util.RawMessage(i.Sniffing),
 	}
+}
+
+// effectiveSettings is the settings blob the core should run: verbatim,
+// except on a DisableFlow vless inbound, where per-client flow is stripped
+// (see stripClientFlow).
+func (i *Inbound) effectiveSettings() string {
+	if i.DisableFlow && i.Protocol == VLESS {
+		return stripClientFlow(i.Settings)
+	}
+	return i.Settings
+}
+
+// stripClientFlow removes the per-client flow from a settings blob. The
+// projection (renderClientEntry) already keeps flow out of stored entries
+// on a DisableFlow inbound; this covers blobs that never passed through
+// projection (a whole-inbound API create, an imported backup) so they
+// cannot reach the core carrying flow either. An unparseable blob passes
+// through untouched - the core reports it better than we could here.
+func stripClientFlow(settings string) string {
+	var root map[string]any
+	if err := json.Unmarshal([]byte(settings), &root); err != nil {
+		return settings
+	}
+	clients, ok := root["clients"].([]any)
+	if !ok {
+		return settings
+	}
+	changed := false
+	for _, c := range clients {
+		if m, ok := c.(map[string]any); ok {
+			if _, has := m["flow"]; has {
+				delete(m, "flow")
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return settings
+	}
+	out, err := json.Marshal(root)
+	if err != nil {
+		return settings
+	}
+	return string(out)
 }
 
 // Setting stores key-value configuration settings for the vpn-ui panel.
@@ -435,6 +502,21 @@ type Client struct {
 	SubID      string `json:"subId" form:"subId"`           // Subscription identifier
 	Comment    string `json:"comment" form:"comment"`       // Client comment
 	Reset      int    `json:"reset" form:"reset"`           // Reset period in days
+
+	// Upstream-parity per-client options (Sanaei field set), carried here so
+	// AddInbound's re-marshal through this struct does not drop them (see
+	// the override block below). Persisted on the account (Account) and
+	// projected back by renderClientEntry; the reset schedule is additionally
+	// synced onto ClientTraffic, which is what the reset job reads.
+	LimitHwid       int    `json:"limitHwid,omitempty"`
+	TrafficReset    string `json:"trafficReset,omitempty"`
+	TrafficResetDay int    `json:"trafficResetDay,omitempty"`
+	ResetWeekday    int    `json:"resetWeekday,omitempty"`
+	ResetMax        int    `json:"resetMax,omitempty"`
+	Group           string `json:"group,omitempty"`
+	ForwardedPorts  string `json:"forwardedPorts,omitempty"`
+	WgDeviceLimit   int    `json:"wgDeviceLimit,omitempty"`
+	AdTag           string `json:"adTag,omitempty"`
 
 	// Per-client OVERRIDES of the inbound's speed limit and User Limit. nil means
 	// "inherit the inbound", which is what every client written before these existed
@@ -680,6 +762,25 @@ type Account struct {
 	Enable  bool   `json:"enable"`
 	Reset   int    `json:"reset" gorm:"default:0"`
 	LimitIP int    `json:"limitIp" gorm:"column:limit_ip"`
+
+	// Upstream-parity per-account options (Sanaei field set). LimitHwid caps
+	// distinct HWIDs seen at subscription fetch (0 = unlimited).
+	// TrafficReset ("", "never", "daily", "weekly", "monthly") with
+	// TrafficResetDay (monthly day-of-month) and ResetWeekday (weekly day,
+	// 0 = Sunday) schedules AUTOMATIC counter resets; ResetMax caps how
+	// many times that may happen (0 = unlimited). Group is a free-text
+	// label, ForwardedPorts the AmneziaWG port-forward spec, WgDeviceLimit
+	// the WireGuard device cap, AdTag the MTProto ads tag. Zero values are
+	// "feature off", which is what every pre-existing account reads back as.
+	LimitHwid       int    `json:"limitHwid" gorm:"column:limit_hwid;default:0"`
+	TrafficReset    string `json:"trafficReset" gorm:"column:traffic_reset;default:''"`
+	TrafficResetDay int    `json:"trafficResetDay" gorm:"column:traffic_reset_day;default:0"`
+	ResetWeekday    int    `json:"resetWeekday" gorm:"column:reset_weekday;default:0"`
+	ResetMax        int    `json:"resetMax" gorm:"column:reset_max;default:0"`
+	Group           string `json:"group" gorm:"column:group_name;default:''"`
+	ForwardedPorts  string `json:"forwardedPorts" gorm:"column:forwarded_ports;default:''"`
+	WgDeviceLimit   int    `json:"wgDeviceLimit" gorm:"column:wg_device_limit;default:0"`
+	AdTag           string `json:"adTag" gorm:"column:ad_tag;default:''"`
 	TgID    int64  `json:"tgId" gorm:"column:tg_id"`
 	Comment string `json:"comment"`
 

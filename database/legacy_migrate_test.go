@@ -150,13 +150,31 @@ func TestInitDBMigratesLegacySanaeiSchema(t *testing.T) {
 			t.Errorf("nodes.%s was not added by the migration (the NOT NULL regression)", want)
 		}
 	}
-	// The imported node row itself survives the bring-up.
-	var nodeName string
+	// What did the helper actually write? Reading the raw file before
+	// InitDB here would be ideal, but InitDB has already run by now; the
+	// dump below at least names every column that came back NULL.
+	var nodeName sql.NullString
 	if err := db.Raw("SELECT name FROM nodes WHERE id = 1").Row().Scan(&nodeName); err != nil {
 		t.Fatalf("read migrated node: %v", err)
 	}
-	if nodeName != "de-fra-1" {
-		t.Fatalf("node name = %q, want the imported row preserved", nodeName)
+	if !nodeName.Valid || nodeName.String != "de-fra-1" {
+		dump := "nodes row 1 after migration:"
+		if rows, rerr := db.Raw("SELECT * FROM nodes WHERE id = 1").Rows(); rerr == nil {
+			defer rows.Close()
+			if cols, cerr := rows.Columns(); cerr == nil && rows.Next() {
+				vals := make([]any, len(cols))
+				ptrs := make([]any, len(cols))
+				for i := range vals {
+					ptrs[i] = &vals[i]
+				}
+				if serr := rows.Scan(ptrs...); serr == nil {
+					for i, c := range cols {
+						dump += fmt.Sprintf(" %s=%v", c, vals[i])
+					}
+				}
+			}
+		}
+		t.Fatalf("node name = %q (valid=%v), want the imported row preserved\n%s", nodeName.String, nodeName.Valid, dump)
 	}
 
 	// Idempotent: a second InitDB over the migrated file also succeeds.

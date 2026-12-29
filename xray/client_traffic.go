@@ -74,4 +74,29 @@ type ClientTraffic struct {
 	Total      int64 `json:"total" form:"total"`
 	Reset      int   `json:"reset" form:"reset" gorm:"default:0"`
 	LastOnline int64 `json:"lastOnline" form:"lastOnline" gorm:"default:0"`
+	// Automatic-reset schedule (synced from the account's settings copy by
+	// AddClientStat) and its running state. ResetCount and
+	// LastTrafficResetTime are written only by the reset job. LastSubFetch
+	// is the millisecond timestamp of the last subscription fetch that
+	// matched this account.
+	TrafficReset         string `json:"trafficReset" form:"trafficReset" gorm:"default:''"`
+	TrafficResetDay      int    `json:"trafficResetDay" form:"trafficResetDay" gorm:"default:0"`
+	ResetWeekday         int    `json:"resetWeekday" form:"resetWeekday" gorm:"default:0"`
+	ResetMax             int    `json:"resetMax" form:"resetMax" gorm:"default:0"`
+	ResetCount           int    `json:"resetCount" form:"resetCount" gorm:"default:0"`
+	LastTrafficResetTime int64  `json:"lastTrafficResetTime" form:"lastTrafficResetTime" gorm:"default:0"`
+	LastSubFetch         int64  `json:"lastSubFetch" form:"lastSubFetch" gorm:"default:0"`
+}
+
+// ClientHwid is one device identity an account's subscription was fetched
+// with (the X-Hwid header apps such as Happ and V2Box send). The panel
+// counts distinct rows per email to enforce the account's LimitHwid; a
+// device is recorded only while the count is within the limit, so a
+// rejected device never inflates it.
+type ClientHwid struct {
+	Id        int    `json:"id" form:"id" gorm:"primaryKey;autoIncrement"`
+	Email     string `json:"email" form:"email" gorm:"not null;default:'';uniqueIndex:idx_client_hwid_email_hwid,priority:1"`
+	Hwid      string `json:"hwid" form:"hwid" gorm:"not null;default:'';uniqueIndex:idx_client_hwid_email_hwid,priority:2"`
+	FirstSeen int64  `json:"firstSeen" form:"firstSeen" gorm:"default:0"`
+	LastSeen  int64  `json:"lastSeen" form:"lastSeen" gorm:"default:0"`
 }

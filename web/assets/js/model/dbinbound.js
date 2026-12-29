@@ -33,6 +33,13 @@ class DBInbound {
         this.tunnelRouteId = 0;
         this.tunnelRoutePort = 0;
         this.tunnelShareHost = "";
+        this.trafficResetDay = 0;
+        this.preserveClientTraffic = false;
+        this.shareAddrStrategy = 'node';
+        this.shareAddr = '';
+        this.subSortIndex = 0;
+        this.excludeFromSub = false;
+        this.disableFlow = false;
 
         this.listen = "";
         this.port = 0;
@@ -180,6 +187,13 @@ class DBInbound {
             tunnelRouteId: this.tunnelRouteId,
             tunnelRoutePort: this.tunnelRoutePort,
             tunnelShareHost: this.tunnelShareHost,
+            trafficResetDay: this.trafficResetDay || 0,
+            preserveClientTraffic: !!this.preserveClientTraffic,
+            shareAddrStrategy: this.shareAddrStrategy || 'node',
+            shareAddr: this.shareAddr || '',
+            subSortIndex: this.subSortIndex || 0,
+            excludeFromSub: !!this.excludeFromSub,
+            disableFlow: !!this.disableFlow,
         };
 
         this._cachedInbound = Inbound.fromJson(config);

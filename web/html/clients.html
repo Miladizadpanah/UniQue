@@ -1970,7 +1970,12 @@
           email: row.email, enable: row.enable, totalGB: row.totalGB,
           expiryTime: row.expiryTime, limitIp: row.limitIp, subId: row.subId,
           comment: row.comment, reset: row.reset,
-        }, patch);
+          limitHwid: row.limitHwid || 0, trafficReset: row.trafficReset || '',
+          trafficResetDay: row.trafficResetDay || 0, resetWeekday: row.resetWeekday || 0,
+          resetMax: row.resetMax || 0, group: row.group || '',
+          forwardedPorts: row.forwardedPorts || '', wgDeviceLimit: row.wgDeviceLimit || 0,
+          adTag: row.adTag || '',
+          }, patch);
         const body = { id: ids[0], inboundIds: ids, settings: JSON.stringify({ clients: [client] }) };
         // The path parameter is the PROTOCOL's identity, not the email: a uuid for
         // vmess and vless, the password for trojan and the credential VPNs, the
@@ -1989,7 +1994,12 @@
           email: row.email, enable: row.enable, totalGB: row.totalGB,
           expiryTime: row.expiryTime, limitIp: row.limitIp, subId: row.subId,
           comment: row.comment, reset: row.reset, tgId: row.tgId || 0,
-        }, patch);
+          limitHwid: row.limitHwid || 0, trafficReset: row.trafficReset || '',
+          trafficResetDay: row.trafficResetDay || 0, resetWeekday: row.resetWeekday || 0,
+          resetMax: row.resetMax || 0, group: row.group || '',
+          forwardedPorts: row.forwardedPorts || '', wgDeviceLimit: row.wgDeviceLimit || 0,
+          adTag: row.adTag || '',
+          }, patch);
         return await HttpUtil.post('/panel/api/inbounds/saveAccount', {
           noInbounds: true, settings: JSON.stringify({ clients: [client] }),
         });

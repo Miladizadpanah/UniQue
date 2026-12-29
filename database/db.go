@@ -121,6 +121,7 @@ func allModels() []any {
 		&model.Setting{},
 		&model.InboundClientIps{},
 		&xray.ClientTraffic{},
+		&xray.ClientHwid{},
 		&model.HistoryOfSeeders{},
 		&model.CustomGeoResource{},
 	}

@@ -756,6 +756,71 @@
               </a-select>
           </a-form-item>
 
+    <a-form-item v-if="dbInbound.trafficReset === 'monthly'">
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">
+                    <span>{{ i18n "pages.inbounds.trafficResetDayDesc" }}</span>
+                </template>
+                {{ i18n "pages.inbounds.trafficResetDay" }}
+                <a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input-number v-model.number="dbInbound.trafficResetDay" :min="0" :max="31" :style="{ width: '120px' }"></a-input-number>
+    </a-form-item>
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">
+                    <span>{{ i18n "pages.inbounds.preserveClientTrafficDesc" }}</span>
+                </template>
+                {{ i18n "pages.inbounds.preserveClientTraffic" }}
+                <a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-switch v-model="dbInbound.preserveClientTraffic"></a-switch>
+    </a-form-item>
+    <a-form-item>
+        <template slot="label">{{ i18n "pages.inbounds.shareAddrStrategy" }}</template>
+        <a-select v-model="dbInbound.shareAddrStrategy" :style="{ width: '100%' }">
+            <a-select-option value="node">{{ i18n "pages.inbounds.shareAddrStrategyNode" }}</a-select-option>
+            <a-select-option value="listen">{{ i18n "pages.inbounds.shareAddrStrategyListen" }}</a-select-option>
+            <a-select-option value="custom">{{ i18n "pages.inbounds.shareAddrStrategyCustom" }}</a-select-option>
+        </a-select>
+    </a-form-item>
+    <a-form-item v-if="dbInbound.shareAddrStrategy === 'custom'">
+        <template slot="label">{{ i18n "pages.inbounds.shareAddr" }}</template>
+        <a-input v-model.trim="dbInbound.shareAddr" :style="{ width: '100%' }"></a-input>
+    </a-form-item>
+    <a-form-item>
+        <template slot="label">{{ i18n "pages.inbounds.subSortIndex" }}</template>
+        <a-input-number v-model.number="dbInbound.subSortIndex" :style="{ width: '120px' }"></a-input-number>
+    </a-form-item>
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">
+                    <span>{{ i18n "pages.inbounds.excludeFromSubDesc" }}</span>
+                </template>
+                {{ i18n "pages.inbounds.excludeFromSub" }}
+                <a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-switch v-model="dbInbound.excludeFromSub"></a-switch>
+    </a-form-item>
+    <a-form-item v-if="inbound.protocol === 'vless'">
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">
+                    <span>{{ i18n "pages.inbounds.disableFlowDesc" }}</span>
+                </template>
+                {{ i18n "pages.inbounds.disableFlow" }}
+                <a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-switch v-model="dbInbound.disableFlow"></a-switch>
+    </a-form-item>
+
           <a-form-item>
               <template slot="label">
                   <a-tooltip>

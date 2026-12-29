@@ -33,9 +33,9 @@ type resellerForm struct {
 	Enable   bool   `json:"enable" form:"enable"`
 
 	Unlimited bool `json:"unlimited" form:"unlimited"`
-	// AllowanceGB seeds the balance on create and is ignored on update, where
-	// Recharge is the only way to move it. The field is still bound on both paths so
-	// one modal can post one shape.
+	// AllowanceGB is the balance total in whole GB: it seeds the balance on
+	// create and sets it on update (ignored while Unlimited, where the modal
+	// hides the field). Recharge remains the delta quick-action.
 	AllowanceGB int `json:"allowanceGb" form:"allowanceGb"`
 
 	DaysPerGB          int  `json:"daysPerGb" form:"daysPerGb"`

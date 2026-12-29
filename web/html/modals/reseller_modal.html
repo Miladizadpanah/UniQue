@@ -87,12 +87,12 @@
       <a-switch v-model="resellerModal.reseller.unlimited"></a-switch>
     </a-form-item>
 
-    <!-- The balance is settable ONCE, at creation. On edit it is shown but not editable,
-         and Recharge (a delta) is the only way to move it: an admin typing over the total
-         would silently rewrite the history every outstanding account was sold out of, and
-         depending on which way they typed would either hand the reseller free traffic or
-         strand accounts that are already live and already paid for. A delta cannot do that.
-         Hidden entirely while unlimited is on, where a total means nothing. -->
+    <!-- The balance total is editable in both create and edit: saving sets it
+         outright (whole GB), the same absolute move Recharge makes by delta.
+         Cutting it below what is already sold cannot strand live accounts —
+         their quotas stand — it only stops the reseller selling past what
+         remains until the balance is topped up again. Hidden entirely while
+         unlimited is on, where a total means nothing. -->
     <a-form-item v-if="!resellerModal.reseller.unlimited">
       <template slot="label">
         <a-tooltip>
@@ -102,10 +102,7 @@
         </a-tooltip>
       </template>
       <a-input-number v-model.number="resellerModal.reseller.allowanceGb" :min="0"
-        :disabled="resellerModal.isEdit" :style="{ width: '100%' }"></a-input-number>
-      <div v-if="resellerModal.isEdit" :style="{ fontSize: '12px', color: '#8c8c8c' }">
-        {{ i18n "pages.resellers.rechargeDesc" }}
-      </div>
+        :style="{ width: '100%' }"></a-input-number>
     </a-form-item>
 
     <a-form-item>
@@ -265,8 +262,9 @@
         nickname: reseller.nickname,
         enable: reseller.enable,
         unlimited: reseller.unlimited,
-        // On edit this is the unchanged current balance: the field is disabled, so posting
-        // it back is a no-op whichever way the server reads it. Recharge moves the balance.
+        // The balance total in whole GB. On edit the server sets it outright
+        // (ignored while unlimited, matching the hidden field); Recharge stays
+        // available as the quick delta action from the list.
         allowanceGb: Number(reseller.allowanceGb) || 0,
         daysPerGb: Number(reseller.daysPerGb) || 0,
         minCreateGb: Number(reseller.minCreateGb) || 0,

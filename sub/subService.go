@@ -274,24 +274,43 @@ func (s *SubService) getSubs(subId string, host string, hwid string) (subsResult
 	return out, nil
 }
 
+// settingsClientsMap parses an inbound settings blob's clients array without
+// interpreting it: each entry as the raw JSON object. Malformed settings (or a
+// missing clients array) yield nil — the inbound simply carries no clients,
+// which is also how the SQL this replaced read them behind its JSON_VALID
+// guard. A non-object entry becomes a nil map, so positions still line up.
+func settingsClientsMap(settings string) []map[string]any {
+	var decoded map[string]any
+	if err := json.Unmarshal([]byte(settings), &decoded); err != nil {
+		return nil
+	}
+	raw, _ := decoded["clients"].([]any)
+	out := make([]map[string]any, 0, len(raw))
+	for _, entry := range raw {
+		client, _ := entry.(map[string]any)
+		out = append(out, client)
+	}
+	return out
+}
+
 // getInboundsBySubId returns every enabled inbound holding a client with this subId.
 //
-// The protocol list is a maintenance trap worth knowing about: a protocol missing
-// from it is invisible to the whole subscription layer (no link, no quota, no page
-// entry) with nothing logged, and there is no compile-time tie to model's protocol
+// The protocol list is load-bearing: an inbound on a protocol missing here is
+// invisible to the whole subscription layer (no link, no quota, no page entry)
+// with nothing logged, and there is no compile-time tie to model's protocol
 // constants to catch the omission.
 //
-// The JSON_VALID guard is not decoration. SQLite's JSON functions RAISE on
-// malformed input rather than returning null, and the cross join evaluates
-// JSON_EXTRACT once per inbound row, so a single settings blob that is not valid
-// JSON (an ImportDB of a hand-edited backup is the realistic way in) failed this
-// query outright and took down EVERY subscription on the panel with a bare
-// "Error!", not just the one broken inbound's. Guarding the argument itself rather
-// than adding a WHERE term is deliberate: a WHERE term only works while the planner
-// happens to evaluate it first.
+// The subId match runs in Go over the parsed settings, not in SQL JSON
+// functions. JSON_VALID / JSON_EACH / JSON_EXTRACT are SQLite-only: on
+// PostgreSQL they error outright, and one failed query took EVERY subscription
+// down with it (the panel answered a bare "Error!"), subscriptions resolved by
+// subId being exactly the ones a reseller hands to their customers. Parsing in
+// Go also keeps the old guard's promise for free: a settings blob that is not
+// valid JSON (an ImportDB of a hand-edited backup is the realistic way in)
+// yields no clients and is skipped, instead of failing the whole lookup.
 func (s *SubService) getInboundsBySubId(subId string) ([]*model.Inbound, error) {
 	db := database.GetDB()
-	var inbounds []*model.Inbound
+	var candidates []*model.Inbound
 	// allow "hysteria2" so imports stored with the literal v2 protocol
 	// string still surface here (#4081)
 	//
@@ -300,17 +319,27 @@ func (s *SubService) getInboundsBySubId(subId string) ([]*model.Inbound, error) 
 	// disambiguation in subScope.uniqueName leaves the FIRST claimant's name alone,
 	// so an unspecified order would let a subscriber's node names shuffle between
 	// polls. SQLite already returns rowid order for this shape; this pins it.
-	err := db.Model(model.Inbound{}).Preload("ClientStats").Where(`id in (
-		SELECT DISTINCT inbounds.id
-		FROM inbounds,
-			JSON_EACH(CASE WHEN JSON_VALID(inbounds.settings)
-				THEN JSON_EXTRACT(inbounds.settings, '$.clients') ELSE '[]' END) AS client
-		WHERE
-			protocol in ('vmess','vless','trojan','shadowsocks','hysteria','hysteria2','anytls','tuic','naive','mtproto','ssh','wg-c','awg','wireguard','gre','openvpn','l2tp','pptp','openconnect','sstp','ikev2')
-			AND JSON_EXTRACT(client.value, '$.subId') = ? AND enable = ?
-	)`, subId, true).Order("id ASC").Find(&inbounds).Error
+	err := db.Model(model.Inbound{}).Preload("ClientStats").
+		Where("protocol IN (?) AND enable = ?", []string{
+			"vmess", "vless", "trojan", "shadowsocks", "hysteria", "hysteria2",
+			"anytls", "tuic", "naive", "mtproto", "ssh", "wg-c", "awg", "wireguard",
+			"gre", "openvpn", "l2tp", "pptp", "openconnect", "sstp", "ikev2",
+		}, true).
+		Order("id ASC").Find(&candidates).Error
 	if err != nil {
 		return nil, err
+	}
+	var inbounds []*model.Inbound
+	for _, inbound := range candidates {
+		for _, client := range settingsClientsMap(inbound.Settings) {
+			if client == nil {
+				continue
+			}
+			if value, ok := client["subId"].(string); ok && value == subId {
+				inbounds = append(inbounds, inbound)
+				break
+			}
+		}
 	}
 	// ExcludeFromSub inbounds are invisible to subscriptions (no links, no
 	// usage contribution), and the rest render in SubSortIndex order. This
@@ -335,13 +364,27 @@ func (s *SubService) getClientTraffics(traffics []xray.ClientTraffic, email stri
 
 func (s *SubService) getFallbackMaster(dest string, streamSettings string) (string, int, string, error) {
 	db := database.GetDB()
-	var inbound *model.Inbound
-	err := db.Model(model.Inbound{}).
-		Where("JSON_TYPE(settings, '$.fallbacks') = 'array'").
-		Where("EXISTS (SELECT * FROM json_each(settings, '$.fallbacks') WHERE json_extract(value, '$.dest') = ?)", dest).
-		Find(&inbound).Error
+	var candidates []*model.Inbound
+	// Ordered by id: the SQL this replaced (JSON_TYPE + EXISTS json_each)
+	// took Find's first match with no ORDER BY — rowid order on SQLite, but
+	// unspecified anywhere else. Pinning it keeps the choice stable and the
+	// query dialect-free (those JSON functions error on PostgreSQL).
+	err := db.Model(model.Inbound{}).Order("id ASC").Find(&candidates).Error
 	if err != nil {
 		return "", 0, "", err
+	}
+	var inbound *model.Inbound
+	for _, candidate := range candidates {
+		if inboundHasFallbackDest(candidate.Settings, dest) {
+			inbound = candidate
+			break
+		}
+	}
+	if inbound == nil {
+		// No master carries this dest. Hand back the same zero result the
+		// empty Find used to produce: empty listen/port, and the nil master
+		// fields merged into the caller's stream below.
+		inbound = &model.Inbound{}
 	}
 
 	var stream map[string]any
@@ -354,6 +397,28 @@ func (s *SubService) getFallbackMaster(dest string, streamSettings string) (stri
 	modifiedStream, _ := json.MarshalIndent(stream, "", "  ")
 
 	return inbound.Listen, inbound.Port, string(modifiedStream), nil
+}
+
+// inboundHasFallbackDest reports whether an inbound's settings carry a
+// fallbacks entry whose dest is this one. A malformed blob, a missing or
+// non-array fallbacks key, or a non-string dest simply does not match — the
+// rows the old JSON_TYPE / json_each predicates filtered out.
+func inboundHasFallbackDest(settings string, dest string) bool {
+	var decoded map[string]any
+	if err := json.Unmarshal([]byte(settings), &decoded); err != nil {
+		return false
+	}
+	raw, _ := decoded["fallbacks"].([]any)
+	for _, entry := range raw {
+		fallback, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		if value, ok := fallback["dest"].(string); ok && value == dest {
+			return true
+		}
+	}
+	return false
 }
 
 // linkNeedsClientEntry reports whether this protocol's link generator reads

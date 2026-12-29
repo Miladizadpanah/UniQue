@@ -69,6 +69,15 @@ jobs:
             done
           }
 
+          subprobe() { # $1 phase label — seeded client's subscription on the sub server (2097)
+            local code dec
+            code="$(curl -s -o "sub-$1.txt" -w '%{http_code}' --max-time 10 http://127.0.0.1:2097/sub/e2e)"
+            echo "SUB $1 HTTP $code body: $(head -c 300 "sub-$1.txt" | tr '\n' ' ')"
+            dec="$(base64 -d "sub-$1.txt" 2>/dev/null | head -c 300 | tr '\n' ' ' || true)"
+            [ -n "$dec" ] && echo "SUB $1 decoded: $dec"
+            return 0
+          }
+
           wait_http() {
             # $1 = phase label; echoes seconds until the panel answers
             local t0=$SECONDS code
@@ -150,6 +159,22 @@ jobs:
               insert('users', {"username": "e2eadmin2", "password": row[0], "is_super_admin": 0, "enable": 1})
           except Exception as e:
               print("user2 seed failed:", e)
+          try:
+              pw = db.execute("SELECT password FROM users WHERE id = 1").fetchone()[0]
+              rid = insert('users', {"username": "reseller1", "password": pw, "is_super_admin": 0, "is_reseller": 1, "enable": 1})
+              insert('reseller_profiles', {"user_id": rid, "allowance_bytes": 10737418240, "created_by": 1})
+              insert('inbound_accesses', {"user_id": rid, "inbound_id": ib or 1})
+              print("seeded reseller id", rid)
+          except Exception as e:
+              print("reseller seed failed:", e)
+          try:
+              cur = db.execute("UPDATE settings SET value = 'true' WHERE key = 'subEnable'")
+              if cur.rowcount == 0:
+                  db.execute("INSERT INTO settings (key, value) VALUES ('subEnable', 'true')")
+              db.commit()
+              print("subEnable=true set")
+          except Exception as e:
+              print("subEnable seed failed:", e)
           db.close()
           print("SEED DONE")
           PYEOF
@@ -162,6 +187,7 @@ jobs:
           probe A2 jarA2.txt
           login jarA2b.txt e2eadmin2 admin A2user2
           probe A2user2 jarA2b.txt
+          subprobe A2
           kill -TERM "$A2PID" 2>/dev/null || true
           wait "$A2PID" 2>/dev/null || true
           sleep 2
@@ -225,6 +251,23 @@ jobs:
           probe B jarB.txt
           login jarB2.txt e2eadmin2 admin Buser2
           probe Buser2 jarB2.txt
+          # Reseller balance must be settable via the edit path (the reported
+          # bug: the total ignored on update). 10 GB seeded -> set 15 GB ->
+          # read back from the list.
+          curl -s -b jarB.txt -X POST --max-time 10 \
+            -d 'username=reseller1&allowanceGb=15&unlimited=false' \
+            "$B/panel/api/resellers/update/3" -o updres.json -w 'UPDRES HTTP %{http_code}\n'
+          echo "UPDRES body: $(head -c 300 updres.json)"
+          curl -s -b jarB.txt --max-time 10 "$B/panel/api/resellers/list" -o reslist.json -w 'RESLIST HTTP %{http_code}\n'
+          echo "RESLIST allowance: $(python3 -c "
+          import json,sys
+          try:
+              rows = [r for r in (json.load(open('reslist.json')).get('obj') or []) if r.get('username') == 'reseller1']
+              print((rows[0].get('allowanceBytes') or 0) // 1073741824, 'GB' if rows else 'reseller1 NOT IN LIST', file=sys.stderr)
+          except Exception as e:
+              print('parse', e)
+          " 2>&1)"
+          subprobe B
           echo "--- PG users: id username is_super_admin enable permissions ---"
           sudo "$PSQL" -h "$PWD/postgres-run" -U vpnui -d vpnui -Atc "select id, username, is_super_admin, enable, permissions from users order by id" 2>&1 || true
           echo "--- PG counts inbounds/templates/tunnel_pairs ---"
@@ -268,7 +311,7 @@ jobs:
         if: always()
         run: |
           cd /opt/e2e 2>/dev/null || cd e2e 2>/dev/null || exit 0
-          for f in probe-*.json login-*.txt; do
+          for f in probe-*.json sub-*.txt updres.json reslist.json login-*.txt; do
             [ -f "$f" ] || continue
             echo "===== $f ====="
             head -c 3000 "$f" || true

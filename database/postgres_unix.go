@@ -17,7 +17,9 @@ package database
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net"
 	"os"
@@ -216,6 +218,13 @@ func probeBinaries(usr *pgRunUser, binDir string) error {
 	defer cancel()
 	out, err := runAsCmd(ctx, usr, filepath.Join(binDir, "postgres"), "--version").CombinedOutput()
 	if err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			// The binaries are right there but the server account cannot
+			// execute them — almost always a parent directory of the
+			// install that %s cannot traverse (a 750 $HOME, say). Name
+			// it, instead of the misleading "does not run on this host".
+			return fmt.Errorf("the %s account cannot execute the bundled PostgreSQL binaries under %s (%v): a parent directory of the install is likely not traversable by it (installs under /opt do not have this problem)", usr.username, binDir, err)
+		}
 		return fmt.Errorf("the bundled PostgreSQL does not run on this host (%v: %s)", err, tailLines(string(out), 2))
 	}
 	return nil

@@ -65,7 +65,10 @@ jobs:
           APID=$!
           wait_http A || { tail -60 phaseA.log; fail "phase A panel never answered HTTP"; }
           echo "PHASE-A HTTP OK"
-          sudo ./vpn-ui-amd64 info > infoA.txt 2>&1 || true
+          # Force SQLite here too: a bare `info` initializes the configured
+          # engine, which in auto mode would boot the bundled PostgreSQL
+          # and pre-create its schema — stealing phase B's migration.
+          sudo env VPNUI_DB_DRIVER=sqlite ./vpn-ui-amd64 info > infoA.txt 2>&1 || true
           grep -E "Rows:|Path:" infoA.txt || true
           kill -TERM "$APID" 2>/dev/null || true
           wait "$APID" 2>/dev/null || true

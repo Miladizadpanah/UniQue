@@ -259,7 +259,12 @@ func openConfiguredDatabase(dbPath string) (bool, error) {
 			log.Printf("database: PostgreSQL schema creation failed (%v); staying on SQLite this boot", err)
 			return false, nil
 		}
-		if stats, ok := inspectDB(dbPath); ok && stats.carriesData() {
+		// Adopt the SQLite file whenever it holds a panel identity, not
+		// only inbounds/clients: an install whose operator changed the
+		// admin credentials or panel settings but never added an inbound
+		// still carries state (users, settings) that a fresh PostgreSQL
+		// seed would silently reset to admin/admin + defaults.
+		if stats, ok := inspectDB(dbPath); ok && (stats.Users > 0 || stats.carriesData()) {
 			if err := migrateSQLiteFile(dbPath, gdb); err != nil {
 				log.Printf("database: SQLite -> PostgreSQL migration failed (%v); the SQLite file is untouched and the panel boots on it. It will retry on the next start.", err)
 				// Clear the partial copy so the retry starts from an

@@ -37,6 +37,7 @@ func NewNodeAPIController(g *gin.RouterGroup) *NodeAPIController {
 		inboundService: service.InboundService{},
 		settingService: service.SettingService{},
 		nodeService:    service.NodeService{},
+		tunnelService:  service.TunnelService{},
 	}
 	a.initRouter(g)
 	return a

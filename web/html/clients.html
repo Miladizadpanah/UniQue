@@ -39,6 +39,16 @@
                       :type="density === 'compact' ? 'primary' : 'default'"></a-button>
                   </a-tooltip>
 
+                  <!-- Speed unit: MB/s or Mbit/s, remembered. The rate column
+                       and every per-membership gauge follow it. -->
+                  <a-tooltip>
+                    <template slot="title">
+                      [[ speedUnit === 'bits' ? 'MB/s' : 'Mbit/s' ]]
+                    </template>
+                    <a-button @click="toggleSpeedUnit()"
+                      :type="speedUnit === 'bits' ? 'primary' : 'default'"><b style="font-size:11px">[[ speedUnit === 'bits' ? 'Mb/s' : 'MB/s' ]]</b></a-button>
+                  </a-tooltip>
+
                   <a-button-group>
                     <a-button icon="sync" @click="manualRefresh" :loading="refreshing"></a-button>
                     <a-popover placement="bottomRight" trigger="click"
@@ -239,7 +249,7 @@
                           <span v-if="!m.enable"> &middot; {{ i18n "disabled" }}</span>
                         </template>
                         <a-tag class="bo-proto" :class="'bo-proto--' + protocolFamily(m.protocol)">
-                          <a-icon v-if="m.node" type="cloud-server" style="margin-right: 3px"></a-icon>
+                          <span v-if="servingLive(m, row)" class="bo-serving-live-dot"></span><a-icon v-if="m.node" type="cloud-server" style="margin-right: 3px"></a-icon>
                           [[ ProtocolLabels[m.protocol] || m.protocol ]]<span class="bo-lg-port">:[[ m.port ]]</span>
                         </a-tag>
                       </a-tooltip>
@@ -261,7 +271,7 @@
                        just restarted, or it is idle) renders a dash rather than
                        a misleading 0 B/s. -->
                   <template slot="rateCol" slot-scope="text, row">
-                    <span v-if="rateOf(row.email)" class="num bo-lg-rate">
+                    <span v-if="rateOf(row.email)" class="num bo-lg-rate" :title="rateTitle(row.email)">
                       <span class="bo-lg-rate-up">&uarr;[[ fmtRate(rateOf(row.email).upBps) ]]</span>
                       <span class="bo-lg-rate-down">&darr;[[ fmtRate(rateOf(row.email).downBps) ]]</span>
                     </span>
@@ -375,7 +385,7 @@
                   <template slot="expandedRowRender" slot-scope="row">
                     <div class="bo-mb-list">
                       <template v-for="membership in membershipRows(row)">
-                    <div class="bo-mb" :class="{ 'bo-mb--node': membership.kind === 'node', off: !membership.enabled }"
+                    <div class="bo-mb" :class="{ 'bo-mb--node': membership.kind === 'node', off: !membership.enabled, 'bo-mb--live': membershipState(membership) === 'live' }"
                       :key="membership.key">
                       <div class="bo-mb-id">
                         <!-- Live ON THIS INBOUND, not "this account is live
@@ -406,6 +416,9 @@
                         <a-tag v-if="membership.kind === 'node'" :style="{ marginLeft: '6px' }" color="blue">
                           [[ membership.node.nodeName ]]
                         </a-tag>
+                        <span v-if="membershipState(membership) === 'live'" class="bo-mb-live-badge"><span class="bo-mb-live-dot"></span>{{ i18n "pages.clients.connectedNow" }}</span>
+                        <span v-else-if="membershipState(membership) === 'maybe'" class="bo-mb-live-badge bo-mb-live-badge--maybe">{{ i18n "pages.clients.onlineSharedBadge" }}</span>
+                        <span v-if="membershipRateText(membership)" class="bo-mb-rate num">[[ membershipRateText(membership) ]]</span>
                       </div>
 
                       <!-- What the operator hands the customer FOR THIS
@@ -651,6 +664,9 @@
       // Comfortable or compact rows. Remembered, because an operator running a
       // fleet of several hundred sets this once and means it.
       density: localStorage.getItem("clientsDensity") === "compact" ? "compact" : "comfortable",
+      // Speed display unit, the operator's own choice: MB/s (bytes) or
+      // Mbit/s (bits, SI) like network tools. Remembered per browser.
+      speedUnit: localStorage.getItem("speedUnit") === "bits" ? "bits" : "bytes",
       isRefreshEnabled: localStorage.getItem("isRefreshEnabled") === "true",
       refreshInterval: Number(localStorage.getItem("refreshInterval")) || 5000,
       onlineClients: [],
@@ -923,12 +939,90 @@
             // 1 KB/s session visible instead of rounding it to 0.000.
             fmtRate(bps) {
               const v = Number(bps) || 0;
+              if (this.speedUnit === 'bits') {
+                if (v <= 0) return '0 Mbit/s';
+                const mb = (v * 8) / 1000000;
+                if (mb >= 100) return mb.toFixed(1) + ' Mbit/s';
+                if (mb >= 10) return mb.toFixed(2) + ' Mbit/s';
+                return mb.toFixed(3) + ' Mbit/s';
+              }
               if (v <= 0) return '0 MB/s';
               const mb = v / (1024 * 1024);
               if (mb >= 100) return mb.toFixed(1) + ' MB/s';
               if (mb >= 10) return mb.toFixed(2) + ' MB/s';
               return mb.toFixed(3) + ' MB/s';
             },
+      toggleSpeedUnit() {
+        this.speedUnit = this.speedUnit === 'bits' ? 'bytes' : 'bits';
+        localStorage.setItem('speedUnit', this.speedUnit);
+      },
+      // Exact bytes/second behind the rounded MB/s figure, for the tooltip:
+      // the column stays readable at a glance and honest on inspection.
+      rateTitle(email) {
+        const r = this.rateOf(email);
+        if (!r) return '';
+        return '\u2191 ' + (Number(r.upBps) || 0).toLocaleString() + ' B/s  \u2193 ' + (Number(r.downBps) || 0).toLocaleString() + ' B/s';
+      },
+      // The per-(inbound, account) liveness set as a Set, cached on array
+      // identity like the Inbounds page's mixin: this is consulted per
+      // rendered membership, and a linear scan per block is quadratic.
+      onlineMembershipIndexClient() {
+        const list = this.onlineMemberships || [];
+        if (this._onlineIdxClientSrc !== list) {
+          this._onlineIdxClientSrc = list;
+          this._onlineIdxClient = new Set(list);
+        }
+        return this._onlineIdxClient;
+      },
+      // THIS membership's own live rate source, never the account total:
+      // "inbound:<id>" for a local config, "node:<nodeId>:<remoteId>" for a
+      // node one. The account-wide rate is what lit every membership at
+      // once before; the source is the evidence that names one config.
+      rateSourceOf(membership) {
+        if (!membership || !membership.row) return null;
+        const r = this.rateOf(membership.row.email);
+        if (!r || !r.sources) return null;
+        if (membership.kind === 'node') {
+          const n = membership.node || {};
+          return r.sources['node:' + n.nodeId + ':' + n.inboundId] || null;
+        }
+        if (!membership.record) return null;
+        return r.sources['inbound:' + membership.record.id] || null;
+      },
+      membershipRateText(membership) {
+        const s = this.rateSourceOf(membership);
+        if (!s || ((Number(s.upBps) || 0) + (Number(s.downBps) || 0)) <= 0) return '';
+        return '\u2191' + this.fmtRate(s.upBps) + ' \u2193' + this.fmtRate(s.downBps);
+      },
+      enabledServingCount(row) {
+        if (!row) return 0;
+        const local = (row.memberships || []).filter(m => m.enable !== false).length;
+        const remote = (row.nodeMemberships || []).filter(m => m.enable).length;
+        return local + remote;
+      },
+      _stampFresh(ts) {
+        const now = Date.now();
+        return ts <= now + 60 * 1000 && (now - ts) <= 5 * 60 * 1000;
+      },
+      // Is the blinking dot on THIS serving tag? Same evidence as the
+      // expander's lamp, evaluated against the tag's own (node-qualified)
+      // identity, so the connected config is visible without expanding.
+      servingLive(m, row) {
+        if (!m || !row || m.enable === false) return false;
+        const email = String(row.email || '').trim().toLowerCase();
+        if (!email) return false;
+        const idx = this.onlineMembershipIndexClient();
+        const r = this.rateOf(email);
+        const sum = s => s ? ((Number(s.upBps) || 0) + (Number(s.downBps) || 0)) : 0;
+        if (m.node) {
+          if (idx.has('node:' + m.nodeId + ':' + m.inboundId + ':' + email)) return true;
+          if (r && r.sources && sum(r.sources['node:' + m.nodeId + ':' + m.inboundId]) > 0) return true;
+          return !!m.online;
+        }
+        if (idx.has(m.inboundId + ':' + email)) return true;
+        if (r && r.sources && sum(r.sources['inbound:' + m.inboundId]) > 0) return true;
+        return false;
+      },
       // The membership lamp answers "is the customer connected over THIS
       // config right now", never "is the account online somewhere". The two
       // questions have different answers whenever an account is served by more
@@ -953,39 +1047,75 @@
       // A dimmed (disabled) membership can never read as connected: the lamp
       // follows the switch, which is what "this config is serving" means.
       //
-      // Two signals, because neither answers alone:
+      // Evidence, strongest first (see membershipState):
       //
-      //   LIVE TRAFFIC - the account's rate right now. This is the only signal
-      //   that is truly "connected a second ago": an account that opened a
-      //   session at 09:02 and idled kept its lastOnline fresh for the whole
-      //   five-minute window, so every config of that account read "online"
-      //   while nothing was actually flowing.
+      //   NAMED PAIR / OWN RATE - the backend pair for this exact inbound, or
+      //   this membership's own rate source. Either one names the config.
       //
-      //   LAST SEEN - the stamp, within the same five-minute window the backend
-      //   uses. It covers the case the rate cannot: a connection that is up but
-      //   passing no bytes (an idle tunnel, a parked TCP session) still has a
-      //   live stamp, and a customer who just disconnected reads online for the
-      //   window instead of flickering off mid-session.
+      //   UNATTRIBUTED - the core's per-user stat names no inbound. On a
+      //   single-config account that can only be this membership; on a
+      //   multi-config account it is honestly 'maybe', never a guess.
+      //
+      //   STAMP - a node membership's own lastOnline (per membership), or a
+      //   local account-wide stamp when only one enabled config exists.
+      //
       membershipIsOnline(membership) {
-        if (!membership || !membership.enabled) return false;
-        // A positive rate on this account means bytes are moving NOW.
-        const rate = membership.row ? this.rateOf(membership.row.email) : null;
-        if (rate && ((Number(rate.upBps) || 0) + (Number(rate.downBps) || 0)) > 0) return true;
+        return this.membershipState(membership) === 'live';
+      },
+      // The verdict in three states. 'live' requires evidence that names THIS
+      // membership: its backend pair, its own rate source, or (node rows) the
+      // node's own stamp/verdict. The account-wide rate is deliberately NOT
+      // evidence here any more - it is what lit every config of a connected
+      // customer, leaving the operator unable to tell which config was
+      // actually carrying them. 'maybe' is the unattributed bucket (the
+      // core's per-user stat names no inbound) on a multi-config account:
+      // connected somewhere, honestly unnameable. A local membership's
+      // lastOnline stamp is account-wide, so it only counts when a single
+      // enabled config exists for it to name.
+      membershipState(membership) {
+        if (!membership || !membership.enabled) return 'off';
+        const email = membership.row ? String(membership.row.email).trim().toLowerCase() : '';
+        if (email) {
+          const idx = this.onlineMembershipIndexClient();
+          if (membership.kind === 'node') {
+            const n = membership.node || {};
+            if (n.nodeId != null && idx.has('node:' + n.nodeId + ':' + n.inboundId + ':' + email)) return 'live';
+          } else if (membership.record && idx.has(membership.record.id + ':' + email)) {
+            return 'live';
+          }
+          const src = this.rateSourceOf(membership);
+          if (src && ((Number(src.upBps) || 0) + (Number(src.downBps) || 0)) > 0) return 'live';
+          const accountRate = this.rateOf(email);
+          const unattributedLive = idx.has('0:' + email) ||
+            (accountRate && accountRate.sources && accountRate.sources['unattributed'] &&
+             ((Number(accountRate.sources['unattributed'].upBps) || 0) + (Number(accountRate.sources['unattributed'].downBps) || 0)) > 0);
+          if (unattributedLive) {
+            return this.enabledServingCount(membership.row) <= 1 ? 'live' : 'maybe';
+          }
+        }
+        if (membership.kind === 'node') {
+          if (membership.node && membership.node.online) return 'live';
+          const tsn = this.membershipLastOnline(membership);
+          return (tsn && this._stampFresh(tsn)) ? 'live' : 'off';
+        }
         const ts = this.membershipLastOnline(membership);
-        if (!ts) return false;
-        const now = Date.now();
-        if (ts > now + 60 * 1000) return false; // clock skew guard
-        return (now - ts) <= 5 * 60 * 1000;
+        if (ts && this._stampFresh(ts) && this.enabledServingCount(membership.row) <= 1) return 'live';
+        return 'off';
       },
       membershipLampClass(membership) {
               // The expander's lamp is its own class, not the account lamp's:
               // .bo-mb-lamp--live is the ringed blue one and beats (blink), slower
               // than the account lamp.
               // An offline membership stays the hollow base lamp.
-              return this.membershipIsOnline(membership) ? 'bo-mb-lamp--live' : '';
+              const st = this.membershipState(membership);
+              if (st === 'live') return 'bo-mb-lamp--live';
+              if (st === 'maybe') return 'bo-mb-lamp--maybe';
+              return '';
             },
       membershipOnlineText(membership) {
-        if (this.membershipIsOnline(membership)) return '{{ i18n "online" }}';
+        const st = this.membershipState(membership);
+        if (st === 'live') return '{{ i18n "online" }}';
+        if (st === 'maybe') return '{{ i18n "pages.clients.onlineShared" }}';
         if (!membership || !membership.enabled) return '{{ i18n "disabled" }}';
         const ts = this.membershipLastOnline(membership);
         if (!ts) return '{{ i18n "pages.clients.summaryNever" }}';

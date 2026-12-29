@@ -6223,7 +6223,9 @@ func onlineMembershipKey(inboundId int, email string) string {
 }
 
 // GetOnlineMemberships returns the (inbound, account) pairs the last traffic tick
-// saw bytes for, as "<inboundId>:<email>" with the email normalised.
+// saw bytes for, as "<inboundId>:<email>" (0 = unattributed) with the email
+// normalised, plus "node:<nodeId>:<remoteInboundId>:<email>" for node-hosted
+// memberships.
 //
 // Separate from GetOnlineClients rather than replacing it: the account-wide list is
 // what the dashboard counts, what the Telegram bot reports and what the row-level
@@ -6240,14 +6242,15 @@ func (s *InboundService) GetOnlineMemberships() []string {
 		seen[pair] = true
 		out = append(out, pair)
 	}
-	// Node-hosted memberships: the pair carries the NODE's inbound id, which is
-	// the id the node membership renders on this panel, so the account expander
-	// lights the right membership instead of the whole account. Only accounts
-	// this panel actually hosts on a node are merged (see nodeOwnedEmails).
+	// Node-hosted memberships: the pair is "node:<nodeId>:<remoteInboundId>:<email>",
+	// qualified by node because remote inbound ids collide across nodes (and
+	// with local ids), so the account expander lights the right membership
+	// instead of whichever one shares the number. Only accounts this panel
+	// actually hosts on a node are merged (see nodeOwnedEmails).
 	owned := s.nodeOwnedEmails()
 	if _, pairs := nodeOnlineSnapshot(); len(pairs) > 0 {
 		for _, pair := range pairs {
-			sep := strings.IndexByte(pair, ':')
+			sep := strings.LastIndexByte(pair, ':')
 			if sep < 0 || !owned[accountKey(pair[sep+1:])] || seen[pair] {
 				continue
 			}
@@ -6472,7 +6475,29 @@ type NodeClientCreate struct {
 	// an account that already carries traffic, the hub sends this offset so
 	// the destination's counters start where the customer left off instead
 	// of resetting to zero. Zero means "start fresh" (brand-new account).
+	//
+	// UsedUp/UsedDown carry the DIRECTION SPLIT the hub actually measured.
+	// The legacy UsedBytes is kept on the wire for older hubs; a receiver
+	// that has no split falls back to it, and a sender with a split sends
+	// UsedBytes as their sum so pre-split nodes still carry the total.
 	UsedBytes int64 `json:"usedBytes" form:"usedBytes"`
+	UsedUp    int64 `json:"usedUp" form:"usedUp"`
+	UsedDown  int64 `json:"usedDown" form:"usedDown"`
+}
+
+// UsedSplit resolves the wire seed into its (up, down) halves. The split
+// wins whenever either direction is present — note that a genuine 0-up
+// account that only downloaded is all-down, so "no up" alone never means
+// "no split was sent". With no split at all, the legacy total splits evenly,
+// preserving the pre-split seeding behavior exactly.
+func (r NodeClientCreate) UsedSplit() (up, down int64) {
+	if r.UsedUp > 0 || r.UsedDown > 0 {
+		return r.UsedUp, r.UsedDown
+	}
+	if r.UsedBytes > 0 {
+		return r.UsedBytes / 2, r.UsedBytes / 2
+	}
+	return 0, 0
 }
 
 // NodeExpiry resolves the deadline this request actually provisions, which is the
@@ -7070,6 +7095,43 @@ func (s *InboundService) applyPlanCredential(inbound *model.Inbound, client *mod
 	}
 }
 
+// seedNodeClientTraffic folds a hub usage seed into the node's traffic row
+// for (email, inbound), creating the row when absent. It never lowers a
+// counter in either direction, and InboundId is set on a created row so the
+// seed ties to the membership it provisioned (the hub keys its per-inbound
+// ownership rows the same way).
+func seedNodeClientTraffic(db *gorm.DB, email string, seed xray.ClientTraffic, inboundId int) {
+	key := strings.ToLower(strings.TrimSpace(email))
+	var ct xray.ClientTraffic
+	err := db.Where("LOWER(TRIM(email)) = ? AND inbound_id = ?", key, inboundId).First(&ct).Error
+	if err == nil {
+		changed := false
+		if seed.Up > ct.Up {
+			ct.Up = seed.Up
+			changed = true
+		}
+		if seed.Down > ct.Down {
+			ct.Down = seed.Down
+			changed = true
+		}
+		if ct.Up+ct.Down > ct.AllTime {
+			ct.AllTime = ct.Up + ct.Down
+			changed = true
+		}
+		if changed {
+			if serr := db.Save(&ct).Error; serr != nil {
+				logger.Warning("raising seeded traffic for", email, "on inbound", inboundId, "failed:", serr)
+			}
+		}
+		return
+	}
+	seed.InboundId = inboundId
+	seed.AllTime = seed.Up + seed.Down
+	if cerr := db.Create(&seed).Error; cerr != nil {
+		logger.Warning("seeding traffic for", email, "on inbound", inboundId, "failed:", cerr)
+	}
+}
+
 // NodeAddClient mints one account on an enabled inbound through the node API.
 // It builds the protocol's settings entry the way the panel's own projector
 // does (see applyAccountCredential) and persists it through AddInboundClient,
@@ -7253,23 +7315,20 @@ func (s *InboundService) NodeAddClient(req NodeClientCreate) (model.Client, erro
 	// If the hub sent a cumulative usage offset, seed the node's traffic
 	// counters so the customer's data does not reset when provisioned onto
 	// a second node.
-	if req.UsedBytes > 0 {
-		var ct xray.ClientTraffic
-		db := database.GetDB()
-		if err := db.Where("LOWER(TRIM(email)) = ?", strings.ToLower(strings.TrimSpace(email))).First(&ct).Error; err == nil {
-			ct.Up = req.UsedBytes / 2
-			ct.Down = req.UsedBytes / 2
-			ct.AllTime = req.UsedBytes
-			db.Save(&ct)
-		} else {
-			db.Create(&xray.ClientTraffic{
-				Email:   email,
-				Up:      req.UsedBytes / 2,
-				Down:    req.UsedBytes / 2,
-				AllTime: req.UsedBytes,
-				Enable:  true,
-			})
-		}
+	//
+	// Raise-only, in each direction independently. The previous code
+	// OVERWROTE the row when one existed (Up=seed/2, Down=seed/2,
+	// AllTime=seed), so re-provisioning a 12 GB customer onto a node whose
+	// own counters already stood higher — or simply re-sending the same
+	// provision while the node-side account was mid-flight — halved the
+	// customer's consumption on the destination: quota silently refunded,
+	// and the hub's next usage pull then carried the smaller numbers back
+	// over the hub's own row. A seed may only ever RAISE a counter, and
+	// only to the hub's measured value; the node-local reading wins
+	// whenever it is larger in that direction.
+	if seedUp, seedDown := req.UsedSplit(); seedUp > 0 || seedDown > 0 {
+		seedNodeClientTraffic(database.GetDB(), email,
+			xray.ClientTraffic{InboundId: 0, Email: email, Up: seedUp, Down: seedDown, Enable: true}, inbound.Id)
 	}
 	// The credential VPNs are served by their own daemons, which read their
 	// accounts out of the database on their next config pass rather than through

@@ -119,9 +119,9 @@ func TestSyncNodeUsageAggregatesAcrossInbounds(t *testing.T) {
 // the online window, and must never treat a zero stamp as "connected".
 func TestRecordNodeOnlineIgnoresStaleAndZero(t *testing.T) {
 	resetNodeOnline(t)
-	recordNodeOnline("old@example.com", 6, time.Now().Add(-10*time.Minute).UnixMilli())
-	recordNodeOnline("never@example.com", 6, 0)
-	recordNodeOnline("fresh@example.com", 7, time.Now().UnixMilli())
+	recordNodeOnline(3, "old@example.com", 6, time.Now().Add(-10*time.Minute).UnixMilli())
+	recordNodeOnline(3, "never@example.com", 6, 0)
+	recordNodeOnline(3, "fresh@example.com", 7, time.Now().UnixMilli())
 
 	emails, pairs := nodeOnlineSnapshot()
 	for _, e := range emails {
@@ -140,7 +140,7 @@ func TestRecordNodeOnlineIgnoresStaleAndZero(t *testing.T) {
 	}
 	pairOK := false
 	for _, p := range pairs {
-		if p == "7:fresh@example.com" {
+		if p == "node:3:7:fresh@example.com" {
 			pairOK = true
 		}
 	}

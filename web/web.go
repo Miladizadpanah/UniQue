@@ -558,6 +558,9 @@ func (s *Server) startTask() {
 	if err := tunnel.DefaultManager().StartAll(); err != nil {
 		logger.Warning("tunnel engine start:", err)
 	}
+	// Approval handshakes whose poll goroutine died with a previous
+	// process get re-asked now, so a row cannot sit on "pending" forever.
+	(&service.TunnelService{}).ReaskPendingApprovals()
 	s.schedule.AddJob("@every 30s", job.NewTunnelWatchdogJob())
 
 	// Node heartbeat: the PUSH side of the same telemetry. This panel, when

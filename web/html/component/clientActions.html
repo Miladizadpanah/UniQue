@@ -953,13 +953,28 @@
         if (!dbInbound || !email) return false;
         const key = String(email).trim().toLowerCase();
         const idx = this.membershipOnlineIndex();
+        // A NODE row carries nodeId + its remote inbound id, and the backend
+        // pair is qualified the same way ("node:<nodeId>:<remoteId>:<email>"):
+        // remote ids collide across nodes, and a bare "<remoteId>:<email>"
+        // lit whichever membership shared the number on whichever panel
+        // rendered it.
+        if (dbInbound.nodeId != null && dbInbound.inboundId != null) {
+          if (idx.has('node:' + dbInbound.nodeId + ':' + dbInbound.inboundId + ':' + key)) return true;
+        }
         // The pair key uses the inbound id as the panel renders it. A node
         // row carries the NODE's inbound id; a local row the inbound's own.
         const inboundId = dbInbound.inboundId != null ? dbInbound.inboundId
           : dbInbound.InboundId != null ? dbInbound.InboundId
           : dbInbound.id;
         if (inboundId != null && idx.has(String(inboundId) + ':' + key)) return true;
-        // No stamp for this pair: offline, not guessed at.
+        // No stamp for this pair: offline, not guessed at. (Node rows also
+        // honour their own rate source: bytes measured through THIS node's
+        // inbound are evidence even before the pair lands.)
+        if (dbInbound.nodeId != null && this.rateMap) {
+          const r = this.rateMap[key];
+          const s = r && r.sources ? r.sources['node:' + dbInbound.nodeId + ':' + inboundId] : null;
+          if (s && ((Number(s.upBps) || 0) + (Number(s.downBps) || 0)) > 0) return true;
+        }
         return false;
       },
       // Live, but on one of this account's Xray-native inbounds without the core

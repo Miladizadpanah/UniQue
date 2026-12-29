@@ -255,7 +255,17 @@ func (s *TunnelService) SetEnable(id int, enable bool) error {
 		return err
 	}
 	if enable {
-		return startOne(t)
+		if err := startOne(t); err != nil {
+			return err
+		}
+		// Re-enabling must re-ask the peer: a tunnel disabled for a while
+		// holds a stale request_state, and its destination half may have
+		// been deleted or denied meanwhile. The handshake is idempotent
+		// (the destination dedupes by requester+name), so asking again is
+		// always safe — and it is the only way the peer's state gets
+		// refreshed without an edit.
+		go s.requestPeerApproval(t)
+		return nil
 	}
 	tunnel.DefaultManager().StopOne(id)
 	return nil
@@ -526,6 +536,15 @@ func (s *TunnelService) RequestTunnel(req *model.TunnelRequest) (*model.TunnelRe
 	existing.Tuning = req.Tuning
 	existing.ForwardedPorts = req.ForwardedPorts
 	existing.RequesterUrl = req.RequesterUrl
+	// These shape the half DecideTunnelRequest builds (which side listens,
+	// which side dials, and where). Omitting them from the refresh meant a
+	// requester EDIT (direction flip, port change) silently kept the FIRST
+	// spec on the destination, and the approval built a half that could
+	// never handshake with the edited requester.
+	existing.Direction = req.Direction
+	existing.Role = req.Role
+	existing.LocalHost = req.LocalHost
+	existing.LocalPort = req.LocalPort
 	if existing.Status == TunnelReqDenied || existing.TunnelId == 0 {
 		existing.Status = TunnelReqPending
 		existing.DecidedAt = 0
@@ -582,7 +601,18 @@ func (s *TunnelService) DecideTunnelRequest(id int, approve bool, note string) (
 		return nil, err
 	}
 	if req.Status == TunnelReqApproved && req.TunnelId > 0 {
-		return req, nil // already decided and live
+		// "Already decided" only holds while the half built for it still
+		// exists. If the operator deleted (or the row vanished with) the
+		// destination tunnel, approving again must rebuild it — returning
+		// the stale id left the requester polling "approved" against a
+		// half that no longer listens.
+		var alive int64
+		db.Model(&model.TunnelPair{}).Where("id = ?", req.TunnelId).Count(&alive)
+		if alive > 0 {
+			return req, nil
+		}
+		req.TunnelId = 0
+		req.Status = TunnelReqPending
 	}
 	if !approve {
 		req.Status = TunnelReqDenied
@@ -763,11 +793,22 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 			db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).
 				Update("peer_request_id", created.Id)
 			t.PeerRequestId = created.Id
-			// Poll the decision. Fast (2s) so an operator who approves
-			// immediately sees the tunnel come up within seconds.
-			deadline := time.Now().Add(15 * time.Minute)
+			// Poll the decision. Fast (2s) for the first minutes so an
+			// operator who approves immediately sees the tunnel come up
+			// within seconds; then slow (30s) for up to two hours, because
+			// a human decision routinely takes longer than the old flat
+			// 15-minute cap — after which the row froze on "pending" even
+			// though the peer had long since approved and the link was up.
+			// (The link itself never waits on this loop: the engine's dial
+			// retries complete it the moment the peer half starts.)
+			fastUntil := time.Now().Add(2 * time.Minute)
+			deadline := time.Now().Add(2 * time.Hour)
 			for time.Now().Before(deadline) {
-				time.Sleep(2 * time.Second)
+				if time.Now().Before(fastUntil) {
+					time.Sleep(2 * time.Second)
+				} else {
+					time.Sleep(30 * time.Second)
+				}
 				var cur model.TunnelRequest
 				if err := tunnelPeerRoundTrip(peer, "GET", nodeTunnelRequestStatusOf+fmt.Sprintf("%d", created.Id), nil, &cur); err != nil {
 					continue // a blip must not end the wait
@@ -782,6 +823,25 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 	database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", t.Id).
 		Update("peer_request_state", state)
 	logger.Info("tunnel", t.Name, ": peer approval state is now", state)
+}
+
+// ReaskPendingApprovals re-runs the approval handshake for every enabled
+// tunnel whose last attempt never settled (pending/unreachable), at panel
+// start. The request poll is a goroutine: a restart during the wait used to
+// orphan the row on "pending" forever, with the destination possibly having
+// approved long ago. Re-asking is idempotent — the destination dedupes by
+// (requester, name) and returns the standing decision.
+func (s *TunnelService) ReaskPendingApprovals() {
+	var rows []model.TunnelPair
+	if err := database.GetDB().
+		Where("enable = ? AND peer_request_state IN ?", true, []string{TunnelReqPending, TunnelReqUnreachable}).
+		Find(&rows).Error; err != nil {
+		return
+	}
+	for i := range rows {
+		row := &rows[i]
+		go s.requestPeerApproval(row)
+	}
 }
 
 // findPeerNode matches the tunnel's peer address against the node registry by

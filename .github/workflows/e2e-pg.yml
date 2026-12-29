@@ -317,7 +317,7 @@ jobs:
             head -c 3000 "$f" || true
             echo
           done
-          for f in phaseA.log phaseA2.log phaseB.log browser.log; do
+          for f in phaseA.log phaseA2.log phaseB.log browser.log postgres-run/postgres.log; do
             [ -f "$f" ] || continue
             echo "===== $f (database lines) ====="
             grep -iE "database:|postgres|migrat" "$f" | head -40 || true

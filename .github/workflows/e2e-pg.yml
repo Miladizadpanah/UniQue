@@ -251,19 +251,31 @@ jobs:
           probe B jarB.txt
           login jarB2.txt e2eadmin2 admin Buser2
           probe Buser2 jarB2.txt
+          # Raw server HTML for the reported-blank pages: tells a truncated
+          # template execution (no #app div / no app script in the bytes)
+          # apart from a client-side mount failure (bytes complete).
+          for p in inbounds tunnels clients clientTemplates; do
+            curl -s -b jarB.txt --max-time 15 "http://127.0.0.1:2083${BASEPATH}/panel/$p" -o "page-$p.html" || true
+            echo "PAGEHTML $p bytes=$(wc -c < page-$p.html 2>/dev/null) appDiv=$(grep -c 'id="app"' page-$p.html 2>/dev/null) newVue=$(grep -c 'new Vue' page-$p.html 2>/dev/null) shellstart=$(grep -c 'bo-shell' page-$p.html 2>/dev/null) tail=[$(tail -c 60 page-$p.html 2>/dev/null | tr '\n' ' ')]"
+          done
           # Reseller balance must be settable via the edit path (the reported
           # bug: the total ignored on update). 10 GB seeded -> set 15 GB ->
           # read back from the list.
-          curl -s -b jarB.txt -X POST --max-time 10 \
-            -d 'username=reseller1&allowanceGb=15&unlimited=false' \
-            "http://127.0.0.1:2083${BASEPATH}/panel/api/resellers/update/3" -o updres.json -w 'UPDRES HTTP %{http_code}\n'
+          curl -s -b jarB.txt -X POST --max-time 10 -H 'Content-Type: application/json' \
+            -d '{"username":"reseller1","password":"","enable":true,"unlimited":false,"allowanceGb":15}' \
+            "http://127.0.0.1:2083${BASEPATH}/panel/resellers/update/3" -o updres.json -w 'UPDRES HTTP %{http_code}\n'
           echo "UPDRES body: $(head -c 300 updres.json)"
-          curl -s -b jarB.txt --max-time 10 "http://127.0.0.1:2083${BASEPATH}/panel/api/resellers/list" -o reslist.json -w 'RESLIST HTTP %{http_code}\n'
+          curl -s -b jarB.txt --max-time 10 "http://127.0.0.1:2083${BASEPATH}/panel/resellers/list" -o reslist.json -w 'RESLIST HTTP %{http_code}\n'
           echo "RESLIST allowance: $(python3 -c "
           import json,sys
           try:
               rows = [r for r in (json.load(open('reslist.json')).get('obj') or []) if r.get('username') == 'reseller1']
-              print((rows[0].get('allowanceBytes') or 0) // 1073741824, 'GB' if rows else 'reseller1 NOT IN LIST', file=sys.stderr)
+              if rows:
+                  r = rows[0]
+                  gb = (r.get('allowanceBytes') or 0) // 1073741824 or r.get('allowanceGb') or 0
+                  print(gb, 'GB row=', json.dumps(r)[:400], file=sys.stderr)
+              else:
+                  print('reseller1 NOT IN LIST', file=sys.stderr)
           except Exception as e:
               print('parse', e)
           " 2>&1)"

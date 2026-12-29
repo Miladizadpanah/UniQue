@@ -2,9 +2,11 @@
 // cookies or the real UI form), then loads the reported-broken panel pages
 // (and Clients as a control) in headless Chrome under the production base
 // path, printing whether Vue actually mounted plus every console error /
-// page error / failed request and a DOM snippet for the blank-page cases.
-// Also repeats the page checks as the seeded reseller. Delete with the E2E
-// workflow once the regression is fixed.
+// page error / failed request, the globals the page apps capture at boot,
+// the loaded-resource list (404s and double-loads show up there), and a DOM
+// snippet for the blank-page cases. Also repeats the page checks as the
+// seeded reseller, and drives the subscription page's tab + copy actions.
+// Delete with the E2E workflow once the regression is fixed.
 import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 
@@ -18,17 +20,102 @@ const browser = await puppeteer.launch({
   args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
 });
 
+async function argText(handle) {
+  try {
+    const s = await handle.evaluate(o => {
+      if (o && o.stack) return String(o.stack).slice(0, 600);
+      try { return JSON.stringify(o)?.slice(0, 300); } catch (e) { return String(o).slice(0, 300); }
+    });
+    return s;
+  } catch (e) {
+    return '?';
+  }
+}
+
 function watch(page) {
   const state = { logs: [] };
-  page.on('console', m => {
+  page.on('console', async m => {
     const t = m.type();
-    if (t === 'error' || t === 'warning') state.logs.push(`console.${t}: ${m.text()}`);
+    if (t === 'error' || t === 'warning') {
+      const parts = [];
+      for (const a of m.args().slice(0, 4)) parts.push(await argText(a));
+      state.logs.push(`console.${t}: ${parts.join(' | ')}`);
+    }
   });
-  page.on('pageerror', e => state.logs.push(`pageerror: ${e.message}`));
+  page.on('pageerror', e => state.logs.push(`pageerror: ${(e.stack || e.message || '').slice(0, 400)}`));
   page.on('requestfailed', r => state.logs.push(`reqfail: ${r.url()} ${(r.failure() || {}).errorText || ''}`));
   page.on('response', r => { if (r.status() >= 400) state.logs.push(`http${r.status()}: ${r.url()}`); });
   return state;
 }
+
+// Collectors installed before any page script runs: window.onerror /
+// unhandledrejection with stacks (SyntaxErrors during parse surface here
+// even when Runtime.exceptionThrown racing makes puppeteer miss them), and
+// a MutationObserver that notes whether #app ever existed and every time an
+// element containing it is removed.
+async function installCollectors(page) {
+  await page.evaluateOnNewDocument(() => {
+    window.__errs = [];
+    window.addEventListener('error', e => {
+      window.__errs.push('ERR ' + e.message + ' @ ' + (e.filename || '') + ':' + e.lineno + ':' + e.colno);
+    }, true);
+    window.addEventListener('unhandledrejection', e => {
+      const r = e.reason;
+      window.__errs.push('REJ ' + (r && (r.stack || r.message) || String(r)).slice(0, 300));
+    });
+    const trace = { appSeen: false, removals: [] };
+    window.__apptrace = trace;
+    const note = () => { if (document.getElementById('app')) trace.appSeen = true; };
+    const obs = new MutationObserver(muts => {
+      note();
+      for (const m of muts) {
+        for (const n of m.removedNodes) {
+          if (n.nodeType === 1 && (n.id === 'app' || (n.querySelector && n.querySelector('#app')))) {
+            trace.removals.push('removed <' + n.tagName.toLowerCase() + '#' + (n.id || '') + '> children=' + (n.childElementCount ?? '?'));
+          }
+        }
+      }
+    });
+    const start = () => { try { obs.observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {} };
+    if (document.documentElement) start();
+    else document.addEventListener('readystatechange', start, { once: true });
+    note();
+  }).catch(e => console.log('COLLECTOR-INSTALL-ERR:', e.message));
+}
+
+const deepSnap = () => {
+  const app = document.querySelector('#app');
+  const html = document.documentElement.outerHTML;
+  const res = (window.__resCache || (window.__resCache = performance.getEntriesByType('resource').map(r => {
+    const u = r.name.split('?')[0];
+    return u.slice(u.lastIndexOf('/assets/') + 1) + ' sz=' + r.transferSize + ' enc=' + r.encodedBodySize;
+  })));
+  return {
+    url: location.href,
+    appChildren: app ? app.children.length : -1,
+    vcloak: app ? app.hasAttribute('v-cloak') : null,
+    textLen: document.body.innerText.length,
+    text: document.body.innerText.slice(0, 200).replace(/\s+/g, ' '),
+    sidebars: document.querySelectorAll('aside, .bo-sidebar').length,
+    scripts: document.querySelectorAll('script').length,
+    htmlLen: html.length,
+    globals: {
+      MediaQueryMixin: typeof MediaQueryMixin,
+      ClientActionsMixin: typeof ClientActionsMixin,
+      themeSwitcher: typeof themeSwitcher,
+      persianDatepicker: typeof persianDatepicker,
+      SizeFormatter: typeof SizeFormatter,
+      HttpUtil: typeof HttpUtil,
+      ClipboardManager: typeof ClipboardManager,
+      QRious: typeof QRious,
+    },
+    appTrace: window.__apptrace || null,
+    winErrs: (window.__errs || []).slice(0, 12),
+    bodyChildren: [...document.body.children].map(c => c.tagName.toLowerCase() + '#' + (c.id || '')).slice(0, 30),
+    bodyHead: document.body.innerHTML.slice(0, 1200).replace(/\s+/g, ' '),
+    resources: res.slice(-70),
+  };
+};
 
 async function uiLogin(page, user, pass, label) {
   try {
@@ -39,8 +126,7 @@ async function uiLogin(page, user, pass, label) {
   try {
     await page.waitForSelector('#lgt-user', { timeout: 15000 });
   } catch (e) {
-    const snippet = await page.evaluate(() =>
-      document.body.innerText.slice(0, 200).replace(/\s+/g, ' ')).catch(x => '(no body)');
+    const snippet = await page.evaluate(() => document.body.innerText.slice(0, 200).replace(/\s+/g, ' ')).catch(x => '(no body)');
     console.log(`${label} LOGIN-FORM-MISSING ${e.message} url=${page.url()} body=${JSON.stringify(snippet)}`);
     return false;
   }
@@ -51,8 +137,7 @@ async function uiLogin(page, user, pass, label) {
     if (b) b.click();
   });
   await sleep(3000);
-  const text = await page.evaluate(() =>
-    document.body.innerText.slice(0, 160).replace(/\s+/g, ' ')).catch(() => '(no body)');
+  const text = await page.evaluate(() => document.body.innerText.slice(0, 160).replace(/\s+/g, ' ')).catch(() => '(no body)');
   console.log(`${label} AFTER-LOGIN url=${page.url()} text=${JSON.stringify(text)}`);
   return true;
 }
@@ -66,21 +151,7 @@ async function probePages(page, state, label, paths) {
       state.logs.push('goto: ' + e.message);
     }
     await sleep(3000);
-    const st = await page.evaluate(() => {
-      const app = document.querySelector('#app');
-      const html = document.documentElement.outerHTML;
-      return {
-        url: location.href,
-        appChildren: app ? app.children.length : -1,
-        vcloak: app ? app.hasAttribute('v-cloak') : null,
-        textLen: document.body.innerText.length,
-        text: document.body.innerText.slice(0, 200).replace(/\s+/g, ' '),
-        sidebars: document.querySelectorAll('aside, .bo-sidebar').length,
-        scripts: document.querySelectorAll('script').length,
-        htmlLen: html.length,
-        htmlHead: html.slice(0, 400),
-      };
-    }).catch(e => ({ error: e.message }));
+    const st = await page.evaluate(deepSnap).catch(e => ({ error: e.message }));
     console.log(`${label} ${p}: ${JSON.stringify(st)}`);
     state.logs.slice(0, 40).forEach(l => console.log(`  LOG ${label} ${p} ${l}`));
   }
@@ -89,6 +160,7 @@ async function probePages(page, state, label, paths) {
 // --- Admin pass: seeded jar cookies first, UI login fallback. ---
 const page = await browser.newPage();
 const st = watch(page);
+await installCollectors(page);
 try {
   const jar = fs.readFileSync('jarB.txt', 'utf8');
   const cookies = [];
@@ -120,6 +192,7 @@ await probePages(page, st, 'ADMIN', ['/panel/inbounds', '/panel/clientTemplates'
 const ctx = await browser.createBrowserContext();
 const rpage = await ctx.newPage();
 const rst = watch(rpage);
+await installCollectors(rpage);
 await uiLogin(rpage, 'reseller1', 'admin', 'RESELLER');
 rst.logs.forEach(l => console.log(`  LOG RESELLER login ${l}`));
 rst.logs = [];
@@ -131,6 +204,7 @@ await probePages(rpage, rst, 'RESELLER', ['/panel/inbounds', '/panel/clientTempl
 try {
   const spage = await (await browser.createBrowserContext()).newPage();
   const sst = watch(spage);
+  await installCollectors(spage);
   let subUrl = null;
   for (const u of ['http://127.0.0.1:2097/sub/e2e', 'http://127.0.0.1:2097/subs/e2e']) {
     try {
@@ -147,6 +221,10 @@ try {
     let qr = null;
     try { qr = c ? 'canvas ' + c.width + 'x' + c.height + ' dataLen=' + c.toDataURL().length : 'nocanvas'; } catch (e) { qr = 'err:' + e.message; }
     const app = document.querySelector('#app');
+    const res = performance.getEntriesByType('resource').map(r => {
+      const u = r.name.split('?')[0];
+      return u.slice(u.lastIndexOf('/assets/') + 1) + ' sz=' + r.transferSize;
+    });
     return {
       url: location.href,
       appIdExists: !!app,
@@ -154,9 +232,11 @@ try {
       globals: {
         Vue: typeof Vue, QRious: typeof QRious, themeSwitcher: typeof themeSwitcher,
         LanguageManager: typeof LanguageManager, ClipboardManager: typeof ClipboardManager,
-        moment: typeof moment, antd: typeof antd,
+        moment: typeof moment, antd: typeof antd, HttpUtil: typeof HttpUtil, Msg: typeof Msg,
       },
       tabs, panes, qr,
+      winErrs: (window.__errs || []).slice(0, 8),
+      resources: res.slice(-40),
       bodyText: document.body.innerText.slice(0, 200).replace(/\s+/g, ' '),
     };
   }).catch(e => ({ error: e.message }));

@@ -1991,7 +1991,7 @@
 	"peerApiUrl" = "Peer panel API URL"
 	"peerApiHint" = "Base URL of the OTHER panel's web API, e.g. https://ans.uniqueme.ir:2053. The tunnel approval request goes there and authenticates with the shared token — no node pairing needed."
 	"peerApiToken" = "Legacy peer node token (optional)"
-	"peerApiTokenHint" = "Leave empty: the tunnel authenticates to the peer panel with its own shared token. Fill only for an older panel that expects its node API token.",
+	"peerApiTokenHint" = "Leave empty: the tunnel authenticates to the peer panel with its own shared token. Fill only for an older panel that expects its node API token."
 	"peerApiTokenPlaceholder" = "Leave empty (shared token is used)"
 "hostPlaceholder" = "Host or IP"
 "portPlaceholder" = "Port"

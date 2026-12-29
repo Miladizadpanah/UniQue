@@ -47,7 +47,7 @@ func TestNodeAccountContributesItsQuotaToTheSubscription(t *testing.T) {
 	}
 
 	s := subSvc()
-	links, _, traffic, err := s.GetSubs("sub-node-only", "subscription.example.com")
+	links, _, traffic, err := s.GetSubs("sub-node-only", "subscription.example.com", "")
 	if err != nil {
 		t.Fatalf("GetSubs: %v", err)
 	}

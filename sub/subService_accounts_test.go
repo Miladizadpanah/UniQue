@@ -816,7 +816,7 @@ func TestGetSubsErrorsOnUnknownSubId(t *testing.T) {
 	newSubTestDB(t)
 	seedSubInbound(t, model.VLESS, 41801, "Germany", subClient("alice@example.com", "sub-alice"))
 
-	if _, _, _, err := subSvc().GetSubs("nobody", "vpn.example.com"); err == nil {
+	if _, _, _, err := subSvc().GetSubs("nobody", "vpn.example.com", ""); err == nil {
 		t.Fatal("an unknown subId must be an error")
 	}
 }

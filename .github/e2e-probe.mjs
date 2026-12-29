@@ -125,5 +125,63 @@ rst.logs.forEach(l => console.log(`  LOG RESELLER login ${l}`));
 rst.logs = [];
 await probePages(rpage, rst, 'RESELLER', ['/panel/inbounds', '/panel/clientTemplates', '/panel/clients']);
 
+// --- Subscription HTML page: the reported dead-clicks page (works in 2.9.2).
+// A browser UA gets the HTML page; snapshot Vue state, click the Configs tab
+// and the copy action, and report what changed. ---
+try {
+  const spage = await (await browser.createBrowserContext()).newPage();
+  const sst = watch(spage);
+  let subUrl = null;
+  for (const u of ['http://127.0.0.1:2097/sub/e2e', 'http://127.0.0.1:2097/subs/e2e']) {
+    try {
+      const r = await spage.goto(u, { waitUntil: 'networkidle2', timeout: 30000 });
+      if (r && r.status() === 200) { subUrl = u; break; }
+    } catch (e) { /* try the next path */ }
+  }
+  console.log('SUBPAGE URL:', subUrl || '(none) final=' + spage.url());
+  await sleep(2500);
+  const snap = () => spage.evaluate(() => {
+    const panes = [...document.querySelectorAll('.sub-pane')].map(p => getComputedStyle(p).display);
+    const tabs = [...document.querySelectorAll('.sub-tab')].map(t => t.textContent.trim().replace(/\s+/g, ' ') + ':' + t.classList.contains('active'));
+    const c = document.getElementById('qrcode');
+    let qr = null;
+    try { qr = c ? 'canvas ' + c.width + 'x' + c.height + ' dataLen=' + c.toDataURL().length : 'nocanvas'; } catch (e) { qr = 'err:' + e.message; }
+    const app = document.querySelector('#app');
+    return {
+      url: location.href,
+      appIdExists: !!app,
+      appVcloak: app ? app.hasAttribute('v-cloak') : null,
+      globals: {
+        Vue: typeof Vue, QRious: typeof QRious, themeSwitcher: typeof themeSwitcher,
+        LanguageManager: typeof LanguageManager, ClipboardManager: typeof ClipboardManager,
+        moment: typeof moment, antd: typeof antd,
+      },
+      tabs, panes, qr,
+      bodyText: document.body.innerText.slice(0, 200).replace(/\s+/g, ' '),
+    };
+  }).catch(e => ({ error: e.message }));
+  console.log('SUBPAGE BEFORE:', JSON.stringify(await snap()));
+  sst.logs.forEach(l => console.log('  LOG SUBPAGE load ' + l));
+  sst.logs = [];
+  await spage.evaluate(() => {
+    const tabs = [...document.querySelectorAll('.sub-tab')];
+    const t = tabs.find(x => /config/i.test(x.textContent)) || tabs[1];
+    if (t) t.click();
+  }).catch(e => console.log('SUBPAGE CLICK-TAB-ERR:', e.message));
+  await sleep(1200);
+  console.log('SUBPAGE AFTER-TAB:', JSON.stringify(await snap()));
+  sst.logs.forEach(l => console.log('  LOG SUBPAGE tabclick ' + l));
+  sst.logs = [];
+  await spage.evaluate(() => {
+    const b = document.querySelector('.sub-action');
+    if (b) b.click();
+  }).catch(e => console.log('SUBPAGE CLICK-COPY-ERR:', e.message));
+  await sleep(1200);
+  console.log('SUBPAGE AFTER-COPY:', JSON.stringify(await snap()));
+  sst.logs.forEach(l => console.log('  LOG SUBPAGE copyclick ' + l));
+} catch (e) {
+  console.log('SUBPAGE PROBE-ERR:', e.message);
+}
+
 await browser.close();
 console.log('BROWSER-PROBE-DONE');

@@ -80,6 +80,19 @@ async function installCollectors(page) {
     if (document.documentElement) start();
     else document.addEventListener('readystatechange', start, { once: true });
     note();
+    // Timeline: poll #app presence so a mount-then-vanish (or never-mounted)
+    // is distinguishable from a render that replaced it during mount.
+    window.__apptimeline = [];
+    let lastSig = null;
+    const iv = setInterval(() => {
+      const el = document.getElementById('app');
+      const sig = el ? 'present:' + el.childElementCount + ':vc=' + el.hasAttribute('v-cloak') : 'absent';
+      if (sig !== lastSig) {
+        window.__apptimeline.push(Math.round(performance.now()) + 'ms ' + sig);
+        lastSig = sig;
+      }
+    }, 40);
+    setTimeout(() => clearInterval(iv), 9000);
   }).catch(e => console.log('COLLECTOR-INSTALL-ERR:', e.message));
 }
 
@@ -110,6 +123,9 @@ const deepSnap = () => {
       QRious: typeof QRious,
     },
     appTrace: window.__apptrace || null,
+    timeline: (window.__apptimeline || []).slice(0, 30),
+    shellClass: !!document.querySelector('.bo-shell'),
+    afterSprite: (() => { const h = document.body.innerHTML; const i = h.indexOf('</svg>'); return i >= 0 ? h.slice(i, i + 700).replace(/\s+/g, ' ') : '(no svg)'; })(),
     winErrs: (window.__errs || []).slice(0, 12),
     bodyChildren: [...document.body.children].map(c => c.tagName.toLowerCase() + '#' + (c.id || '')).slice(0, 30),
     bodyHead: document.body.innerHTML.slice(0, 1200).replace(/\s+/g, ' '),

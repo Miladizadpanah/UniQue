@@ -427,6 +427,10 @@ func runWebServer() {
 
 			server.Stop()
 			subServer.Stop()
+			// Stop the bundled PostgreSQL if this process started it, so a
+			// clean shutdown leaves no server behind. A hard kill skips
+			// this and the next boot simply reuses the running server.
+			database.ShutdownPostgres()
 			log.Println("Shutting down servers.")
 			return
 		}
@@ -558,6 +562,12 @@ func runUninstall(assumeYes bool, coresAnswer string) {
 	// Remove the database (next to the binary) — done here, after the service
 	// teardown that needed it to resolve the unit name.
 	dbPath := config.GetDBPath()
+	// A bundled PostgreSQL keeps its data in sibling directories and may
+	// still be running as its own daemon; stop it and remove its trees
+	// before the file removals below.
+	for _, p := range database.TeardownBundledPostgres(dbPath) {
+		report.Removed = append(report.Removed, p)
+	}
 	for _, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm", dbPath + "-journal"} {
 		if err := os.Remove(p); err == nil {
 			report.Removed = append(report.Removed, p)
@@ -2160,6 +2170,77 @@ func importDb() {
 	fmt.Println("Log in with the username and password from the imported panel.")
 }
 
+// dbExportCLI implements `vpn-ui db-export <path>`: write a .db snapshot of
+// the live database (either engine) to <path>. deploy.sh uses it to snapshot
+// a PostgreSQL-backed panel before replacing the binary — a file copy of
+// vpn-ui.db cannot see PostgreSQL data. The bundled server is stopped again
+// before exit iff this process started it, leaving the host quiesced like a
+// stopped panel; a server left running by the live panel is never touched.
+func dbExportCLI() {
+	if len(os.Args) < 3 {
+		fmt.Fprintln(os.Stderr, "usage: vpn-ui db-export <path>")
+		os.Exit(2)
+	}
+	dest := os.Args[2]
+	if err := database.InitDB(config.GetDBPath()); err != nil {
+		fmt.Fprintf(os.Stderr, "db-export: %v\n", err)
+		os.Exit(1)
+	}
+	if err := database.ExportSQLiteSnapshot(dest); err != nil {
+		fmt.Fprintf(os.Stderr, "db-export: %v\n", err)
+		os.Exit(1)
+	}
+	database.ShutdownPostgres()
+	fmt.Printf("Exported database snapshot -> %s\n", dest)
+}
+
+// dbImportCLI implements `vpn-ui db-import <path>`: REPLACE the live database
+// with the .db snapshot at <path>. On PostgreSQL this stages the
+// marker-driven load (the next InitDB wipes and copies); on SQLite it
+// replaces the file and reopens. Sized for deploy/rollback flows — the
+// panel should be stopped, as replacing data under a live panel is the
+// operator's explicit act here.
+func dbImportCLI() {
+	if len(os.Args) < 3 {
+		fmt.Fprintln(os.Stderr, "usage: vpn-ui db-import <path>")
+		os.Exit(2)
+	}
+	src := os.Args[2]
+	if err := database.ValidateSQLiteDB(src); err != nil {
+		fmt.Fprintf(os.Stderr, "db-import: %v\n", err)
+		os.Exit(1)
+	}
+	dbPath := config.GetDBPath()
+	if err := database.InitDB(dbPath); err != nil {
+		fmt.Fprintf(os.Stderr, "db-import: %v\n", err)
+		os.Exit(1)
+	}
+	if database.IsPostgresMode() {
+		if err := database.BeginPostgresImport(dbPath, src); err != nil {
+			fmt.Fprintf(os.Stderr, "db-import: %v\n", err)
+			os.Exit(1)
+		}
+		if err := database.InitDB(dbPath); err != nil {
+			fmt.Fprintf(os.Stderr, "db-import: %v\n", err)
+			os.Exit(1)
+		}
+	} else {
+		_ = database.CloseDB()
+		_ = os.Remove(dbPath)
+		database.RemoveSidecars(dbPath)
+		if err := service.CopyFile(src, dbPath); err != nil {
+			fmt.Fprintf(os.Stderr, "db-import: %v\n", err)
+			os.Exit(1)
+		}
+		if err := database.InitDB(dbPath); err != nil {
+			fmt.Fprintf(os.Stderr, "db-import: %v\n", err)
+			os.Exit(1)
+		}
+	}
+	database.ShutdownPostgres()
+	fmt.Printf("Imported database from %s\n", src)
+}
+
 // readRadiusSecret returns the RADIUS shared secret used by the OpenVPN auth/connect
 // /disconnect hooks. Canonical source is the panel DB (settings key `radiusSecret`,
 // written by getOrCreateRadiusSecret on startup): these hooks are separate short-lived
@@ -3113,6 +3194,10 @@ func main() {
 		revertAccounts()
 	case "import":
 		importDb()
+	case "db-export":
+		dbExportCLI()
+	case "db-import":
+		dbImportCLI()
 	case "setting":
 		err := settingCmd.Parse(os.Args[2:])
 		if err != nil {

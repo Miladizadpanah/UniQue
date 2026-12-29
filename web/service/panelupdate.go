@@ -68,9 +68,13 @@ var (
 	PanelDownloadURL = releaseDownloadURL(panelRepoDefault)
 )
 
-// PanelAsset is the release artifact name; both the installer and the updater
-// download exactly this file.
-const PanelAsset = "vpn-ui-amd64"
+// PanelAsset is the release artifact name for THIS architecture; both the
+// installer (deploy.sh) and the updater download exactly this file, so a panel
+// on arm64/riscv64/ppc64le/s390x/arm fetches its own build instead of an amd64
+// binary it cannot exec. It is a var (not a const) only because the name is
+// derived from runtime.GOARCH; nothing reassigned it at runtime before, and
+// nothing does now.
+var PanelAsset = "vpn-ui-" + runtime.GOARCH
 
 // defaultPanelRepo is the repository the updater falls back to when nothing
 // says otherwise: the build-time stamp, then VPNUI_REPO, then this.
@@ -757,6 +761,12 @@ func elfMachineFor(goarch string) (uint16, bool) {
 		return 0x03, true // EM_386
 	case "arm":
 		return 0x28, true // EM_ARM
+	case "riscv64":
+		return 0xF3, true // EM_RISCV
+	case "ppc64le":
+		return 0x15, true // EM_PPC64
+	case "s390x":
+		return 0x16, true // EM_S390
 	}
 	return 0, false
 }
@@ -801,19 +811,9 @@ func IsCompatibleBinary(path string) bool {
 // already says which install this came from.
 func backupPanelDB() (string, error) {
 	db := config.GetDBPath()
-	if _, err := os.Stat(db); err != nil {
-		return "", err
-	}
 	dir := filepath.Join(filepath.Dir(db), "backups")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
-	}
-	// Fold the WAL into the main DB first so the file copy is a consistent snapshot
-	// (the panel holds the DB open, so a plain copy could otherwise be torn).
-	if gdb := database.GetDB(); gdb != nil {
-		if sqlDB, err := gdb.DB(); err == nil {
-			_, _ = sqlDB.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
-		}
 	}
 	// config.GetVersion() is still the OUTGOING version here: the swap has not
 	// happened yet, and this process is the binary being replaced.
@@ -825,6 +825,30 @@ func backupPanelDB() (string, error) {
 		Version:   true,
 	}, "")
 	dst := filepath.Join(dir, base)
+
+	// PostgreSQL mode: the live data is in the server, not in a file the
+	// copy below could snapshot (dbPath holds at most the pre-migration
+	// SQLite). Export a logical .db snapshot instead — same filename,
+	// same restore story.
+	if database.IsPostgresMode() {
+		if err := database.ExportSQLiteSnapshot(dst); err != nil {
+			logger.Warning("panel update: DB backup failed:", err)
+			return "", err
+		}
+		logger.Infof("panel update: backed up DB -> %s", dst)
+		return dst, nil
+	}
+
+	if _, err := os.Stat(db); err != nil {
+		return "", err
+	}
+	// Fold the WAL into the main DB first so the file copy is a consistent snapshot
+	// (the panel holds the DB open, so a plain copy could otherwise be torn).
+	if gdb := database.GetDB(); gdb != nil {
+		if sqlDB, err := gdb.DB(); err == nil {
+			_, _ = sqlDB.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+		}
+	}
 	if err := CopyFile(db, dst); err != nil {
 		logger.Warning("panel update: DB backup failed:", err)
 		return "", err

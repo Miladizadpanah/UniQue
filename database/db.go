@@ -1,9 +1,12 @@
 // Package database provides database initialization, migration, and management utilities
-// for the vpn-ui panel using GORM with SQLite.
+// for the vpn-ui panel using GORM — PostgreSQL is the engine (see
+// postgres.go), with SQLite retained as the migration source, the backup
+// format, and the fallback on hosts without a bundled server.
 package database
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -23,6 +26,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/util/crypto"
 	"github.com/mhsanaei/3x-ui/v2/xray"
 
+	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -132,8 +136,26 @@ func allModels() []any {
 }
 
 func initModels() error {
+	return initModelsOn(db)
+}
+
+// initModelsOn migrates every table on gdb (the live handle, or a snapshot
+// destination during a PostgreSQL export). It runs two passes: on
+// PostgreSQL a table whose foreign key points at a not-yet-created parent
+// fails its CREATE, so failures are retried once every other table exists.
+// SQLite tolerated the forward reference and never needed the retry; running
+// the same shape on both engines keeps one code path (a genuinely broken
+// model still fails on the second pass and aborts the boot).
+func initModelsOn(gdb *gorm.DB) error {
+	var failed []any
 	for _, model := range allModels() {
-		if err := migrateModel(model); err != nil {
+		if err := migrateModelOn(gdb, model); err != nil {
+			log.Printf("Error auto migrating model %T: %v (retrying once the remaining tables exist)", model, err)
+			failed = append(failed, model)
+		}
+	}
+	for _, model := range failed {
+		if err := migrateModelOn(gdb, model); err != nil {
 			log.Printf("Error auto migrating model %T: %v", model, err)
 			return err
 		}
@@ -177,11 +199,11 @@ func initModels() error {
 // unique index over backfilled duplicate defaults) is logged loudly and
 // tolerated: a panel that boots with one missing index serves its data;
 // a panel that refuses to boot serves nothing.
-func migrateModel(model any) error {
-	if !db.Migrator().HasTable(model) {
+func migrateModelOn(gdb *gorm.DB, model any) error {
+	if !gdb.Migrator().HasTable(model) {
 		// CreateTable, not AutoMigrate — see the migrateModel comment:
 		// AutoMigrate drags referenced tables into a rebuild migration.
-		if err := db.Migrator().CreateTable(model); err != nil {
+		if err := gdb.Migrator().CreateTable(model); err != nil {
 			// Surface CREATE failures: with no table there is nothing to
 			// fall back to, and booting on without the table breaks
 			// every query against it anyway.
@@ -190,18 +212,18 @@ func migrateModel(model any) error {
 		}
 		return nil
 	}
-	return migrateExistingTable(model)
+	return migrateExistingTable(gdb, model)
 }
 
 // migrateExistingTable brings a populated legacy table up to the model
 // schema additively: missing columns are ALTERed in, missing indexes are
 // created. Existing columns and their values are never rewritten.
-func migrateExistingTable(model any) error {
-	sch, err := schema.Parse(model, &sync.Map{}, db.NamingStrategy)
+func migrateExistingTable(gdb *gorm.DB, model any) error {
+	sch, err := schema.Parse(model, &sync.Map{}, gdb.NamingStrategy)
 	if err != nil {
 		return err
 	}
-	cols, err := db.Migrator().ColumnTypes(sch.Table)
+	cols, err := gdb.Migrator().ColumnTypes(sch.Table)
 	if err != nil {
 		return err
 	}
@@ -213,21 +235,62 @@ func migrateExistingTable(model any) error {
 		if existing[dbName] {
 			continue
 		}
-		ddl := "ALTER TABLE " + sch.Table + " ADD COLUMN " + dbName + " " + db.Dialector.DataTypeOf(field)
-		if err := db.Exec(ddl).Error; err != nil {
+		ddl := "ALTER TABLE " + sch.Table + " ADD COLUMN " + dbName + " " + gdb.Dialector.DataTypeOf(field)
+		// DataTypeOf does not uniformly carry the column DEFAULT (the
+		// PostgreSQL dialector returns the bare type), and ADD COLUMN ...
+		// NOT NULL on a populated table is only legal WITH a non-null
+		// default. Every NOT NULL model field carries one (asserted by
+		// TestEveryNotNullColumnHasADefault), so spell it out when the
+		// dialector left it off.
+		if field.HasDefaultValue && !strings.Contains(strings.ToUpper(ddl), "DEFAULT") {
+			ddl += " DEFAULT " + columnDefaultLiteral(field)
+		}
+		if field.NotNull && field.HasDefaultValue && !strings.Contains(strings.ToUpper(ddl), "NOT NULL") {
+			ddl += " NOT NULL"
+		}
+		if err := gdb.Exec(ddl).Error; err != nil {
 			return fmt.Errorf("add missing column %s.%s: %w", sch.Table, dbName, err)
 		}
 		log.Printf("database: added missing column %s.%s (legacy schema bring-up)", sch.Table, dbName)
 	}
 	for _, idx := range sch.ParseIndexes() {
-		if db.Migrator().HasIndex(model, idx.Name) {
+		if gdb.Migrator().HasIndex(model, idx.Name) {
 			continue
 		}
-		if err := db.Migrator().CreateIndex(model, idx.Name); err != nil {
+		if err := gdb.Migrator().CreateIndex(model, idx.Name); err != nil {
 			log.Printf("WARNING: model %T index %s could not be created (%v); continuing without it", model, idx.Name, err)
 		}
 	}
 	return nil
+}
+
+// columnDefaultLiteral renders a field's tag default as a SQL literal for
+// the ALTER TABLE fallback above. Booleans normalize to true/false (the
+// models carry postgreSQL-safe tags, but a legacy `default:0` shape would
+// otherwise produce DEFAULT 0 on a boolean — invalid there); string
+// defaults that arrive already quoted (`default:'[]'`) pass through,
+// bare ones get quoted here.
+func columnDefaultLiteral(field *schema.Field) string {
+	v := field.DefaultValue
+	switch field.DataType {
+	case schema.Bool:
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "1", "true", "t", "yes", "on":
+			return "true"
+		default:
+			return "false"
+		}
+	case schema.String:
+		if len(v) >= 2 && v[0] == '\'' && v[len(v)-1] == '\'' {
+			return v
+		}
+		return "'" + strings.ReplaceAll(v, "'", "''") + "'"
+	default:
+		if v == "" {
+			return "0"
+		}
+		return v
+	}
 }
 
 // migrateProtocolSlugs rewrites renamed protocol identifiers in existing inbound rows so
@@ -682,6 +745,13 @@ func GetDatabaseStats(dbPath string) DatabaseStats {
 // and the operator has no way to tell the two apart from the UI.
 func ReportDatabase(dbPath string) {
 	st := GetDatabaseStats(dbPath)
+	if IsPostgresMode() {
+		log.Printf("database: PostgreSQL (users=%d inbounds=%d accounts=%d)", st.Users, st.Inbounds, st.Accounts)
+		if st.Inbounds == 0 {
+			log.Printf("WARNING: this PostgreSQL database has no inbounds. If the panel was upgraded in place and its inbounds/clients used to be on SQLite, check the migration lines above — a data-bearing vpn-ui.db sitting next to the binary is migrated automatically, and a failure there leaves the panel on SQLite with the file untouched.")
+		}
+		return
+	}
 	log.Printf("database: %s (users=%d inbounds=%d accounts=%d)", st.Path, st.Users, st.Inbounds, st.Accounts)
 	if st.Inbounds == 0 {
 		log.Printf("WARNING: this database has no inbounds. If the panel was upgraded in place and its inbounds/clients used to be here, the running binary is NOT using the old database file. Stop the panel, set VPNUI_DB_FOLDER to the directory that holds the old vpn-ui.db (or x-ui.db), and start it again before adding any new data.")
@@ -824,7 +894,13 @@ func restoreTunnelRowsIfLost(snap *tunnelRowSnapshot) {
 	for i := range placeholders {
 		placeholders[i] = "?"
 	}
+	// INSERT OR IGNORE is SQLite dialect; PostgreSQL spells the same
+	// idempotent insert ON CONFLICT DO NOTHING (GORM's dialector rewrites
+	// the ? placeholders to $n either way).
 	ins := "INSERT OR IGNORE INTO tunnel_pairs (" + strings.Join(names, ",") + ") VALUES (" + strings.Join(placeholders, ",") + ")"
+	if db.Dialector.Name() == "postgres" {
+		ins = "INSERT INTO tunnel_pairs (" + strings.Join(names, ",") + ") VALUES (" + strings.Join(placeholders, ",") + ") ON CONFLICT DO NOTHING"
+	}
 	restored := 0
 	for _, row := range snap.Rows {
 		args := make([]any, 0, len(keep))
@@ -851,29 +927,55 @@ func InitDB(dbPath string) error {
 		return err
 	}
 
-	migrateLegacyDB(dbPath)
+	currentDBPath = dbPath
+	engineKind = engineSQLite
 
-	var gormLogger logger.Interface
-
-	if config.IsDebug() {
-		gormLogger = logger.Default
-	} else {
-		gormLogger = logger.Discard
+	// Legacy SQLite adoption is skipped once a bundled PostgreSQL owns the
+	// data dir: adopting a stray sqlite file over dbPath would fight the
+	// live store. (External-DSN installs keep adopting — an empty external
+	// PostgreSQL is exactly where an old file should land.)
+	if !pgBundledInitialized(dbPath) {
+		migrateLegacyDB(dbPath)
 	}
 
-	c := &gorm.Config{
-		Logger: gormLogger,
-	}
-	opened, err := gorm.Open(sqlite.Open(dbPath+sqliteDSNParams), c)
-	if err != nil {
-		// gorm.Open returns a NON-NIL partial handle alongside the error
-		// (it builds the DB value before the dialer initializes). Leaving
-		// it in the global is exactly the half-open state the import
-		// failure path then trips over.
+	// Engine selection lives in postgres.go: this either puts the process
+	// on PostgreSQL (migrating a data-bearing SQLite file onto it
+	// automatically the first time it can), or reports that this boot
+	// stays on SQLite. The machinery below — tunnel snapshot, additive
+	// schema bring-up, seeders — is engine-neutral and runs on either
+	// handle unchanged.
+	pgMode, pgErr := openConfiguredDatabase(dbPath)
+	if pgErr != nil {
+		// Hard PostgreSQL failure (forced engine, unreachable operator
+		// DSN, failed explicit import): aborting InitDB is the contract
+		// the import fallback choreography is built around. Never leave
+		// a half-open handle in the global.
 		db = nil
-		return err
+		return pgErr
 	}
-	db = opened
+	if !pgMode {
+		var gormLogger logger.Interface
+
+		if config.IsDebug() {
+			gormLogger = logger.Default
+		} else {
+			gormLogger = logger.Discard
+		}
+
+		c := &gorm.Config{
+			Logger: gormLogger,
+		}
+		opened, err := gorm.Open(sqlite.Open(dbPath+sqliteDSNParams), c)
+		if err != nil {
+			// gorm.Open returns a NON-NIL partial handle alongside the error
+			// (it builds the DB value before the dialer initializes). Leaving
+			// it in the global is exactly the half-open state the import
+			// failure path then trips over.
+			db = nil
+			return err
+		}
+		db = opened
+	}
 
 	// Snapshot the tunnel rows BEFORE AutoMigrate touches the schema. A
 	// migration that rebuilds a table (SQLite has no ALTER for many column
@@ -932,6 +1034,25 @@ func InitDB(dbPath string) error {
 // the panel owns. A busy timeout tolerates the panel writing concurrently; a missing
 // key yields ("", nil).
 func GetSettingValue(dbPath, key string) (string, error) {
+	// A PostgreSQL-backed install has no readable .db file for a hook
+	// process to open — the settings live in the server. Connect to it
+	// (never start it: the panel owns the lifecycle, and a hook running
+	// while the panel is down must fail soft into the caller's fallback,
+	// not resurrect a database nobody is supervising).
+	if dsn, ok := hookPostgresDSN(dbPath); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		rdb, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Discard})
+		if err != nil {
+			return "", err
+		}
+		if sqlDB, e := rdb.DB(); e == nil {
+			defer sqlDB.Close()
+		}
+		var value string
+		err = rdb.WithContext(ctx).Raw("SELECT value FROM settings WHERE key = ?", key).Scan(&value).Error
+		return value, err
+	}
 	rdb, err := gorm.Open(sqlite.Open(dbPath+"?_busy_timeout=3000"), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		return "", err
@@ -989,6 +1110,13 @@ func IsSQLiteDB(file io.ReaderAt) (bool, error) {
 // recent writes - the one thing a backup may not do. The other two backup paths
 // (main.go, panelupdate.go) already use TRUNCATE; this one was the odd one out.
 func Checkpoint() error {
+	// PostgreSQL has no WAL sidecar file to fold — a committed row is
+	// already durable in the server. Callers checkpoint before reading the
+	// .db file as a backup; in PostgreSQL mode they take the logical
+	// ExportSQLiteSnapshot instead, so this is a no-op there.
+	if IsPostgresMode() {
+		return nil
+	}
 	return db.Exec("PRAGMA wal_checkpoint(TRUNCATE);").Error
 }
 

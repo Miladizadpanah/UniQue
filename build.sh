@@ -34,6 +34,7 @@ Skip work (iterating on Go code):
       --skip-submodules   don't touch third_party/*, build whatever is checked out
       --skip-core         reuse the cached Xray core AND geo files
       --skip-bundle       reuse the VPN daemon bundle even when it looks stale
+      --skip-postgres     reuse the bundled PostgreSQL tarball even when it looks stale
 
 Force work (picking up new upstream):
       --latest            move the submodules to their tracked branch TIPS and rebuild
@@ -44,6 +45,7 @@ Force work (picking up new upstream):
       --force-core        rebuild the Xray core even when the pin is unchanged
       --force-geo         re-download the geo files, skipping the not-modified check
       --force-bundle      rebuild the static daemon bundle (needs docker, slow)
+      --force-postgres    re-download the bundled PostgreSQL server tarball
   -f, --force             all three --force-* above
 
 What lands in the binary:
@@ -62,6 +64,7 @@ Other:
 Environment (all still honored; the matching switch wins):
   SKIP_SUBMODULES  SKIP_CORE  SUBMODULES_LATEST  SUBMODULES_UPDATE
   CORE_FORCE  GEO_FORCE  GEO_LEAN  GEO_ONLY
+  SKIP_POSTGRES  FORCE_POSTGRES  PG_VERSION (pinned PostgreSQL build)
   DOCKER_NET       extra 'docker run' flags for the daemon bundle (e.g.
                    --network=host when the default bridge is firewalled)
   XRAY_SRC         build the core from another local checkout
@@ -91,8 +94,10 @@ SUBMODULES_UPDATE="${SUBMODULES_UPDATE:-0}"
 # The bundle switches read the environment too, like every other switch here
 # (the help text promises "every switch has a matching environment variable",
 # and these two did not). The command-line form still wins.
-SKIP_BUNDLE="${SKIP_BUNDLE:-0}"
+  SKIP_BUNDLE="${SKIP_BUNDLE:-0}"
 FORCE_BUNDLE="${FORCE_BUNDLE:-0}"
+SKIP_POSTGRES="${SKIP_POSTGRES:-0}"
+FORCE_POSTGRES="${FORCE_POSTGRES:-0}"
 DRY_RUN=0
 ARCH_FLAG=""
 
@@ -103,6 +108,8 @@ while (( $# )); do
         --skip-submodules)   SKIP_SUBMODULES=1 ;;
         --skip-core)         SKIP_CORE=1 ;;
         --skip-bundle)       SKIP_BUNDLE=1 ;;
+        --skip-postgres)     SKIP_POSTGRES=1 ;;
+        --force-postgres)    FORCE_POSTGRES=1 ;;
         --latest)            SUBMODULES_LATEST=1 ;;
         --update-submodules) SUBMODULES_UPDATE=1 ;;
         # The force knobs are read by build/core/build.sh, a separate process, so they
@@ -110,7 +117,7 @@ while (( $# )); do
         --force-core)        export CORE_FORCE=1 ;;
         --force-geo)         export GEO_FORCE=1 ;;
         --force-bundle)      FORCE_BUNDLE=1 ;;
-        -f|--force)          export CORE_FORCE=1 GEO_FORCE=1; FORCE_BUNDLE=1 ;;
+        -f|--force)          export CORE_FORCE=1 GEO_FORCE=1; FORCE_BUNDLE=1; FORCE_POSTGRES=1 ;;
         --geo-lean)          export GEO_LEAN=1 ;;
         --geo-only)          export GEO_ONLY=1 ;;
         # Both spellings, matching test_unit/run.sh's flags.
@@ -147,6 +154,10 @@ if (( SKIP_SUBMODULES )) && (( SUBMODULES_LATEST || SUBMODULES_UPDATE )); then
 fi
 if (( SKIP_CORE )) && [[ "${CORE_FORCE:-0}" == "1" || "${GEO_FORCE:-0}" == "1" || "${GEO_ONLY:-0}" == "1" ]]; then
     warn "--skip-core wins: the core step doesn't run, so --force-core/--force-geo/--geo-only do nothing"
+fi
+if (( SKIP_POSTGRES && FORCE_POSTGRES )); then
+    warn "--skip-postgres wins over --force-postgres: the bundled PostgreSQL tarball is left as it is"
+    FORCE_POSTGRES=0
 fi
 if (( SKIP_BUNDLE && FORCE_BUNDLE )); then
     warn "--skip-bundle wins over --force-bundle: the daemon bundle is left as it is"
@@ -323,6 +334,21 @@ else
     ok "VPN daemon bundle already present, skipping"
 fi
 
+# 2b. Bundled PostgreSQL server (the database the panel migrates onto; the
+#     tarball is cached like the daemon bundle and skipped for arches
+#     without a relocatable upstream build).
+if (( SKIP_POSTGRES )); then
+    if [[ ! -f "pgbundle/pg/$ARCH/postgres.tar.gz" && ( "$ARCH" == "amd64" || "$ARCH" == "arm64" ) ]]; then
+        warn "--skip-postgres: no PostgreSQL tarball is cached for $ARCH, so this binary will run on SQLite"
+    else
+        ok "PostgreSQL bundle: reusing the cached tarball"
+    fi
+else
+    step "PostgreSQL bundle"
+    if (( FORCE_POSTGRES )); then info "--force-postgres: re-downloading regardless of the cache"; fi
+    do_run env PG_FORCE="$FORCE_POSTGRES" bash build/postgres/build.sh "$ARCH"
+fi
+
 # 3. Panel binary (cgo required for sqlite). Output goes to build/out/.
 #
 # go:embed copies the .sh files byte-for-byte into the binary. A CRLF
@@ -388,25 +414,35 @@ info "stamping in-panel updater repo: $STAMP_REPO"
 #                          says "requires x86-64-v2/v3". We strip it after
 #                          the build so the kernel's execve check passes.
 # ------------------------------------------------------------------------
-export GOAMD64=v1
-# C compiler: force baseline x86-64 for all cgo/C builds (sqlite, openvpn
-# headers, etc.). This is the #1 cause of the CPU ISA error when it is
-# missing, because the CI image's default is -march=native.
-export CGO_CFLAGS="-march=x86-64 -O2"
-export CGO_CXXFLAGS="-march=x86-64 -O2"
+# The x86-64 baseline trio below is amd64-ONLY: -march=x86-64 is fatal to a
+# foreign-arch C compiler (aarch64-gcc rejects it outright), and GOAMD64 means
+# nothing off amd64. Other arches get their own floor instead: GOARM=7 pins
+# 32-bit ARM to the ARMv7 baseline every supported board has.
+if [[ "$ARCH" == "amd64" ]]; then
+    export GOAMD64=v1
+    # C compiler: force baseline x86-64 for all cgo/C builds (sqlite, openvpn
+    # headers, etc.). This is the #1 cause of the CPU ISA error when it is
+    # missing, because the CI image's default is -march=native.
+    export CGO_CFLAGS="-march=x86-64 -O2"
+    export CGO_CXXFLAGS="-march=x86-64 -O2"
+elif [[ "$ARCH" == "arm" ]]; then
+    export GOARM=7
+fi
 CGO_ENABLED=1 GOARCH="$ARCH" go build -ldflags "$LDFLAGS" -o "$OUT_BIN" main.go
 
 # Strip the GNU property note (x86-64-v2/v3 CPU requirement) so the binary
 # runs on pre-AVX2 server CPUs. The note lives in a .note.gnu.property
 # section; we zero out the x86 ISA-level requirement bytes. If the section
-# is absent there is nothing to do.
-if command -v patchelf >/dev/null 2>&1; then
-    patchelf --clear-notes "$OUT_BIN" 2>/dev/null || true
-elif command -v objcopy >/dev/null 2>&1; then
-    # Fallback: drop the note section entirely.
-    objcopy --remove-section=.note.gnu.property "$OUT_BIN" 2>/dev/null || true
+# is absent there is nothing to do. amd64-only: no other arch stamps it.
+if [[ "$ARCH" == "amd64" ]]; then
+    if command -v patchelf >/dev/null 2>&1; then
+        patchelf --clear-notes "$OUT_BIN" 2>/dev/null || true
+    elif command -v objcopy >/dev/null 2>&1; then
+        # Fallback: drop the note section entirely.
+        objcopy --remove-section=.note.gnu.property "$OUT_BIN" 2>/dev/null || true
+    fi
+    info "CPU-compat: GOAMD64=v1 + cgo -march=x86-64 + GNU property note stripped"
 fi
-info "CPU-compat: GOAMD64=v1 + cgo -march=x86-64 + GNU property note stripped"
 
 hr
 ok "done: ${_CB:-}$(ls -lh "$OUT_BIN" | awk '{print $5}')${_CR:-} -> ${_CB:-}build/out/vpn-ui-${ARCH}${_CR:-}"

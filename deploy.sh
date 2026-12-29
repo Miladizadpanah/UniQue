@@ -11,7 +11,28 @@ set -euo pipefail
 # and install.sh both fetch from UniQue/main, so deploy.sh must download the
 # binary from UniQue releases.
 REPO="${VPNUI_REPO:-Miladizadpanah/UniQue}"
-ASSET="vpn-ui-amd64"
+
+# The release asset and the on-disk binary name both carry the architecture, so
+# this host installs the build compiled for ITS processor — x86-64, ARM64,
+# ARMv7, RISC-V 64, POWER LE or z/Architecture — instead of always fetching the
+# amd64 binary and hoping. VPNUI_GOARCH overrides the uname detection (odd
+# container/kernel reporting, or a deliberate cross-install).
+detect_goarch() {
+    local m="${VPNUI_GOARCH:-$(uname -m)}"
+    case "$m" in
+        x86_64|amd64)          printf '%s' "amd64" ;;
+        aarch64|arm64)         printf '%s' "arm64" ;;
+        armv7*|armv6*|armhf|arm*) printf '%s' "arm" ;;
+        riscv64)               printf '%s' "riscv64" ;;
+        ppc64le|ppc64)         printf '%s' "ppc64le" ;;
+        s390x)                 printf '%s' "s390x" ;;
+        i386|i486|i586|i686)   printf '%s' "386" ;;
+        *)                     return 1 ;;
+    esac
+}
+# NB: die() is defined further down, so the unsupported-arch exit is spelled out.
+GOARCH="$(detect_goarch)" || { printf 'error: unsupported host architecture %s. Supported: x86_64, aarch64/arm64, armv7/6, riscv64, ppc64le, s390x, i386. Build from source with ./build.sh --arch <GOARCH> for anything else.\n' "'$(uname -m)'" >&2; exit 1; }
+ASSET="vpn-ui-$GOARCH"
 # Optional first argument pins a release: `deploy.sh 2.8.6` downloads the
 # v2.8.6 release asset, while `deploy.sh` (no arg) takes the latest release.
 # The same value is what install.sh forwards when called as `install.sh 2.8.6`.
@@ -115,9 +136,10 @@ hr
 
 command -v systemctl >/dev/null 2>&1 || die "systemctl not found — this host isn't running systemd."
 
-arch="$(uname -m)"
-[[ "$arch" == "x86_64" || "$arch" == "amd64" ]] || \
-    warn "host architecture is '$arch' — this installs the amd64 build, which may not run here."
+if [[ "$GOARCH" == "386" ]]; then
+    warn "32-bit x86 hosts are not covered by the bundled-daemon release builds; if the panel fails to start its cores, install them from the host packages."
+fi
+act "architecture: ${GREEN}${GOARCH}${R} ($(uname -m))"
 
 # Fresh install vs in-place update: an already-installed binary means UPDATE. On
 # update we must NOT re-randomize credentials (that would lock the operator out of
@@ -388,9 +410,27 @@ fi
 
 # Safety net: on update, snapshot the DB (timestamped + tagged with the outgoing
 # version) before the new binary can touch or migrate it. The service is already
-# stopped above, so copy the SQLite WAL/SHM sidecars alongside it for a consistent
-# set. Abort if the copy fails — never replace the binary without a good backup.
-if [[ "$MODE" == "update" && -f "$DB" ]]; then
+# stopped above. SQLite panels snapshot by file copy (WAL/SHM sidecars alongside
+# for a consistent set); PostgreSQL panels snapshot with a logical export from
+# the old binary. Abort if the snapshot fails — never replace the binary
+# without a good backup.
+PGDATA="$DEST_DIR/postgres-data"
+if [[ "$MODE" == "update" && -f "$PGDATA/PG_VERSION" ]]; then
+    # PostgreSQL-backed panel: the live data is in the bundled server, not in
+    # $DB (that file, if present, is the pre-migration SQLite). Snapshot
+    # logically with the OLD binary — still in place at $DEST — whose
+    # `db-export` writes an ordinary .db and stops the bundled server again
+    # if it had to start it. Never replace the binary without this snapshot.
+    install -d -m 0755 "$BACKUP_DIR"
+    ts="$(date +%Y%m%d-%H%M%S)"
+    backup="$BACKUP_DIR/vpn-ui_${OLD_VER:-unknown}_${ts}.db"
+    "$DEST" db-export "$backup" \
+        || die "DB backup failed (logical export via $DEST db-export -> $backup) — aborting before replacing the binary."
+    [[ -s "$backup" ]] || die "DB backup failed (export wrote no file) — aborting before replacing the binary."
+    head -c 15 "$backup" | grep -q "SQLite format 3" \
+        || die "DB backup failed ($backup is not a database file) — aborting before replacing the binary."
+    ok "backed up DB (PostgreSQL) -> $backup"
+elif [[ "$MODE" == "update" && -f "$DB" ]]; then
     install -d -m 0755 "$BACKUP_DIR"
     ts="$(date +%Y%m%d-%H%M%S)"
     backup="$BACKUP_DIR/vpn-ui_${OLD_VER:-unknown}_${ts}.db"

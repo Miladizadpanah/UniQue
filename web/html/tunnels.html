@@ -295,7 +295,7 @@
           </div>
         </a-form-item>
       </a-col>
-      <a-col :span="24" v-if="modal.transport === 'tcp-tls' || modal.transport === 'wss' || modal.transport === 'wssmux'">
+      <a-col :span="24" v-if="modal.transport === 'tcp-tls' || modal.transport === 'wss' || modal.transport === 'wssmux' || modal.transport === 'bh-wss' || modal.transport === 'bh-wssmux'">
         <a-form-item :label="labels.fingerprint">
           <a-input v-model="modal.fingerprint" :placeholder="labels.fingerprintPlaceholder"></a-input>
         </a-form-item>

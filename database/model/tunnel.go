@@ -446,9 +446,9 @@ type TunnelPair struct {
 	// ProxyProtoV2 stamps the tunnel's PROXY-protocol v2 header on accepted
 	// connections so a service behind the tunnel (xray, sshd...) sees the
 	// real client address instead of the tunnel's own.
-	ProxyProtoV2 bool `json:"proxyProtoV2" form:"proxyProtoV2" gorm:"default:0"`
+	ProxyProtoV2 bool `json:"proxyProtoV2" form:"proxyProtoV2" gorm:"default:false"`
 
-	Enable bool `json:"enable" form:"enable" gorm:"default:1"`
+	Enable bool `json:"enable" form:"enable" gorm:"default:true"`
 	// Status is the engine's last report. The row's LastError carries the
 	// reason when Status is error.
 	Status    TunnelStatus `json:"status" gorm:"default:'down'"`

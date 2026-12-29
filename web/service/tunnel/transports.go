@@ -315,7 +315,7 @@ func quicDial(ctx context.Context, target string) (net.Conn, error) {
 	dialCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	remoteAddr, err := net.DefaultResolver.ResolveUDPAddr(dialCtx, "udp", target)
+	remoteAddr, err := net.ResolveUDPAddr("udp", target)
 	if err != nil {
 		return nil, fmt.Errorf("quic: resolve %s: %w", target, err)
 	}

@@ -139,7 +139,16 @@ func initModels() error {
 
 // migrateModel migrates ONE table.
 //
-// Fresh table: plain AutoMigrate (CREATE TABLE + indexes) - nothing to lose.
+// Fresh table: Migrator().CreateTable (CREATE TABLE + indexes) - nothing
+// to lose. CreateTable, never AutoMigrate: AutoMigrate reorders through
+// ReorderModels(autoAdd=true), which APPENDS every referenced table to the
+// migration list — AutoMigrate(NodeAccount) therefore also "migrates"
+// nodes (its BelongsTo parent) through the smart-migrate/rebuild path,
+// and a rebuild of a populated legacy table loses column values
+// (nodes.name/address came back NULL on a Sanaei-shaped import while the
+// additive path below preserved them; bisected in
+// TestInitDBMigratesLegacySanaeiSchema). CreateTable uses
+// ReorderModels(autoAdd=false): it builds exactly the table it was given.
 //
 // Existing table: ADDITIVE ONLY - add the columns the model declares but
 // the table lacks, then create any missing indexes. AutoMigrate is never
@@ -166,12 +175,14 @@ func initModels() error {
 // a panel that refuses to boot serves nothing.
 func migrateModel(model any) error {
 	if !db.Migrator().HasTable(model) {
-		if err := db.AutoMigrate(model); err != nil {
+		// CreateTable, not AutoMigrate — see the migrateModel comment:
+		// AutoMigrate drags referenced tables into a rebuild migration.
+		if err := db.Migrator().CreateTable(model); err != nil {
 			// Surface CREATE failures: with no table there is nothing to
 			// fall back to, and booting on without the table breaks
 			// every query against it anyway.
-			log.Printf("auto migrate (create) of %T failed (%v); retrying CREATE TABLE", model, err)
-			return db.Migrator().CreateTable(model)
+			log.Printf("create table %T failed: %v", model, err)
+			return err
 		}
 		return nil
 	}

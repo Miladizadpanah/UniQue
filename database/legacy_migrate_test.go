@@ -11,8 +11,6 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
-
-	"github.com/mhsanaei/3x-ui/v2/database/model"
 )
 
 // writeLegacySanaeiDB writes a database with the shape of an OLDER panel's
@@ -98,44 +96,13 @@ func TestInitDBMigratesLegacySanaeiSchema(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "vpn-ui.db")
 	writeLegacySanaeiDB(t, path)
 
-	// DIAGNOSTIC ROUND 3 (temporary): isolate which migrate operation nulls
-	// nodes.name/address. The per-model bisect bracketed the flip to
-	// initModels (first bad read after migrateModel(*model.NodeAccount)).
-	// Three cases, each on a fresh fixture file:
-	//   A: migrateModel(Node) only          (additive path + indexes)
-	//   B: migrateModel(NodeAccount) only   (AutoMigrate -> CreateTable)
-	//   C: migrateModel(Node) then NodeAccount (sequence/interaction)
-	runCase := func(label string, ops func()) string {
-		p := filepath.Join(t.TempDir(), "case.db")
-		writeLegacySanaeiDB(t, p)
-		opened, err := gorm.Open(sqlite.Open(p+sqliteDSNParams), &gorm.Config{Logger: logger.Discard})
-		if err != nil {
-			t.Fatalf("%s open: %v", label, err)
-		}
-		db = opened
-		ddlOf := func(tbl string) string {
-			var s string
-			_ = db.Raw("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", tbl).Row().Scan(&s)
-			return s
-		}
-		before := ddlOf("nodes")
-		ops()
-		var nm, ad sql.NullString
-		var pt sql.NullInt64
-		rerr := db.Raw("SELECT name, address, port FROM nodes WHERE id = 1").Row().Scan(&nm, &ad, &pt)
-		after := ddlOf("nodes")
-		naDDL := ddlOf("node_accounts")
-		_ = CloseDB()
-		return fmt.Sprintf("%s: name=%q(valid=%v) addr=%q port=%d rerr=%v ddlChanged=%v naDDL=%q", label, nm.String, nm.Valid, ad.String, pt.Int64, rerr, before != after, naDDL)
+	if err := InitDB(path); err != nil {
+		t.Fatalf("InitDB on a legacy (Sanaei-shaped) database: %v", err)
 	}
-	out := ""
-	out += runCase("A node-only", func() { _ = migrateModel(&model.Node{}) }) + "\n"
-	out += runCase("B nodeaccount-only", func() { _ = migrateModel(&model.NodeAccount{}) }) + "\n"
-	out += runCase("C node-then-nodeaccount", func() {
-		_ = migrateModel(&model.Node{})
-		_ = migrateModel(&model.NodeAccount{})
-	}) + "\n"
-	t.Fatalf("DIAG3:\n%s", out)
+	defer CloseDB()
+	if db == nil {
+		t.Fatal("global handle is nil after a successful InitDB")
+	}
 
 	var remark sql.NullString
 	if err := db.Raw("SELECT remark FROM inbounds WHERE id = 1").Row().Scan(&remark); err != nil {

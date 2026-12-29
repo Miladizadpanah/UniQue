@@ -1681,9 +1681,16 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 /* Live throughput cell: two tight figures, up then down, in the same mono
    voice as the other numeric cells. It sits immediately before the last-seen
    stamp, so an idle row reads as a dash there instead of a fake 0. */
-.bo-lg-rate { display:inline-flex; gap:6px; font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.bo-lg-rate { display:inline-flex; gap:7px; font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .bo-lg-rate-up { color:var(--ok); }
 .bo-lg-rate-down { color:var(--info); }
+
+/* Tighter cells on the ledger table in its default density: the column
+   widths carry the compactness, this only stops antd's middle-size padding
+   from re-inflating the gaps between them. !important for the same reason
+   the density rule below needs it. */
+.bo-lg .ant-table-thead > tr > th { padding:10px 10px !important; }
+.bo-lg .ant-table-tbody > tr > td { padding:10px 10px !important; }
 
 .bo-lg-acts { display:inline-flex; align-items:center; gap:6px; justify-content:flex-end; flex-wrap:nowrap; }
 

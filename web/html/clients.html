@@ -178,7 +178,7 @@
                   :row-key="r => r.email"
                   :row-selection="{ selectedRowKeys: selectedEmails, onChange: onSelectChange }"
                   :pagination="pagination"
-                  :scroll="{ x: 1100 }"
+                  :scroll="{ x: 1060 }"
                   :expanded-row-keys="expandedRowKeys"
                   v-on="{ expandedRowsChange: keys => { expandedRowKeys = keys; } }"
                   @change="onTableChange"
@@ -272,8 +272,8 @@
                        a misleading 0 B/s. -->
                   <template slot="rateCol" slot-scope="text, row">
                     <span v-if="rateOf(row.email)" class="num bo-lg-rate" :title="rateTitle(row.email)">
-                      <span class="bo-lg-rate-up">&uarr;[[ fmtRate(rateOf(row.email).upBps) ]]</span>
-                      <span class="bo-lg-rate-down">&darr;[[ fmtRate(rateOf(row.email).downBps) ]]</span>
+                      <span class="bo-lg-rate-up">&uarr;[[ fmtRateCell(rateOf(row.email).upBps) ]]</span>
+                      <span class="bo-lg-rate-down">&darr;[[ fmtRateCell(rateOf(row.email).downBps) ]]</span>
                     </span>
                     <span v-else class="bo-lg-seen">—</span>
                   </template>
@@ -740,15 +740,15 @@
           title, key, scopedSlots: { customRender: slot },
         }, extra || {});
         return [
-          col('email', '{{ i18n "pages.clients.email" }}', 'accountCol', { width: 190 }),
-          col('used', '{{ i18n "pages.clients.quota" }}', 'dataCol', { width: 148 }),
-          col('expiry', '{{ i18n "pages.clients.expiry" }}', 'expiresCol', { width: 128 }),
-          col('inbounds', '{{ i18n "pages.clients.inbounds" }}', 'servingCol'),
+          col('email', '{{ i18n "pages.clients.email" }}', 'accountCol', { width: 168 }),
+          col('used', '{{ i18n "pages.clients.quota" }}', 'dataCol', { width: 142 }),
+          col('expiry', '{{ i18n "pages.clients.expiry" }}', 'expiresCol', { width: 120 }),
+          col('inbounds', '{{ i18n "pages.clients.inbounds" }}', 'servingCol', { width: 176 }),
           // Live rate, immediately before the last-seen stamp: the operator's
           // "is this account moving right now, and how fast" question, which
           // the cumulative quota column cannot answer.
-          col('rate', '{{ i18n "pages.clients.rate" }}', 'rateCol', { width: 132 }),
-          col('lastOnline', '{{ i18n "lastOnline" }}', 'seenCol', { width: 84 }),
+          col('rate', '{{ i18n "pages.clients.rate" }}', 'rateCol', { width: 128 }),
+          col('lastOnline', '{{ i18n "lastOnline" }}', 'seenCol', { width: 88 }),
           // 104 fitted a switch and a menu button. The Account Info button made three
           // controls, which overflowed the cell and gave the whole table a horizontal
           // scrollbar. Measured, not guessed: switch 28 + gap 6 + button 24 + gap 6 +
@@ -952,6 +952,27 @@
               if (mb >= 10) return mb.toFixed(2) + ' MB/s';
               return mb.toFixed(3) + ' MB/s';
             },
+      // The table cell's short form: 0.1MB under 1 MB/s, whole megabytes at
+      // and above it (1MB, 3MB), kilobytes below that - a 0.002MB/s figure
+      // tells the operator nothing at a glance. The exact B/s stays in the
+      // tooltip and fmtRate keeps the long form for the summary line.
+      fmtRateCell(bps) {
+        const v = Number(bps) || 0;
+        if (v <= 0) return '0';
+        if (this.speedUnit === 'bits') {
+          const mb = (v * 8) / 1000000;
+          if (mb >= 1) return Math.round(mb) + 'M';
+          if (mb >= 0.1) return mb.toFixed(1) + 'M';
+          const kb = (v * 8) / 1000;
+          return kb >= 1 ? Math.round(kb) + 'K' : Math.round(v * 8) + 'b';
+        }
+        const mb = v / (1024 * 1024);
+        if (mb >= 1) return Math.round(mb) + 'MB';
+        if (mb >= 0.1) return mb.toFixed(1) + 'MB';
+        const kb = v / 1024;
+        if (kb >= 1) return Math.round(kb) + 'KB';
+        return Math.round(v) + 'B';
+      },
       toggleSpeedUnit() {
         this.speedUnit = this.speedUnit === 'bits' ? 'bytes' : 'bits';
         localStorage.setItem('speedUnit', this.speedUnit);

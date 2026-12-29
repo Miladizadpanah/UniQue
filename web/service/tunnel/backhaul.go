@@ -216,9 +216,11 @@ func bhClientHandshake(c net.Conn, token string) error {
 	return nil
 }
 
-// bhServerHandshake is the accepting half: read the token first (upstream
-// reads before it replies), then echo it under SG_Chan.
-func bhServerHandshake(c net.Conn, token string) error {
+// bhServerReadToken is the accepting half's first step: read and verify
+// the client's token. Registration happens between read and reply (see
+// handlePhysical) so a pool connection dialed the instant the handshake
+// reply lands can never beat the control registration it depends on.
+func bhServerReadToken(c net.Conn, token string) error {
 	_ = c.SetDeadline(time.Now().Add(bhHandshakeTO))
 	defer c.SetDeadline(time.Time{})
 	payload, sig, err := bhRecvTransport(c)
@@ -228,6 +230,11 @@ func bhServerHandshake(c net.Conn, token string) error {
 	if sig != bhSGChan || string(payload) != token {
 		return errors.New("backhaul: wrong token")
 	}
+	return nil
+}
+
+// bhServerReplyToken echoes the verified token under SG_Chan.
+func bhServerReplyToken(c net.Conn, token string) error {
 	_ = c.SetWriteDeadline(time.Now().Add(bhHandshakeTO))
 	defer c.SetWriteDeadline(time.Time{})
 	return bhSendTransport(c, []byte(token), bhSGChan)
@@ -274,29 +281,6 @@ func bhBindHost(t *model.TunnelPair) string {
 }
 
 // --- counted piping ----------------------------------------------------------
-
-// bhCopyCounted pumps src->dst until either side fails, feeding the
-// handle's live counters exactly like the native relay does.
-func bhCopyCounted(dst, src net.Conn, h *handle) {
-	buf := make([]byte, 16*1024)
-	for {
-		n, err := src.Read(buf)
-		if n > 0 {
-			if dst == nil {
-				return
-			}
-			if _, werr := dst.Write(buf[:n]); werr != nil {
-				return
-			}
-			if h != nil {
-				atomic.StoreInt64(&h.lastByte, time.Now().UnixNano())
-			}
-		}
-		if err != nil {
-			return
-		}
-	}
-}
 
 // bhPipeBoth streams both directions on a dedicated data connection and
 // closes both ends when the first direction ends (upstream's handler
@@ -770,11 +754,16 @@ func (u *bhUDPListener) drop(key string, sess *bhUDPSession) {
 	sess.conn.Close()
 }
 
-// reap closes sessions idle past bhUDPIdle; runs until the listener dies.
+// reap closes sessions idle past bhUDPIdle; runs until the tunnel stops.
 func (u *bhUDPListener) reap() {
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
-	for range t.C {
+	for {
+		select {
+		case <-u.ctx.Done():
+			return
+		case <-t.C:
+		}
 		cutoff := time.Now().Add(-bhUDPIdle).UnixNano()
 		u.mu.Lock()
 		var stale []*bhUDPSession
@@ -788,9 +777,6 @@ func (u *bhUDPListener) reap() {
 		for _, sess := range stale {
 			u.core.removePool(sess.conn)
 			sess.conn.Close()
-		}
-		if u.pc == nil {
-			return
 		}
 	}
 }

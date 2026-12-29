@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 
@@ -9,6 +10,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+var errTemplateNoTargets = errors.New("no target inbounds: pick some, or set defaults on the template")
 
 // clientTemplateService owns client templates (see web/service/client_template.go).
 var clientTemplateService service.ClientTemplateService

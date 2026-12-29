@@ -1169,6 +1169,19 @@ func (s *ServerService) GetConfigJson() (any, error) {
 }
 
 func (s *ServerService) GetDb() ([]byte, error) {
+	// On PostgreSQL there is no live .db file to serve — the backup format
+	// is still a .db, so export a logical SQLite snapshot and serve that.
+	if database.IsPostgresMode() {
+		tmp := config.GetDBPath() + ".export"
+		defer func() {
+			_ = os.Remove(tmp)
+			database.RemoveSidecars(tmp)
+		}()
+		if err := database.ExportSQLiteSnapshot(tmp); err != nil {
+			return nil, err
+		}
+		return os.ReadFile(tmp)
+	}
 	// Update by manually trigger a checkpoint operation
 	err := database.Checkpoint()
 	if err != nil {
@@ -1493,6 +1506,13 @@ func (s *ServerService) ImportDB(file multipart.File) error {
 //   - The fallback is re-opened through InitDB so the global handle is
 //     valid for the requests that follow, not a closed or foreign one.
 func (s *ServerService) landImportedDB(tempPath string) error {
+	// PostgreSQL has no live .db file to swap under the panel; its import is
+	// the marker-driven wipe + logical load in landImportedDBPostgres. The
+	// tail (migrate inbounds, regenerate service configs, restart Xray) is
+	// shared.
+	if database.IsPostgresMode() {
+		return s.landImportedDBPostgres(tempPath)
+	}
 	dbPath := config.GetDBPath()
 	if errStop := s.StopXrayService(); errStop != nil {
 		logger.Warningf("Failed to stop Xray before DB import: %v", errStop)
@@ -1551,6 +1571,76 @@ func (s *ServerService) landImportedDB(tempPath string) error {
 		}
 	}
 
+	return s.finishImportedDB()
+}
+
+// landImportedDBPostgres is landImportedDB's PostgreSQL twin. The
+// choreography mirrors the file-swap version step for step — snapshot the
+// fallback FIRST, stage the import so the next InitDB wipes and reloads,
+// restore the fallback on any failure — because the failure semantics are
+// the whole point:
+//
+//   - the fallback is a logical .db export of the live PostgreSQL, taken
+//     while the old handle is still open;
+//   - staging (BeginPostgresImport) closes the handle, lands the import
+//     file at dbPath and writes the postgres.import marker; InitDB then
+//     wipes the schema and loads it, reporting failure as an error instead
+//     of booting on anything else;
+//   - the restore path re-stages the FALLBACK file the same way, so a
+//     failed import always ends with the previous database live and
+//     reopened through InitDB, exactly like the SQLite path.
+func (s *ServerService) landImportedDBPostgres(tempPath string) error {
+	dbPath := config.GetDBPath()
+	if errStop := s.StopXrayService(); errStop != nil {
+		logger.Warningf("Failed to stop Xray before DB import: %v", errStop)
+	}
+	fallbackPath := fmt.Sprintf("%s.backup", dbPath)
+	if _, err := os.Stat(fallbackPath); err == nil {
+		if errRemove := os.Remove(fallbackPath); errRemove != nil {
+			logger.Warningf("Warning: failed to remove previous fallback db file: %v", errRemove)
+		}
+		database.RemoveSidecars(fallbackPath)
+	}
+	if err := database.ExportSQLiteSnapshot(fallbackPath); err != nil {
+		return common.NewErrorf("Error backing up current database before import: %v", err)
+	}
+
+	// restore re-stages the fallback snapshot and reopens the panel on it,
+	// then returns the wrapped cause — the mirror of the SQLite path's
+	// rename-back.
+	restore := func(cause error) error {
+		_ = os.Remove(tempPath)
+		if errStage := database.BeginPostgresImport(dbPath, fallbackPath); errStage != nil {
+			logger.Errorf("DB import failed and the fallback could not be staged: %v (manual recovery: %s)", errStage, fallbackPath)
+			return common.NewErrorf("%v; AND staging the previous database failed: %v", cause, errStage)
+		}
+		if errInit := database.InitDB(dbPath); errInit != nil {
+			logger.Errorf("DB import failed and the restored database would not reopen: %v (manual recovery: %s)", errInit, fallbackPath)
+			return common.NewErrorf("%v; AND the restored database failed to reopen: %v", cause, errInit)
+		}
+		_ = os.Remove(fallbackPath)
+		logger.Warningf("DB import failed (%v); previous database restored", cause)
+		return cause
+	}
+
+	if err := database.BeginPostgresImport(dbPath, tempPath); err != nil {
+		return restore(common.NewErrorf("Error staging imported db: %v", err))
+	}
+	if err := database.InitDB(dbPath); err != nil {
+		return restore(common.NewErrorf("Error migrating db: %v", err))
+	}
+	// Imported and loaded: the staged copy and the fallback have both done
+	// their job (InitDB renamed the staged file aside as .pre-postgres-*).
+	_ = os.Remove(tempPath)
+	_ = os.Remove(fallbackPath)
+	database.RemoveSidecars(fallbackPath)
+	return s.finishImportedDB()
+}
+
+// finishImportedDB is the shared tail of both import paths: once a database
+// is live again, re-derive the in-memory inbound state, regenerate the
+// L2TP/PPTP on-disk configs from it, and bring Xray back up.
+func (s *ServerService) finishImportedDB() error {
 	s.inboundService.MigrateDB()
 
 	// Regenerate L2TP/PPTP on-disk configs from the imported DB and restart services

@@ -3649,14 +3649,30 @@ func (t *Tgbot) sendBackup(chatId int64) {
 	output := t.I18nBot("tgbot.messages.backupTime", "Time=="+time.Now().Format("2006-01-02 15:04:05"))
 	t.SendMsgToTgbot(chatId, output)
 
-	// Update by manually trigger a checkpoint operation
-	err := database.Checkpoint()
-	if err != nil {
-		logger.Error("Error in trigger a checkpoint operation: ", err)
+	// The backup file to send: on PostgreSQL the live .db path is stale (or
+	// gone), so export a logical snapshot to a temp file and send that; the
+	// telegram attachment stays an ordinary .db either way.
+	dbFilePath := config.GetDBPath()
+	if database.IsPostgresMode() {
+		tmp := dbFilePath + ".export"
+		defer func() {
+			_ = os.Remove(tmp)
+			database.RemoveSidecars(tmp)
+		}()
+		if err := database.ExportSQLiteSnapshot(tmp); err != nil {
+			logger.Error("Error exporting db backup: ", err)
+		} else {
+			dbFilePath = tmp
+		}
+	} else {
+		// Update by manually trigger a checkpoint operation
+		if err := database.Checkpoint(); err != nil {
+			logger.Error("Error in trigger a checkpoint operation: ", err)
+		}
 	}
 
 	// Send database backup
-	file, err := os.Open(config.GetDBPath())
+	file, err := os.Open(dbFilePath)
 	if err == nil {
 		defer file.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

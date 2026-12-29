@@ -131,6 +131,14 @@ func (s *ServerService) ImportForeignDB(src dbFile, activate bool) (*ImportRepor
 		return nil, common.NewErrorf("Invalid or corrupt db file: %v", err)
 	}
 
+	// PostgreSQL has no live .db file to swap; its import is the
+	// marker-driven wipe + logical load (the temp-file cleanup deferred
+	// above still applies). The preserved-settings/report/activate tail is
+	// shared with the SQLite path.
+	if database.IsPostgresMode() {
+		return s.importForeignDBPostgres(tempPath, preserved, activate)
+	}
+
 	if errStop := s.StopXrayService(); errStop != nil {
 		logger.Warningf("import: failed to stop Xray before DB import: %v", errStop)
 	}
@@ -177,6 +185,60 @@ func (s *ServerService) ImportForeignDB(src dbFile, activate bool) (*ImportRepor
 		return nil, common.NewErrorf("Error migrating db: %v", err)
 	}
 
+	return s.finishForeignImport(preserved, activate)
+}
+
+// importForeignDBPostgres is ImportForeignDB's PostgreSQL twin. It mirrors
+// the SQLite swap's crash-safety shape: snapshot the fallback FIRST (a
+// logical .db export of the live PostgreSQL), stage the import so the next
+// InitDB wipes and loads it, and re-stage the fallback on any failure — a
+// failed import always ends with the previous database live. The caller has
+// already validated the upload at tempPath and snapshotted the preserved
+// settings; its deferred temp cleanup still applies.
+func (s *ServerService) importForeignDBPostgres(tempPath string, preserved map[string]string, activate bool) (*ImportReport, error) {
+	dbPath := config.GetDBPath()
+	if errStop := s.StopXrayService(); errStop != nil {
+		logger.Warningf("import: failed to stop Xray before DB import: %v", errStop)
+	}
+	fallbackPath := fmt.Sprintf("%s.backup", dbPath)
+	if _, err := os.Stat(fallbackPath); err == nil {
+		if errRemove := os.Remove(fallbackPath); errRemove != nil {
+			logger.Warningf("import: failed to remove previous fallback db file: %v", errRemove)
+		}
+		database.RemoveSidecars(fallbackPath)
+	}
+	if err := database.ExportSQLiteSnapshot(fallbackPath); err != nil {
+		return nil, common.NewErrorf("Error backing up current database before import: %v", err)
+	}
+	restore := func(cause error) error {
+		if errStage := database.BeginPostgresImport(dbPath, fallbackPath); errStage != nil {
+			logger.Errorf("import: fallback could not be staged: %v (manual recovery: %s)", errStage, fallbackPath)
+			return common.NewErrorf("%v; AND staging the fallback failed: %v", cause, errStage)
+		}
+		if errReinit := database.InitDB(dbPath); errReinit != nil {
+			logger.Errorf("import: fallback staged but re-init failed: %v (manual recovery: %s)", errReinit, fallbackPath)
+			return common.NewErrorf("%v; AND the restored database failed to reopen: %v", cause, errReinit)
+		}
+		_ = os.Remove(fallbackPath)
+		return cause
+	}
+	if err := database.BeginPostgresImport(dbPath, tempPath); err != nil {
+		return nil, restore(common.NewErrorf("Error staging imported db: %v", err))
+	}
+	if err := database.InitDB(dbPath); err != nil {
+		return nil, restore(common.NewErrorf("Error migrating db: %v", err))
+	}
+	_ = os.Remove(fallbackPath)
+	database.RemoveSidecars(fallbackPath)
+	return s.finishForeignImport(preserved, activate)
+}
+
+// finishForeignImport is the shared tail of both ImportForeignDB swap
+// paths, once a database is live again: put the preserved settings back,
+// re-derive in-memory state, build the report, and (when activate) bring
+// the accounts layer and the data plane up for the imported data.
+func (s *ServerService) finishForeignImport(preserved map[string]string, activate bool) (*ImportReport, error) {
+	var err error
 	// Put this panel's reachability/identity settings back over the backup's.
 	if err = s.restorePreservedSettings(preserved); err != nil {
 		return nil, common.NewErrorf("Imported DB but failed to preserve panel settings: %v", err)

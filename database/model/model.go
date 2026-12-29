@@ -80,7 +80,7 @@ type User struct {
 
 	// IsSuperAdmin bypasses Permissions entirely and is the only role that may
 	// manage admins. Exactly one is seeded from the pre-existing first user.
-	IsSuperAdmin bool `json:"isSuperAdmin" gorm:"default:0"`
+	IsSuperAdmin bool `json:"isSuperAdmin" gorm:"default:false"`
 
 	// Permissions is the capability bitmask; ignored for a super admin, and
 	// ignored for a reseller (whose mask is derived from the role, see Can).
@@ -95,15 +95,15 @@ type User struct {
 	// Never true at the same time as IsSuperAdmin; ResellerService enforces it.
 	// The quota levers live in ResellerProfile, one row per reseller, so this
 	// table (read on EVERY request by session.loadLoginUser) stays narrow.
-	IsReseller bool `json:"isReseller" gorm:"default:0"`
+	IsReseller bool `json:"isReseller" gorm:"default:false"`
 
 	// Enable gates login without deleting the account (and its owned inbounds).
-	Enable bool `json:"enable" form:"enable" gorm:"default:1"`
+	Enable bool `json:"enable" form:"enable" gorm:"default:true"`
 
 	// Per-admin TOTP. Replaces the panel-global twoFactorEnable/twoFactorToken
 	// settings pair, which leaked the shared secret to every logged-in user
 	// through GetAllSetting.
-	TwoFactorEnable bool   `json:"twoFactorEnable" gorm:"default:0"`
+	TwoFactorEnable bool   `json:"twoFactorEnable" gorm:"default:false"`
 	TwoFactorToken  string `json:"-"`
 }
 
@@ -144,7 +144,7 @@ type ResellerProfile struct {
 	// this reseller already sold. Stored explicitly rather than overloading
 	// AllowanceBytes==0, so that an admin who leaves the field blank while
 	// creating a reseller does not silently mint an unlimited one.
-	Unlimited bool `json:"unlimited" gorm:"default:0"`
+	Unlimited bool `json:"unlimited" gorm:"default:false"`
 
 	// DaysPerGB > 0 FORCES an account's duration: expiry is GB * DaysPerGB, and
 	// the reseller gets no expiry field at all. 0 leaves the choice to them.
@@ -156,14 +156,14 @@ type ResellerProfile struct {
 
 	// AllowExternalProxy lets the configs and links this reseller generates carry
 	// the inbound's external-proxy endpoints. Off strips them.
-	AllowExternalProxy bool `json:"allowExternalProxy" gorm:"default:0"`
+	AllowExternalProxy bool `json:"allowExternalProxy" gorm:"default:false"`
 
 	// AllowOverview lets this reseller open the panel overview: the reseller's
 	// counterpart to PermAccessOverview, which their derived mask can never carry.
 	// Off (the default) hides the nav entry entirely rather than greying it, and the
 	// route itself refuses them: the overview is a HOST dashboard (kernel, CPU, disk,
 	// public IP) and none of it is a reseller's to see unless an operator says so.
-	AllowOverview bool `json:"allowOverview" gorm:"default:0"`
+	AllowOverview bool `json:"allowOverview" gorm:"default:false"`
 
 	// AllowOverviewManage is the reseller's counterpart to PermOverviewManage: off,
 	// the overview they were let into is a read-only showcase. It has no effect
@@ -175,7 +175,7 @@ type ResellerProfile struct {
 	// class is super-admin-only, so today this un-hides nothing a reseller could
 	// then use. It exists so the two roles are configured the same way, and so the
 	// day an action becomes reseller-reachable it is already gated.
-	AllowOverviewManage bool `json:"allowOverviewManage" gorm:"default:0"`
+	AllowOverviewManage bool `json:"allowOverviewManage" gorm:"default:false"`
 
 	// CreatedBy is the admin who owns this reseller. A non-super admin holding
 	// PermManageResellers sees and edits only their own: without this, one such
@@ -269,7 +269,7 @@ type Inbound struct {
 	// TrafficMultiplierAfter traffic counts 1:1; past it each byte counts
 	// TrafficMultiplier times against the client's quota. Applies to every protocol.
 	// The multiplier defaults to 1 (not 0) so existing rows keep counting 1:1.
-	TrafficMultiplierEnable bool    `json:"trafficMultiplierEnable" form:"trafficMultiplierEnable" gorm:"default:0"` // Whether the multiplier applies
+	TrafficMultiplierEnable bool    `json:"trafficMultiplierEnable" form:"trafficMultiplierEnable" gorm:"default:false"` // Whether the multiplier applies
 	TrafficMultiplierAfter  int64   `json:"trafficMultiplierAfter" form:"trafficMultiplierAfter" gorm:"default:0"`   // Threshold in bytes, counted on up+down
 	TrafficMultiplier       float64 `json:"trafficMultiplier" form:"trafficMultiplier" gorm:"default:1"`             // Weight applied past the threshold
 
@@ -289,8 +289,8 @@ type Inbound struct {
 	// exactly one place, where the limiter sidecar is written, so the 1024-vs-1000
 	// question lives there and nowhere else. 0 in a direction means that direction is
 	// unlimited.
-	SpeedLimitEnable   bool  `json:"speedLimitEnable" form:"speedLimitEnable" gorm:"default:0"`     // Whether the limiter applies
-	SpeedLimitSeparate bool  `json:"speedLimitSeparate" form:"speedLimitSeparate" gorm:"default:0"` // false = SpeedLimitDown caps BOTH directions
+	SpeedLimitEnable   bool  `json:"speedLimitEnable" form:"speedLimitEnable" gorm:"default:false"`     // Whether the limiter applies
+	SpeedLimitSeparate bool  `json:"speedLimitSeparate" form:"speedLimitSeparate" gorm:"default:false"` // false = SpeedLimitDown caps BOTH directions
 	SpeedLimitDown     int   `json:"speedLimitDown" form:"speedLimitDown" gorm:"default:0"`         // KB/s, 0 = unlimited
 	SpeedLimitUp       int   `json:"speedLimitUp" form:"speedLimitUp" gorm:"default:0"`             // KB/s, 0 = unlimited; unused when SpeedLimitSeparate is false
 	SpeedLimitAfter    int64 `json:"speedLimitAfter" form:"speedLimitAfter" gorm:"default:0"`       // Threshold in bytes on up+down; 0 = apply immediately
@@ -357,12 +357,12 @@ type Inbound struct {
 	// entirely. DisableFlow strips the vless flow from every projected
 	// client entry (see renderClientEntry).
 	TrafficResetDay       int    `json:"trafficResetDay" form:"trafficResetDay" gorm:"default:0"`
-	PreserveClientTraffic bool   `json:"preserveClientTraffic" form:"preserveClientTraffic" gorm:"default:0"`
+	PreserveClientTraffic bool   `json:"preserveClientTraffic" form:"preserveClientTraffic" gorm:"default:false"`
 	ShareAddrStrategy     string `json:"shareAddrStrategy" form:"shareAddrStrategy" gorm:"default:node"`
 	ShareAddr             string `json:"shareAddr" form:"shareAddr" gorm:"default:''"`
 	SubSortIndex          int    `json:"subSortIndex" form:"subSortIndex" gorm:"default:0"`
-	ExcludeFromSub        bool   `json:"excludeFromSub" form:"excludeFromSub" gorm:"default:0"`
-	DisableFlow           bool   `json:"disableFlow" form:"disableFlow" gorm:"default:0"`
+	ExcludeFromSub        bool   `json:"excludeFromSub" form:"excludeFromSub" gorm:"default:false"`
+	DisableFlow           bool   `json:"disableFlow" form:"disableFlow" gorm:"default:false"`
 
 	// Xray configuration fields
 	Listen         string   `json:"listen" form:"listen"`
@@ -1031,7 +1031,7 @@ type TunnelMesh struct {
 	Spokes string `json:"spokes" gorm:"not null;default:'[]'"`
 	// Enabled gates the Xray config injection. A disabled tunnel keeps its DB
 	// rows and certs but generates no Xray inbounds/outbounds.
-	Enable bool `json:"enable" gorm:"default:1"`
+	Enable bool `json:"enable" gorm:"default:true"`
 	Remark string `json:"remark"`
 }
 
@@ -1081,7 +1081,7 @@ type Node struct {
 	// Token is the remote node's node API token; the hub sends it on the X-Node-Token
 	// header when polling. Stored in plaintext, like other panel credentials.
 	Token string `json:"token" form:"token" gorm:"not null;default:''"`
-	Enable bool  `json:"enable" form:"enable" gorm:"default:1"`
+	Enable bool  `json:"enable" form:"enable" gorm:"default:true"`
 	Remark string `json:"remark" form:"remark"`
 	// LastSeen is UnixNano of the last successful poll. 0 = never polled.
 	LastSeen int64 `json:"lastSeen" gorm:"default:0"`
@@ -1093,7 +1093,7 @@ type Node struct {
 	AccountCount int    `json:"accountCount" gorm:"default:0"`
 	OnlineCount  int    `json:"onlineCount" gorm:"default:0"`
 	// Online is true when the last poll succeeded.
-	Online bool `json:"online" gorm:"default:0"`
+	Online bool `json:"online" gorm:"default:false"`
 
 	// Write path: the node's own xray core API (gRPC) that the hub can reach to
 	// hot-add/remove accounts and inbounds and pull live traffic. Empty host means
@@ -1110,7 +1110,7 @@ type Node struct {
 	// PairingApproved: true once the remote node operator has explicitly approved
 	// THIS hub's connection request. Poll flips it on/off as the remote pairing
 	// status changes. Unapproved nodes stay read-only (status polling only).
-	PairingApproved bool `json:"pairingApproved" gorm:"default:0"`
+	PairingApproved bool `json:"pairingApproved" gorm:"default:false"`
 
 	// --- Heartbeat metrics (push-based). The node PANEL pushes these to the hub
 	// every 30s so the hub's dashboard shows live CPU/RAM/Xray state.

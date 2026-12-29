@@ -1,0 +1,123 @@
+# TEMPORARY end-to-end proof for the bundled-PostgreSQL migration.
+# Downloads the vpn-ui-amd64 artifact from a release-workflow run, boots it
+# on SQLite, then boots it again untouched and asserts the database migrated
+# itself to the bundled PostgreSQL and the panel serves HTTP fast.
+# Delete this file once verified — it is not part of the release.
+name: E2E PG (temporary)
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "release workflow run to take the vpn-ui-amd64 artifact from"
+        required: true
+        default: "52571025201"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vpn-ui-amd64
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: e2e
+
+      - name: SQLite seed boot, then automatic PostgreSQL migration boot
+        run: |
+          set -u
+          cd e2e
+          chmod +x vpn-ui-amd64
+          file vpn-ui-amd64 || true
+          ls -la
+
+          fail() { echo "E2E-PG-FAIL: $*"; exit 1; }
+
+          wait_http() {
+            # $1 = phase label; echoes seconds until the panel answers
+            local t0=$SECONDS code
+            for _ in $(seq 1 90); do
+              code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:2083/ 2>/dev/null || true)"
+              case "$code" in
+                2*|3*) echo "HTTP $code after $((SECONDS - t0))s"; return 0 ;;
+              esac
+              sleep 2
+            done
+            return 1
+          }
+
+          echo "===== PHASE A: fresh SQLite boot ====="
+          sudo env VPNUI_DB_DRIVER=sqlite ./vpn-ui-amd64 > phaseA.log 2>&1 &
+          APID=$!
+          wait_http A || { tail -60 phaseA.log; fail "phase A panel never answered HTTP"; }
+          echo "PHASE-A HTTP OK"
+          sudo ./vpn-ui-amd64 info > infoA.txt 2>&1 || true
+          grep -E "Rows:|Path:" infoA.txt || true
+          kill -TERM "$APID" 2>/dev/null || true
+          wait "$APID" 2>/dev/null || true
+          sleep 2
+          ls -la
+          test -f vpn-ui.db || fail "phase A did not create vpn-ui.db"
+          echo "PHASE-A DB OK"
+
+          echo "===== PHASE B: untouched reboot (expect automatic migration) ====="
+          T0=$SECONDS
+          sudo ./vpn-ui-amd64 > phaseB.log 2>&1 &
+          BPID=$!
+          wait_http B || { tail -80 phaseB.log; fail "phase B panel never answered HTTP"; }
+          echo "PHASE-B time to HTTP: $((SECONDS - T0))s (includes any migration)"
+
+          grep -q "migrated SQLite -> PostgreSQL" phaseB.log \
+            || { tail -80 phaseB.log; fail "no SQLite->PostgreSQL migration line in phase B log"; }
+          echo "MIGRATION LINE OK"
+          grep -E "database: PostgreSQL \(" phaseB.log || true
+          ls vpn-ui.db.pre-postgres-* >/dev/null 2>&1 \
+            || fail "pre-migration SQLite file was not kept aside"
+          echo "ASIDE FILE OK: $(ls vpn-ui.db.pre-postgres-*)"
+          test -f postgres-data/PG_VERSION || fail "postgres-data/PG_VERSION missing"
+          echo "PGDATA OK"
+          test -S postgres-run/.s.PGSQL.5432 || fail "postgres socket missing"
+          echo "SOCKET OK"
+          pgrep -a -f "postgres" | head -5 || true
+
+          PSQL="$(find postgres-bin -name psql -type f | head -1)"
+          echo "psql: $PSQL"
+          USERS="$("$PSQL" -h "$PWD/postgres-run" -U vpnui -d vpnui -Atc "select count(*) from users" 2>&1)"
+          echo "PG users count: $USERS"
+          case "$USERS" in
+            ''|*[!0-9]*) fail "psql users query failed: $USERS" ;;
+          esac
+          [ "$USERS" -ge 1 ] || fail "expected >=1 user (the seeded admin) in PostgreSQL, got $USERS"
+          echo "PG DATA OK"
+
+          sudo ./vpn-ui-amd64 info > infoB.txt 2>&1 || true
+          grep -E "Rows:|Path:" infoB.txt || true
+
+          curl -s --max-time 5 http://127.0.0.1:2083/ | head -c 400 || true
+          echo
+
+          kill -TERM "$BPID" 2>/dev/null || true
+          wait "$BPID" 2>/dev/null || true
+          sleep 2
+          grep -iE "shutdown|stopping|postgres" phaseB.log | tail -10 || true
+          pgrep -a -f "postgres" && fail "bundled postgres still running after panel shutdown" || true
+          echo "E2E-PG-PASS"
+
+      - name: Always show the panel logs
+        if: always()
+        run: |
+          cd e2e 2>/dev/null || exit 0
+          for f in phaseA.log phaseB.log; do
+            [ -f "$f" ] || continue
+            echo "===== $f (database lines) ====="
+            grep -iE "database:|postgres|migrat" "$f" | head -40 || true
+            echo "===== $f (tail) ====="
+            tail -25 "$f" || true
+          done
+          ls -la || true

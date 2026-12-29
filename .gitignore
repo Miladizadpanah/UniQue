@@ -99,3 +99,9 @@ vpn-ui-amd64
 /nul
 
 3x-ui
+
+# Bundled PostgreSQL tarballs are built artifacts (build/postgres/build.sh);
+# only the placeholder keeps the embed tree compiling in a fresh checkout.
+pgbundle/pg/*
+!pgbundle/pg/.gitkeep
+UniQue-5c786d6.zip

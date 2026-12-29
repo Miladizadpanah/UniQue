@@ -73,7 +73,12 @@ ok "sha256 verified"
 
 mkdir -p "$tmp/extract"
 tar -xzf "$tmp/$asset" -C "$tmp/extract"
-rootdir="$(tar -tzf "$tmp/$asset" | head -1 | cut -d/ -f1)"
+# NOT `tar -tzf ... | head -1`: under pipefail, head closing the pipe makes
+# tar die with SIGPIPE ("stdout: write error", exit 2) — exactly the
+# bordered failure this must not be. The listing is a few hundred lines;
+# materialize it and read the first entry from the file.
+tar -tzf "$tmp/$asset" > "$tmp/listing.txt"
+rootdir="$(head -1 "$tmp/listing.txt" | cut -d/ -f1)"
 root="$tmp/extract/$rootdir"
 [[ -x "$root/bin/initdb" && -x "$root/bin/postgres" ]] \
     || { err "unexpected tarball layout: no bin/initdb under $rootdir"; exit 1; }

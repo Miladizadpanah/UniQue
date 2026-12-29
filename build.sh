@@ -427,6 +427,12 @@ if [[ "$ARCH" == "amd64" ]]; then
     export CGO_CXXFLAGS="-march=x86-64 -O2"
 elif [[ "$ARCH" == "arm" ]]; then
     export GOARM=7
+    # Align the C compiler's arch/FPU/mode attributes with Go's GOARM=7
+    # objects. Ubuntu's gnueabihf gcc defaults to armv7-a+fp+Thumb, and
+    # binutils' ld.bfd asserts out (elf32-arm.c) at link time when the C
+    # objects' .arch/.fpu attributes disagree with the Go objects'.
+    export CGO_CFLAGS="-march=armv7-a -mfloat-abi=hard -mfpu=vfpv3-d16 -marm -O2"
+    export CGO_CXXFLAGS="$CGO_CFLAGS"
 fi
 CGO_ENABLED=1 GOARCH="$ARCH" go build -ldflags "$LDFLAGS" -o "$OUT_BIN" main.go
 

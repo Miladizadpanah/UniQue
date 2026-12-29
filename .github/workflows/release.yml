@@ -137,7 +137,11 @@ jobs:
             runner: ubuntu-latest
             cc: powerpc64le-linux-gnu-gcc
             cc_pkg: gcc-powerpc64le-linux-gnu
-            file_token: "PowerPC64"
+            # file(1) prints "64-bit PowerPC or cisco POWER ELF V1 ABI" for
+            # ppc64le binaries, never "PowerPC64" — and the generic "PowerPC"
+            # would also match that cisco-POWER V1 string. Use the exact
+            # 64-bit phrase.
+            file_token: "64-bit PowerPC"
           - arch: s390x
             runner: ubuntu-latest
             cc: s390x-linux-gnu-gcc

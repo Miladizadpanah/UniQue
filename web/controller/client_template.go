@@ -241,6 +241,3 @@ func (a *ClientTemplatesController) apply(c *gin.Context) {
 	}
 	jsonObj(c, map[string]any{"email": body.Email, "updated": updated}, nil)
 }
-
-// keep session imported for parity with sibling controllers' user reads.
-var _ = session.GetLoginUser

@@ -256,9 +256,9 @@ jobs:
           # read back from the list.
           curl -s -b jarB.txt -X POST --max-time 10 \
             -d 'username=reseller1&allowanceGb=15&unlimited=false' \
-            "$B/panel/api/resellers/update/3" -o updres.json -w 'UPDRES HTTP %{http_code}\n'
+            "http://127.0.0.1:2083${BASEPATH}/panel/api/resellers/update/3" -o updres.json -w 'UPDRES HTTP %{http_code}\n'
           echo "UPDRES body: $(head -c 300 updres.json)"
-          curl -s -b jarB.txt --max-time 10 "$B/panel/api/resellers/list" -o reslist.json -w 'RESLIST HTTP %{http_code}\n'
+          curl -s -b jarB.txt --max-time 10 "http://127.0.0.1:2083${BASEPATH}/panel/api/resellers/list" -o reslist.json -w 'RESLIST HTTP %{http_code}\n'
           echo "RESLIST allowance: $(python3 -c "
           import json,sys
           try:

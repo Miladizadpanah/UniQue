@@ -284,21 +284,35 @@ func quicSelfSignedCert() (tls.Certificate, error) {
 // supplied, so without this the socket would outlive the stream and a
 // restart could not rebind its own port.
 type quicStreamConn struct {
-	stream *quic.Stream
-	conn   *quic.Conn
-	udp    *net.UDPConn
+	stream    *quic.Stream
+	conn      *quic.Conn
+	udp       *net.UDPConn
+	closeOnce sync.Once
 }
 
 func (c *quicStreamConn) Read(p []byte) (int, error)  { return c.stream.Read(p) }
 func (c *quicStreamConn) Write(p []byte) (int, error) { return c.stream.Write(p) }
 
+// Close ends the stream, then tears the QUIC connection down. The order
+// matters: closing the stream queues a FIN behind every byte already
+// written, so the peer receives them all in order; closing the connection
+// first would put a CONNECTION_CLOSE on the wire that races (and can beat)
+// data still in flight — the peer then reads "Application error 0x0
+// (remote)" and loses the tail. So the connection teardown runs on a short
+// grace timer after the FIN: long enough for the peer to drain what was
+// queued, short enough that a stopped tunnel frees its UDP socket at once.
 func (c *quicStreamConn) Close() error {
-	_ = c.stream.Close()
-	err := c.conn.CloseWithError(0, "")
-	if c.udp != nil {
-		_ = c.udp.Close()
-	}
-	return err
+	c.closeOnce.Do(func() {
+		_ = c.stream.Close()
+		go func() {
+			time.Sleep(250 * time.Millisecond)
+			_ = c.conn.CloseWithError(0, "")
+			if c.udp != nil {
+				_ = c.udp.Close()
+			}
+		}()
+	})
+	return nil
 }
 
 func (c *quicStreamConn) LocalAddr() net.Addr  { return c.conn.LocalAddr() }

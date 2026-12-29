@@ -1,0 +1,424 @@
+{{ template "page/head_start" .}}
+{{ template "page/head_end" .}}
+
+{{ template "page/body_start" .}}
+{{template "page/shell_start" . }}
+      <a-spin :spinning="spinning" :delay="300" tip='{{ i18n "loading"}}' size="large">
+        <a-row :gutter="[16, 16]" :style="{ margin: 0 }">
+          <a-col :span="24">
+            <a-card hoverable>
+              <div :style="{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginBottom: '12px' }">
+                <a-button type="primary" icon="plus" @click="openAdd()">
+                  {{ i18n "pages.clientTemplates.add" }}
+                </a-button>
+                <a-button icon="sync" @click="reload(true)" :loading="refreshing"></a-button>
+                <span style="color: var(--text-3, #888); font-size: 12px">
+                  {{ i18n "pages.clientTemplates.hint" }}
+                </span>
+              </div>
+
+              <a-table
+                :columns="columns"
+                :data-source="templates"
+                :row-key="r => r.id"
+                :pagination="false"
+                size="middle">
+                <template slot="patternCol" slot-scope="text, row">
+                  <span style="font-family: monospace">[[ usernamePattern(row) ]]</span>
+                </template>
+                <template slot="planCol" slot-scope="text, row">
+                  <div>[[ fmtGB(row.dataLimit) ]] · [[ fmtExpiry(row.expireDuration) ]]</div>
+                  <div v-if="row.limitIp || row.limitHwid" style="color: var(--text-3, #888); font-size: 12px">
+                    <span v-if="row.limitIp">{{ i18n "pages.clientTemplates.limitIp" }}: [[ row.limitIp ]]</span>
+                    <span v-if="row.limitIp && row.limitHwid"> · </span>
+                    <span v-if="row.limitHwid">{{ i18n "pages.clientTemplates.limitHwid" }}: [[ row.limitHwid ]]</span>
+                  </div>
+                </template>
+                <template slot="targetsCol" slot-scope="text, row">
+                  <span>[[ targetNames(row) ]]</span>
+                </template>
+                <template slot="actionCol" slot-scope="text, row">
+                  <a-space>
+                    <a-tooltip>
+                      <template slot="title">{{ i18n "pages.clientTemplates.createOne" }}</template>
+                      <a-button size="small" icon="user-add" @click="openCreate(row)"></a-button>
+                    </a-tooltip>
+                    <a-tooltip>
+                      <template slot="title">{{ i18n "pages.clientTemplates.createBulk" }}</template>
+                      <a-button size="small" icon="usergroup-add" @click="openBulk(row)"></a-button>
+                    </a-tooltip>
+                    <a-tooltip>
+                      <template slot="title">{{ i18n "pages.clientTemplates.applyTo" }}</template>
+                      <a-button size="small" icon="form" @click="openApply(row)"></a-button>
+                    </a-tooltip>
+                    <a-tooltip>
+                      <template slot="title">{{ i18n "edit" }}</template>
+                      <a-button size="small" icon="edit" @click="openEdit(row)"></a-button>
+                    </a-tooltip>
+                    <a-tooltip>
+                      <template slot="title">{{ i18n "delete" }}</template>
+                      <a-button size="small" type="danger" icon="delete" @click="delTemplate(row)"></a-button>
+                    </a-tooltip>
+                  </a-space>
+                </template>
+              </a-table>
+
+              <a-empty v-if="!templates.length" :description="'{{ i18n "pages.clientTemplates.empty" }}'" />
+            </a-card>
+          </a-col>
+        </a-row>
+      </a-spin>
+
+      <!-- Template add/edit -->
+      <a-modal
+        :title="form.id ? '{{ i18n "pages.clientTemplates.editTitle" }}' : '{{ i18n "pages.clientTemplates.addTitle" }}'"
+        :visible="editVisible"
+        :confirm-loading="saving"
+        :zIndex="1200"
+        :wrapClassName="themeSwitcher.currentTheme"
+        width="640px"
+        @ok="saveTemplate"
+        @cancel="editVisible = false">
+        <a-form :label-col="{ span: 7 }" :wrapper-col="{ span: 17 }">
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.name" }}'">
+            <a-input v-model="form.name" :placeholder="'{{ i18n "pages.clientTemplates.namePlaceholder" }}'"></a-input>
+          </a-form-item>
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.usernamePrefix" }}'">
+            <a-input v-model="form.usernamePrefix" placeholder="user_"></a-input>
+          </a-form-item>
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.usernameSuffix" }}'">
+            <a-input v-model="form.usernameSuffix" placeholder="_main"></a-input>
+          </a-form-item>
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.dataLimit" }} (GB)'">
+            <a-input-number v-model="form.dataLimitGB" :min="0" :step="1" style="width: 100%"></a-input-number>
+          </a-form-item>
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.expireDays" }}'">
+            <a-input-number v-model="form.expireDays" :min="0" :step="1" style="width: 100%"></a-input-number>
+          </a-form-item>
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.limitIp" }}'">
+            <a-input-number v-model="form.limitIp" :min="0" :step="1" style="width: 100%"></a-input-number>
+          </a-form-item>
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.limitHwid" }}'">
+            <a-input-number v-model="form.limitHwid" :min="0" :step="1" style="width: 100%"></a-input-number>
+          </a-form-item>
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.trafficReset" }}'">
+            <a-select v-model="form.trafficReset" allow-clear>
+              <a-select-option value="never">{{ i18n "pages.clientTemplates.resetNever" }}</a-select-option>
+              <a-select-option value="daily">{{ i18n "pages.clientTemplates.resetDaily" }}</a-select-option>
+              <a-select-option value="weekly">{{ i18n "pages.clientTemplates.resetWeekly" }}</a-select-option>
+              <a-select-option value="monthly">{{ i18n "pages.clientTemplates.resetMonthly" }}</a-select-option>
+            </a-select>
+          </a-form-item>
+          <a-form-item v-if="form.trafficReset === 'monthly'" :label="'{{ i18n "pages.clientTemplates.resetDay" }}'">
+            <a-input-number v-model="form.trafficResetDay" :min="1" :max="28" style="width: 100%"></a-input-number>
+          </a-form-item>
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.group" }}'">
+            <a-input v-model="form.group"></a-input>
+          </a-form-item>
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.comment" }}'">
+            <a-input v-model="form.comment"></a-input>
+          </a-form-item>
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.inbounds" }}'">
+            <a-select v-model="form.inboundIdList" mode="multiple"
+              :placeholder="'{{ i18n "pages.clientTemplates.inboundsPlaceholder" }}'">
+              <a-select-option v-for="ib in assignable" :key="ib.inboundId" :value="ib.inboundId">
+                [[ ib.remark || ib.protocol ]] · [[ ib.port ]]
+              </a-select-option>
+            </a-select>
+          </a-form-item>
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.enable" }}'">
+            <a-switch v-model="form.enable"></a-switch>
+          </a-form-item>
+        </a-form>
+      </a-modal>
+
+      <!-- Create one client from a template -->
+      <a-modal
+        :title="'{{ i18n "pages.clientTemplates.createOne" }}' + ' — ' + createForm.templateName"
+        :visible="createVisible"
+        :confirm-loading="acting"
+        :zIndex="1200"
+        :wrapClassName="themeSwitcher.currentTheme"
+        width="560px"
+        @ok="submitCreate"
+        @cancel="createVisible = false">
+        <a-form :label-col="{ span: 7 }" :wrapper-col="{ span: 17 }">
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.email" }}'">
+            <a-input v-model="createForm.email"
+              :placeholder="createForm.patternHint"></a-input>
+          </a-form-item>
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.inbounds" }}'">
+            <a-select v-model="createForm.inboundIdList" mode="multiple">
+              <a-select-option v-for="ib in assignable" :key="ib.inboundId" :value="ib.inboundId">
+                [[ ib.remark || ib.protocol ]] · [[ ib.port ]]
+              </a-select-option>
+            </a-select>
+          </a-form-item>
+        </a-form>
+      </a-modal>
+
+      <!-- Bulk-create from a template -->
+      <a-modal
+        :title="'{{ i18n "pages.clientTemplates.createBulk" }}' + ' — ' + bulkForm.templateName"
+        :visible="bulkVisible"
+        :confirm-loading="acting"
+        :zIndex="1200"
+        :wrapClassName="themeSwitcher.currentTheme"
+        width="560px"
+        @ok="submitBulk"
+        @cancel="bulkVisible = false">
+        <a-form :label-col="{ span: 7 }" :wrapper-col="{ span: 17 }">
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.count" }}'">
+            <a-input-number v-model="bulkForm.count" :min="1" :max="500" style="width: 100%"></a-input-number>
+          </a-form-item>
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.startNumber" }}'">
+            <a-input-number v-model="bulkForm.startNumber" :min="0" :step="1" style="width: 100%"></a-input-number>
+          </a-form-item>
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.inbounds" }}'">
+            <a-select v-model="bulkForm.inboundIdList" mode="multiple">
+              <a-select-option v-for="ib in assignable" :key="ib.inboundId" :value="ib.inboundId">
+                [[ ib.remark || ib.protocol ]] · [[ ib.port ]]
+              </a-select-option>
+            </a-select>
+          </a-form-item>
+        </a-form>
+      </a-modal>
+
+      <!-- Apply a template onto an existing client -->
+      <a-modal
+        :title="'{{ i18n "pages.clientTemplates.applyTo" }}' + ' — ' + applyForm.templateName"
+        :visible="applyVisible"
+        :confirm-loading="acting"
+        :zIndex="1200"
+        :wrapClassName="themeSwitcher.currentTheme"
+        width="480px"
+        @ok="submitApply"
+        @cancel="applyVisible = false">
+        <a-form :label-col="{ span: 6 }" :wrapper-col="{ span: 18 }">
+          <a-form-item :label="'{{ i18n "pages.clientTemplates.email" }}'">
+            <a-input v-model="applyForm.email"></a-input>
+          </a-form-item>
+        </a-form>
+      </a-modal>
+{{template "page/shell_end" . }}
+
+<script>
+  const app = new Vue({
+    delimiters: ['[[', ']]'],
+    el: '#app',
+    data: {
+      themeSwitcher,
+      pageTitle: '{{ i18n "pages.clientTemplates.title" }}',
+      pageClass: 'client-templates-page',
+      spinning: false,
+      refreshing: false,
+      saving: false,
+      acting: false,
+      templates: [],
+      assignable: [],
+      columns: [
+        { title: '{{ i18n "pages.clientTemplates.name" }}', dataIndex: 'name', key: 'name' },
+        { title: '{{ i18n "pages.clientTemplates.username" }}', key: 'patternCol', scopedSlots: { customRender: 'patternCol' } },
+        { title: '{{ i18n "pages.clientTemplates.plan" }}', key: 'planCol', scopedSlots: { customRender: 'planCol' } },
+        { title: '{{ i18n "pages.clientTemplates.inbounds" }}', key: 'targetsCol', scopedSlots: { customRender: 'targetsCol' } },
+        { title: '{{ i18n "pages.clientTemplates.actions" }}', key: 'actionCol', width: 220, scopedSlots: { customRender: 'actionCol' } },
+      ],
+      editVisible: false,
+      form: {},
+      createVisible: false,
+      createForm: { templateId: 0, templateName: '', email: '', patternHint: '', inboundIdList: [] },
+      bulkVisible: false,
+      bulkForm: { templateId: 0, templateName: '', count: 10, startNumber: 1, inboundIdList: [] },
+      applyVisible: false,
+      applyForm: { templateId: 0, templateName: '', email: '' },
+    },
+    methods: {
+      blankForm() {
+        return {
+          id: 0, name: '', usernamePrefix: '', usernameSuffix: '',
+          dataLimitGB: 0, expireDays: 0, limitIp: 0, limitHwid: 0,
+          trafficReset: '', trafficResetDay: 0, resetWeekday: 0, resetMax: 0,
+          group: '', comment: '', enable: true, inboundIdList: [],
+        };
+      },
+      fmtGB(bytes) {
+        if (!bytes) return '{{ i18n "pages.clientTemplates.unlimited" }}';
+        return (bytes / 1073741824).toFixed(2).replace(/\.?0+$/, '') + ' GB';
+      },
+      fmtExpiry(seconds) {
+        if (!seconds) return '{{ i18n "pages.clientTemplates.never" }}';
+        const d = seconds / 86400;
+        if (d >= 1) return Math.round(d) + '{{ i18n "pages.clientTemplates.daysShort" }}';
+        return Math.round(seconds / 3600) + 'h';
+      },
+      usernamePattern(tpl) {
+        const p = tpl.usernamePrefix || '', s = tpl.usernameSuffix || '';
+        if (!p && !s) return '—';
+        return p + (p || s ? 'N' : '') + s;
+      },
+      parseIds(raw) {
+        try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : []; }
+        catch (e) { return []; }
+      },
+      targetNames(tpl) {
+        const ids = this.parseIds(tpl.inboundIds);
+        if (!ids.length) return '—';
+        const byId = {};
+        this.assignable.forEach(ib => { byId[ib.inboundId] = ib.remark || (ib.protocol + ':' + ib.port); });
+        return ids.map(id => byId[id] || ('#' + id)).join(', ');
+      },
+      async reload(showSpin) {
+        if (showSpin) this.spinning = true;
+        const msg = await HttpUtil.get('/panel/api/clientTemplates/list');
+        if (msg && msg.success) this.templates = msg.obj || [];
+        if (showSpin) this.spinning = false;
+      },
+      async loadAssignable() {
+        const msg = await HttpUtil.get('/panel/api/clients/assignable');
+        if (msg && msg.success) {
+          const seen = {};
+          this.assignable = (msg.obj || []).filter(ib => {
+            if (seen[ib.inboundId]) return false;
+            seen[ib.inboundId] = true; return true;
+          });
+        }
+      },
+      openAdd() {
+        this.form = this.blankForm();
+        this.editVisible = true;
+      },
+      openEdit(row) {
+        const f = this.blankForm();
+        Object.assign(f, {
+          id: row.id, name: row.name, usernamePrefix: row.usernamePrefix || '',
+          usernameSuffix: row.usernameSuffix || '',
+          dataLimitGB: Math.round(((row.dataLimit || 0) / 1073741824) * 100) / 100,
+          expireDays: Math.round((row.expireDuration || 0) / 86400),
+          limitIp: row.limitIp || 0, limitHwid: row.limitHwid || 0,
+          trafficReset: row.trafficReset || '', trafficResetDay: row.trafficResetDay || 0,
+          group: row.group || '', comment: row.comment || '',
+          enable: row.enable !== false,
+          inboundIdList: this.parseIds(row.inboundIds),
+        });
+        this.form = f;
+        this.editVisible = true;
+      },
+      async saveTemplate() {
+        if (!this.form.name || !this.form.name.trim()) {
+          this.$message.warning('{{ i18n "pages.clientTemplates.nameRequired" }}');
+          return;
+        }
+        const f = this.form;
+        const payload = {
+          id: f.id, name: f.name.trim(),
+          usernamePrefix: f.usernamePrefix || '', usernameSuffix: f.usernameSuffix || '',
+          dataLimit: Math.round((f.dataLimitGB || 0) * 1073741824),
+          expireDuration: Math.round((f.expireDays || 0) * 86400),
+          limitIp: f.limitIp || 0, limitHwid: f.limitHwid || 0,
+          trafficReset: f.trafficReset || '', trafficResetDay: f.trafficResetDay || 0,
+          resetWeekday: f.resetWeekday || 0, resetMax: f.resetMax || 0,
+          group: f.group || '', comment: f.comment || '',
+          tgId: 0, enable: !!f.enable,
+          inboundIds: JSON.stringify(f.inboundIdList || []),
+        };
+        this.saving = true;
+        const url = f.id ? '/panel/api/clientTemplates/update' : '/panel/api/clientTemplates/add';
+        const msg = await HttpUtil.post(url, payload);
+        this.saving = false;
+        if (msg && msg.success) {
+          this.templates = msg.obj || [];
+          this.editVisible = false;
+          this.$message.success('{{ i18n "pages.clientTemplates.saved" }}');
+        }
+      },
+      delTemplate(row) {
+        this.$confirm({
+          title: '{{ i18n "pages.clientTemplates.deleteConfirm" }}',
+          content: row.name,
+          onOk: async () => {
+            const msg = await HttpUtil.post(`/panel/api/clientTemplates/del/${row.id}`);
+            if (msg && msg.success) this.templates = msg.obj || [];
+          },
+        });
+      },
+      openCreate(row) {
+        this.createForm = {
+          templateId: row.id, templateName: row.name, email: '',
+          patternHint: this.usernamePattern(row) === '—' ? '' : this.usernamePattern(row),
+          inboundIdList: this.parseIds(row.inboundIds),
+        };
+        this.createVisible = true;
+      },
+      async submitCreate() {
+        const f = this.createForm;
+        this.acting = true;
+        const msg = await HttpUtil.post('/panel/api/clientTemplates/createClient', {
+          templateId: f.templateId, email: (f.email || '').trim(),
+          inboundIds: (f.inboundIdList || []).join(','),
+        });
+        this.acting = false;
+        if (!msg || !msg.success) return;
+        const res = msg.obj || {};
+        this.createVisible = false;
+        const created = (res.created || []).length;
+        if (created) {
+          this.$message.success('{{ i18n "pages.clientTemplates.createdOne" }}' + ': ' + res.email);
+        }
+        this.reportFailures(res.failed);
+      },
+      openBulk(row) {
+        this.bulkForm = {
+          templateId: row.id, templateName: row.name, count: 10, startNumber: 1,
+          inboundIdList: this.parseIds(row.inboundIds),
+        };
+        this.bulkVisible = true;
+      },
+      async submitBulk() {
+        const f = this.bulkForm;
+        this.acting = true;
+        const msg = await HttpUtil.post('/panel/api/clientTemplates/bulkCreate', {
+          templateId: f.templateId, count: f.count, startNumber: f.startNumber,
+          inboundIds: (f.inboundIdList || []).join(','),
+        });
+        this.acting = false;
+        if (!msg || !msg.success) return;
+        const res = msg.obj || {};
+        this.bulkVisible = false;
+        this.$message.success('{{ i18n "pages.clientTemplates.createdBulk" }}' + ': ' + ((res.created || []).length));
+        this.reportFailures(res.failed);
+      },
+      openApply(row) {
+        this.applyForm = { templateId: row.id, templateName: row.name, email: '' };
+        this.applyVisible = true;
+      },
+      async submitApply() {
+        const f = this.applyForm;
+        if (!f.email || !f.email.trim()) {
+          this.$message.warning('{{ i18n "pages.clientTemplates.emailRequired" }}');
+          return;
+        }
+        this.acting = true;
+        const msg = await HttpUtil.post('/panel/api/clientTemplates/apply', {
+          templateId: f.templateId, email: f.email.trim(),
+        });
+        this.acting = false;
+        if (!msg || !msg.success) return;
+        this.applyVisible = false;
+        this.$message.success('{{ i18n "pages.clientTemplates.applied" }}' + ': ' + ((msg.obj || {}).updated || 0));
+      },
+      reportFailures(failed) {
+        if (!failed || !failed.length) return;
+        const lines = failed.map(fl => (fl.inboundId > 0 ? ('#' + fl.inboundId + ': ') : '') + fl.error);
+        this.$error({
+          title: '{{ i18n "pages.clientTemplates.partialFailures" }}',
+          content: lines.join('\n'),
+        });
+      },
+    },
+    async mounted() {
+      await this.loadAssignable();
+      await this.reload(true);
+    },
+  });
+</script>
+{{ template "page/body_end" .}}

@@ -290,18 +290,30 @@ func (s *TunnelService) validate(t *model.TunnelPair, ignorePorts map[int]struct
 		model.TunnelTransportStealth, model.TunnelTransportTCPMux,
 		model.TunnelTransportWS, model.TunnelTransportWSS,
 		model.TunnelTransportWSMux, model.TunnelTransportWSSMux,
-		model.TunnelTransportKCP, model.TunnelTransportQUIC:
+		model.TunnelTransportKCP, model.TunnelTransportQUIC,
+		model.TunnelTransportBHTCP, model.TunnelTransportBHWS, model.TunnelTransportBHWSS,
+		model.TunnelTransportBHTCPMux, model.TunnelTransportBHWSMux, model.TunnelTransportBHWSSMux:
 	case model.TunnelTransportUDP:
-		return fmt.Errorf("udp is a forwarded-port mode, not a standalone tunnel transport; use tcp, tcp-tls, stealth, tcpmux, ws, wss, wsmux, wssmux, kcp, or quic")
+		return fmt.Errorf("udp is a forwarded-port mode, not a standalone tunnel transport; use tcp, tcp-tls, stealth, tcpmux, ws, wss, wsmux, wssmux, kcp, quic, or a bh-* backhaul transport")
 	default:
 		return fmt.Errorf("unknown transport %q", t.Transport)
+	}
+	// A bh-* name inside the fallback list can never settle: the native
+	// fallback walk dials one connection, the backhaul engine settles a
+	// pool. Refuse it here instead of letting the row report a carrier
+	// the engine will never use.
+	for _, fb := range t.FallbackJSON() {
+		if model.IsBackhaulTransport(model.TunnelTransport(fb)) {
+			return fmt.Errorf("backhaul (bh-*) transports cannot be fallback carriers; make it the active transport")
+		}
 	}
 	// The TLS carriers need a certificate on the server role. The panel's
 	// managed SSL store supplies it; a blank fingerprint + a server role on
 	// -tls is the operator's "which cert?" question, answered here as a
 	// validation error rather than a silent self-signed at runtime.
 	if t.Role == model.TunnelRoleServer &&
-		(t.Transport == model.TunnelTransportTCPTLS || t.Transport == model.TunnelTransportWSS || t.Transport == model.TunnelTransportWSSMux) {
+		(t.Transport == model.TunnelTransportTCPTLS || t.Transport == model.TunnelTransportWSS || t.Transport == model.TunnelTransportWSSMux ||
+			t.Transport == model.TunnelTransportBHWSS || t.Transport == model.TunnelTransportBHWSSMux) {
 		// The TLS server needs a usable certificate pair. The panel's
 		// active web certificate is the same pair its HTTPS listener uses.
 		if err := tunnel.ValidateTLSFiles(tunnel.ResolveTLSFiles()); err != nil {

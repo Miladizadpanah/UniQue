@@ -539,11 +539,16 @@ func isHex(c byte) bool {
 // be created as two rows on two ports).
 func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, token [tokenLen]byte) error {
 	if t.Transport == model.TunnelTransportUDP {
-		return errors.New("udp is a forwarded-port mode, not a standalone tunnel transport; use tcp, tcp-tls, stealth, tcpmux, ws, wss, wsmux, wssmux, kcp, or quic")
+		return errors.New("udp is a forwarded-port mode, not a standalone tunnel transport; use tcp, tcp-tls, stealth, tcpmux, ws, wss, wsmux, wssmux, kcp, quic, or a bh-* backhaul transport")
 	}
 	reg := newStreamReg()
 	// Same derivation as start(): Direction decides, Role is the mirror.
 	t.Normalize()
+	// Backhaul-wire transports run their own control/pool engine; the
+	// frame pump below is the native protocol only.
+	if model.IsBackhaulTransport(t.Transport) {
+		return m.runBackhaul(ctx, t, h)
+	}
 	if t.Role == model.TunnelRoleServer {
 		return m.runServerChain(ctx, t, h, token, reg)
 	}

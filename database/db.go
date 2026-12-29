@@ -77,6 +77,10 @@ func allModels() []any {
 		// The inbound -> client-group scope link (feature: an inbound "available to"
 		// specific client groups). Purely additive: an old binary ignores the table.
 		&model.InboundClientGroup{},
+		// Client templates: named presets (data limit + expiry duration +
+		// per-client options) clients are minted from. Purely additive: an
+		// old binary ignores the table.
+		&model.ClientTemplate{},
 		// The multi-node registry: remote panels this dashboard polls and displays.
 		// Purely additive, read-only monitoring; an old binary ignores the table.
 		&model.Node{},

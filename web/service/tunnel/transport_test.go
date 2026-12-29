@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/xtaci/smux"
 
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 )
@@ -600,4 +601,210 @@ func TestQUICStreamRoundTrip(t *testing.T) {
 		t.Fatalf("openTransport(quic): %v", err)
 	}
 	echoCarrierClient(t, conn)
+}
+
+// --- Backhaul-wire transports ----------------------------------------------
+// A bhServer core and a bhLink client speak the upstream binary protocol
+// through the real engine pieces (handshake, control pinning, pool
+// announce, counted piping). The echo target stands in for the Backend
+// the client side dials.
+
+func bhEchoTarget(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				_, _ = io.Copy(c, c)
+			}(c)
+		}
+	}()
+	return ln.Addr().String()
+}
+
+func bhStartServerCore(t *testing.T, v bhVariant) (*bhServer, net.Listener) {
+	t.Helper()
+	core := newBHServer(testTunnelToken, v, &handle{}, nil)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	if v.ws {
+		srv := &http.Server{Handler: http.HandlerFunc(core.wsHandler)}
+		go func() { _ = srv.Serve(ln) }()
+		t.Cleanup(func() { srv.Close() })
+	} else {
+		go func() {
+			for {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go core.handlePhysical(c, "")
+			}
+		}()
+	}
+	return core, ln
+}
+
+func bhStartClientLink(t *testing.T, v bhVariant, ln net.Listener, transport model.TunnelTransport) *bhLink {
+	t.Helper()
+	host, port := addrParts(t, ln.Addr())
+	tun := &model.TunnelPair{
+		Transport:  transport,
+		Token:      testTunnelToken,
+		ServerAddr: model.TunnelAddr{Host: host, Port: port},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	l := &bhLink{
+		ctx:     ctx,
+		cancel:  cancel,
+		t:       tun,
+		h:       &handle{},
+		v:       v,
+		token:   testTunnelToken,
+		closers: map[net.Conn]struct{}{},
+	}
+	path := ""
+	if v.ws {
+		path = "/channel"
+	}
+	phys, err := l.dialPhysical(path)
+	if err != nil {
+		t.Fatalf("dial physical: %v", err)
+	}
+	if err := bhClientHandshake(phys, testTunnelToken); err != nil {
+		t.Fatalf("client handshake: %v", err)
+	}
+	l.track(phys)
+	if v.mux {
+		sess, err := smux.Client(phys, smux.DefaultConfig())
+		if err != nil {
+			t.Fatalf("smux client: %v", err)
+		}
+		l.sess = sess
+		ctrl, err := sess.OpenStream()
+		if err != nil {
+			t.Fatalf("open control stream: %v", err)
+		}
+		l.control = ctrl
+		l.track(ctrl)
+	} else {
+		l.control = phys
+	}
+	go l.controlReader()
+	t.Cleanup(l.closeAll)
+	return l
+}
+
+func bhRoundTrip(t *testing.T, core *bhServer, target string) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go core.handleUserTCP(ctx, c, target)
+		}
+	}()
+	uc, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer uc.Close()
+	if err := uc.SetDeadline(time.Now().Add(15 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	msg := []byte("hello backhaul pool")
+	if _, err := uc.Write(msg); err != nil {
+		t.Fatalf("user write: %v", err)
+	}
+	buf := make([]byte, len(msg))
+	if _, err := io.ReadFull(uc, buf); err != nil {
+		t.Fatalf("user read: %v", err)
+	}
+	if string(buf) != string(msg) {
+		t.Fatalf("echo mismatch: got %q want %q", buf, msg)
+	}
+}
+
+func TestBackhaulTCPTransportRoundTrip(t *testing.T) {
+	target := bhEchoTarget(t)
+	v := bhVariant{}
+	core, ln := bhStartServerCore(t, v)
+	l := bhStartClientLink(t, v, ln, model.TunnelTransportBHTCP)
+	l.openPool()
+	l.openPool()
+	bhRoundTrip(t, core, target)
+	// The consumed pool connection is gone; a fresh one carries the next.
+	l.openPool()
+	bhRoundTrip(t, core, target)
+}
+
+func TestBackhaulWSMuxTransportRoundTrip(t *testing.T) {
+	target := bhEchoTarget(t)
+	v := bhVariant{ws: true, mux: true}
+	core, ln := bhStartServerCore(t, v)
+	l := bhStartClientLink(t, v, ln, model.TunnelTransportBHWSMux)
+	l.openPool()
+	l.openPool()
+	bhRoundTrip(t, core, target)
+}
+
+func TestBackhaulWrongTokenRejected(t *testing.T) {
+	v := bhVariant{}
+	_, ln := bhStartServerCore(t, v)
+	host, port := addrParts(t, ln.Addr())
+	tun := &model.TunnelPair{
+		Transport:  model.TunnelTransportBHTCP,
+		Token:      testTunnelToken,
+		ServerAddr: model.TunnelAddr{Host: host, Port: port},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	l := &bhLink{
+		ctx:     ctx,
+		cancel:  cancel,
+		t:       tun,
+		h:       &handle{},
+		v:       v,
+		token:   testTunnelToken,
+		closers: map[net.Conn]struct{}{},
+	}
+	raw, err := l.dialPhysical("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	done := make(chan error, 1)
+	go func() {
+		done <- bhClientHandshake(raw, "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("handshake with a wrong token succeeded, want rejection")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("wrong-token handshake did not fail within 10s")
+	}
 }

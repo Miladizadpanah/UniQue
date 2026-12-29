@@ -52,6 +52,13 @@ func (a *APIController) initRouter(g *gin.RouterGroup, customGeo *service.Custom
 	clients.Use(requirePerm(model.PermAccessInbounds))
 	NewClientsController(clients)
 
+	// Client templates: named presets (data limit + expiry duration +
+	// limits) clients are minted from. Same read claim as the Clients
+	// group; the writes inside carry their create/edit bits.
+	templates := api.Group("/clientTemplates")
+	templates.Use(requirePerm(model.PermAccessInbounds))
+	NewClientTemplatesController(templates)
+
 	// Server API
 	server := api.Group("/server")
 	a.serverController = NewServerController(server)

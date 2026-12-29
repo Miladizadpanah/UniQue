@@ -84,3 +84,30 @@ func TestPruneOrphanPairingsKeepsLiveHubsAndDropsSilentOnes(t *testing.T) {
 		t.Fatalf("legacy row was not adopted: lastSeen = %d", legacy.LastSeen)
 	}
 }
+
+// The node-side disconnect: deleting an approved pairing severs the hub's
+// trust — its status probe answers "none" from then on, exactly as if it
+// had never asked.
+func TestDeletePairingSeversHubTrust(t *testing.T) {
+	svc := newPairingDB(t)
+	req, err := svc.UpsertPairingRequest("Some Hub", "https://hub.example.com:2053")
+	if err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+	if err := svc.DecidePairing(req.Id, true); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if got := svc.PairingStatusFor("some hub"); got != PairingApproved {
+		t.Fatalf("status after approve = %q, want %q", got, PairingApproved)
+	}
+	if err := svc.DeletePairing(req.Id); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if got := svc.PairingStatusFor("some hub"); got != PairingNone {
+		t.Fatalf("status after delete = %q, want %q", got, PairingNone)
+	}
+	rows, err := svc.ListPairings()
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("pairings after delete = %v, err %v; want empty", rows, err)
+	}
+}

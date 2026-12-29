@@ -271,7 +271,34 @@ const (
 	TunnelTransportKCP     TunnelTransport = "kcp"     // KCP ARQ+FEC over UDP (BackPack)
 	TunnelTransportQUIC    TunnelTransport = "quic"    // QUIC TLS 1.3 streams over UDP (BackPack)
 	TunnelTransportUDP     TunnelTransport = "udp"     // forwarded-port mode, not a carrier
+
+	// Backhaul-wire transports (Musixal/Backhaul protocol): a control
+	// connection plus a pool of data connections, addressed by the
+	// length-prefixed binary framing the Backhaul binary speaks. The
+	// "bh-" prefix keeps them distinct from the native carriers above:
+	// they run the pool/control engine (web/service/tunnel/backhaul.go),
+	// not the frame pump, and they interoperate with a stock Backhaul
+	// binary whose token is this row's token. bh-tcp and bh-ws are
+	// byte-compatible with upstream Backhaul; the mux variants follow
+	// the same token handshake and stream layout.
+	TunnelTransportBHTCP     TunnelTransport = "bh-tcp"
+	TunnelTransportBHWS      TunnelTransport = "bh-ws"
+	TunnelTransportBHWSS     TunnelTransport = "bh-wss"     // TLS over bh-ws
+	TunnelTransportBHTCPMux  TunnelTransport = "bh-tcpmux"  // smux over the bh-tcp physical conn
+	TunnelTransportBHWSMux   TunnelTransport = "bh-wsmux"   // smux over the bh-ws physical conn
+	TunnelTransportBHWSSMux  TunnelTransport = "bh-wssmux"  // smux over bh-wss
 )
+
+// IsBackhaulTransport reports whether t runs on the Backhaul control/pool
+// wire protocol instead of the native frame pump.
+func IsBackhaulTransport(t TunnelTransport) bool {
+	switch t {
+	case TunnelTransportBHTCP, TunnelTransportBHWS, TunnelTransportBHWSS,
+		TunnelTransportBHTCPMux, TunnelTransportBHWSMux, TunnelTransportBHWSSMux:
+		return true
+	}
+	return false
+}
 
 // TunnelAddr is one endpoint of the tunnel: the server's listen host:port or
 // the client's dial target. A tunnel may list several (failover).

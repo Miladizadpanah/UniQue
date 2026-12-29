@@ -39,6 +39,9 @@ func (a *XUIController) initRouter(g *gin.RouterGroup) {
 	// The account-centric view of the same data the Inbounds page shows, so it
 	// takes the same claim.
 	g.GET("/clients", requirePerm(model.PermAccessInbounds), a.clients)
+	// Client templates: the preset library behind the Clients page's
+	// "create from template". Same claim as the page it feeds.
+	g.GET("/clientTemplates", requirePerm(model.PermAccessInbounds), a.clientTemplates)
 	g.GET("/settings", requirePerm(model.PermPanelSettings), a.settings)
 	g.GET("/xray", requirePerm(model.PermXraySettings), a.xraySettings)
 	// Multi-node dashboard: the fleet view. Xray-settings class, like the other
@@ -104,6 +107,11 @@ func (a *XUIController) inbounds(c *gin.Context) {
 // clients renders the account-centric Clients page.
 func (a *XUIController) clients(c *gin.Context) {
 	html(c, "clients.html", "pages.clients.title", nil)
+}
+
+// clientTemplates renders the client-template library page.
+func (a *XUIController) clientTemplates(c *gin.Context) {
+	html(c, "client_templates.html", "pages.clientTemplates.title", nil)
 }
 
 // nodes renders the multi-node dashboard: this panel plus every registered remote.

@@ -47,7 +47,7 @@
                     :class="row.this ? 'bo-lamp--live' : (row.online ? 'bo-lamp--ok' : 'bo-lamp--error')"></span>
                   <span class="bo-node-title">[[ row.name ]]</span>
                 </div>
-                <span class="bo-node-role">[[ row.this ? labels.master : labels.node ]]</span>
+                <span v-if="!row.this" class="bo-node-role">[[ labels.node ]]</span>
               </header>
 
               <div class="bo-node-url" :title="row.baseUrl">[[ row.baseUrl || '—' ]]</div>
@@ -168,7 +168,15 @@
                   [[ labels.pairingDecline ]]
                 </a-button>
               </template>
-              <span v-else :style="{ color: 'var(--text-3)' }">—</span>
+              <!-- The node-side disconnect: removes the request outright, so
+                   the hub's next status probe answers "none" and the
+                   federation is severed from this side too. -->
+              <a-popconfirm title='{{ i18n "pages.nodes.pairingDelConfirm" }}'
+                ok-text='{{ i18n "confirm" }}' cancel-text='{{ i18n "cancel" }}'
+                @confirm="delPairing(row)">
+                <a-button size="small" type="danger" ghost icon="delete"
+                  :style="{ marginLeft: row.status === 'pending' ? '6px' : '0' }">{{ i18n "delete" }}</a-button>
+              </a-popconfirm>
             </template>
           </a-table>
           <div :style="{ color: 'var(--text-3)', fontSize: '12px', marginTop: '8px' }">[[ labels.pairingHint ]]</div>
@@ -764,7 +772,7 @@
         const thisRow = this.my ? {
           this: true,
           id: 0,
-          name: '● ' + this.labels.thisPanel,
+          name: this.labels.master,
           baseUrl: this.myBaseUrl,
           version: this.my.version,
           online: true,
@@ -809,7 +817,7 @@
           { title: L.pairingHub, align: 'left', width: 180, scopedSlots: { customRender: 'pairingHub' } },
           { title: L.pairingStatusCol, align: 'center', width: 130, scopedSlots: { customRender: 'pairingStatus' } },
           { title: L.pairingWhen, align: 'center', width: 150, scopedSlots: { customRender: 'pairingWhen' } },
-          { title: '', align: 'center', width: 170, scopedSlots: { customRender: 'pairingAction' } },
+          { title: '', align: 'center', width: 240, scopedSlots: { customRender: 'pairingAction' } },
         ];
       },
       // The scoped API tokens table: one row per minted token, its scope
@@ -1202,6 +1210,16 @@
           row.status = approve ? 'approved' : 'declined';
           row.decidedAt = Date.now();
           this.$message.success(this.pairingStatusLabel(row.status));
+        }
+      },
+      // The node-side disconnect: remove the request (and with it, for an
+      // approved pairing, the hub's trust). The row leaves the list at
+      // once; the hub learns on its next status probe.
+      async delPairing(row) {
+        const msg = await HttpUtil.post(`/panel/api/nodes/pairings/del/${row.id}`);
+        if (msg && msg.success) {
+          this.pairings = this.pairings.filter(p => p.id !== row.id);
+          this.$message.success('{{ i18n "pages.nodes.pairingDeleted" }}');
         }
       },
       fmtBytes(b) {

@@ -107,6 +107,13 @@
                         title: '{{ i18n "menu.clients"}}'
                     },
                     {{ end }}
+                    {{ if .perms.accessInbounds }}
+                    {
+                        key: '{{ .base_path }}panel/clientTemplates',
+                        icon: 'profile',
+                        title: '{{ i18n "menu.clientTemplates"}}'
+                    },
+                    {{ end }}
                     {{ if .perms.accessPanelSettings }}
                     {
                         key: '{{ .base_path }}panel/settings',

@@ -21,7 +21,7 @@
                    matches it (the padding was silently dropped). -->
               <div class="bo-tile" :style="{ padding: '0', overflow: 'hidden' }">
                 <a-table :columns="columns" :row-key="r => r.id" :data-source="admins"
-                  :scroll="isMobile ? {} : { x: 700 }" :pagination="false" bordered
+                  :scroll="isMobile ? {} : { x: 700 }" :pagination="false"
                   :locale='{ emptyText: `{{ i18n "noData" }}` }'>
 
                   <template slot="username" slot-scope="text, admin">
@@ -38,8 +38,8 @@
                   </template>
 
                   <template slot="twoFactor" slot-scope="text, admin">
-                    <a-icon v-if="admin.twoFactorEnable" type="lock" :style="{ color: '#52c41a' }"></a-icon>
-                    <span v-else :style="{ color: '#8c8c8c' }">{{ i18n "none" }}</span>
+                    <a-icon v-if="admin.twoFactorEnable" type="lock" :style="{ color: 'var(--ok)' }"></a-icon>
+                    <span v-else :style="{ color: 'var(--text-3)' }">{{ i18n "none" }}</span>
                   </template>
 
                   <!-- Active sessions: the shadow log's read half. The tile shows
@@ -58,7 +58,7 @@
                          suppresses the count entirely. -->
                     <a-tooltip :title="sessionTooltip(admin)">
                       <a-badge :count="sessionCount(admin)" :overflow-count="99"
-                        :number-style="{ backgroundColor: '#52c41a' }">
+                        :number-style="{ backgroundColor: 'var(--ok)' }">
                         <a-icon type="mobile"></a-icon>
                       </a-badge>
                     </a-tooltip>
@@ -70,15 +70,15 @@
                   </template>
 
                   <template slot="inboundAccess" slot-scope="text, admin">
-                    <span v-if="admin.isSuperAdmin" :style="{ color: '#8c8c8c' }">{{ i18n "all" }}</span>
+                    <span v-if="admin.isSuperAdmin" :style="{ color: 'var(--text-3)' }">{{ i18n "all" }}</span>
                     <span v-else>[[ admin.inboundIds.length ]]</span>
                   </template>
 
                   <template slot="permissions" slot-scope="text, admin">
-                    <span v-if="admin.isSuperAdmin" :style="{ color: '#8c8c8c' }">
+                    <span v-if="admin.isSuperAdmin" :style="{ color: 'var(--text-3)' }">
                       {{ i18n "pages.admins.superAdminDesc" }}
                     </span>
-                    <span v-else-if="!admin.permissions.length" :style="{ color: '#8c8c8c' }">
+                    <span v-else-if="!admin.permissions.length" :style="{ color: 'var(--text-3)' }">
                       {{ i18n "none" }}
                     </span>
                     <template v-else>
@@ -141,7 +141,7 @@
     data: {
       themeSwitcher,
       pageTitle: '{{ i18n "menu.admins"}}',
-      pageClass: '',
+      pageClass: 'admins-page',
       spinning: false,
       admins: [],
       // Permission slugs come from the server rather than a hard-coded copy, so the

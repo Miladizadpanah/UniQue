@@ -13,24 +13,23 @@
 
           <!-- Header -->
           <a-col :span="24">
-            <a-card hoverable>
-              <a-row type="flex" justify="space-between" align="middle" :gutter="[8,8]">
-                <a-col>
-                  <h2 :style="{ margin: 0 }">{{ i18n "pages.core.title" }}</h2>
-                  <span :style="{ opacity: 0.65 }">{{ i18n "pages.core.subtitle" }}</span>
-                </a-col>
-                <a-col v-if="provisioned">
-                  <a-space>
-                    <a-button type="primary" @click="restartAll">
-                      <a-icon type="reload"></a-icon>Restart All Cores
-                    </a-button>
-                    <a-button @click="loadStatus(true)">
-                      <a-icon type="reload"></a-icon>{{ i18n "pages.core.refresh" }}
-                    </a-button>
-                  </a-space>
-                </a-col>
-              </a-row>
-            </a-card>
+            <div class="bo-tile">
+              <div class="bo-tile-head"
+                :style="{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }">
+                <div>
+                  <div class="bo-tile-title">{{ i18n "pages.core.title" }}</div>
+                  <div :style="{ color: 'var(--text-3)', fontSize: '12px' }">{{ i18n "pages.core.subtitle" }}</div>
+                </div>
+                <a-space v-if="provisioned">
+                  <a-button type="primary" @click="restartAll">
+                    <a-icon type="reload"></a-icon>{{ i18n "pages.core.restartAll" }}
+                  </a-button>
+                  <a-button @click="loadStatus(true)">
+                    <a-icon type="reload"></a-icon>{{ i18n "pages.core.refresh" }}
+                  </a-button>
+                </a-space>
+              </div>
+            </div>
           </a-col>
 
           <!-- Reboot-required banner: persists on the page after the setup modal

@@ -2022,13 +2022,33 @@ li.ant-calendar-time-picker-select-option-selected {
   overflow-x:hidden;
 }
 
-/* Compact inbound rows. Ant's default cell padding (16px) makes each row
-   tall and, with the surplus width shared over the columns, the gaps
-   between cells read as wasted space. Tighter cells keep every column
-   legible at a denser pitch. */
+/* Compact table rows on the list pages. Ant's default cell padding
+   (16px) makes each row tall and, with the surplus width shared over the
+   columns, the gaps between cells read as wasted space. Tighter cells
+   keep every column legible at a denser pitch. The Clients page keeps
+   its own density toggle; these pages share the compact pitch. */
 .inbounds-page .ant-table-thead > tr > th,
-.inbounds-page .ant-table-tbody > tr > td {
+.inbounds-page .ant-table-tbody > tr > td,
+.admins-page .ant-table-thead > tr > th,
+.admins-page .ant-table-tbody > tr > td,
+.tunnels-page .ant-table-thead > tr > th,
+.tunnels-page .ant-table-tbody > tr > td,
+.nodes-page .ant-table-thead > tr > th,
+.nodes-page .ant-table-tbody > tr > td,
+.resellers-page .ant-table-thead > tr > th,
+.resellers-page .ant-table-tbody > tr > td,
+.client-templates-page .ant-table-thead > tr > th,
+.client-templates-page .ant-table-tbody > tr > td,
+.core-page .ant-table-thead > tr > th,
+.core-page .ant-table-tbody > tr > td {
   padding: 8px 10px;
+}
+
+/* The same density for the long settings forms: ant's 24px form-item gap
+   stretches two thousand lines of settings into a scroll marathon. */
+.settings-page .ant-form-item,
+.xray-page .ant-form-item {
+  margin-bottom: 14px;
 }
 
 .inbounds-page .ant-table .ant-table-content .ant-table-scroll .ant-table-body,

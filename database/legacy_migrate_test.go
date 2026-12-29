@@ -103,6 +103,7 @@ func TestInitDBMigratesLegacySanaeiSchema(t *testing.T) {
 	// somewhere in bring-up while port/api_token survive; this trace names
 	// the step. Remove once the root cause is fixed.
 	trace := ""
+	lastName := "\x00unset"
 	readNode := func(stage string) {
 		var nm, ad sql.NullString
 		var pt sql.NullInt64
@@ -110,7 +111,12 @@ func TestInitDBMigratesLegacySanaeiSchema(t *testing.T) {
 			trace += fmt.Sprintf("[%s] READ-ERR %v; ", stage, err)
 			return
 		}
-		trace += fmt.Sprintf("[%s] name=%q(valid=%v) addr=%q port=%d; ", stage, nm.String, nm.Valid, ad.String, pt.Int64)
+		// Only transitions are recorded: the trace stays short enough to
+		// survive CI annotation truncation, and the transition IS the bug.
+		if nm.String != lastName || !nm.Valid {
+			trace += fmt.Sprintf("[%s] name=%q(valid=%v) addr=%q port=%d; ", stage, nm.String, nm.Valid, ad.String, pt.Int64)
+			lastName = nm.String
+		}
 	}
 	// What the fixture file actually holds before any migration.
 	{
@@ -138,10 +144,15 @@ func TestInitDBMigratesLegacySanaeiSchema(t *testing.T) {
 	trace += fmt.Sprintf("HasTable(node)=%v; ", db.Migrator().HasTable(&model.Node{}))
 	snap := snapshotTunnelRows()
 	readNode("snapshot")
-	if err := initModels(); err != nil {
-		t.Fatalf("initModels: %v\nTRACE: %s", err, trace)
+	// Bisect initModels: migrate one model at a time and watch the row.
+	for _, m := range allModels() {
+		trace += fmt.Sprintf("HasTable(%T)=%v; ", m, db.Migrator().HasTable(m))
+		if err := migrateModel(m); err != nil {
+			t.Fatalf("migrateModel %T: %v\nTRACE: %s", m, err, trace)
+		}
+		readNode(fmt.Sprintf("after %T", m))
 	}
-	readNode("initModels")
+	readNode("initModels-end")
 	if cols, cerr := db.Migrator().ColumnTypes("nodes"); cerr == nil {
 		names := ""
 		for _, c := range cols {

@@ -11,6 +11,8 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+
+	"github.com/mhsanaei/3x-ui/v2/database/model"
 )
 
 // writeLegacySanaeiDB writes a database with the shape of an OLDER panel's
@@ -96,12 +98,88 @@ func TestInitDBMigratesLegacySanaeiSchema(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "vpn-ui.db")
 	writeLegacySanaeiDB(t, path)
 
-	if err := InitDB(path); err != nil {
-		t.Fatalf("InitDB on a legacy (Sanaei-shaped) database: %v", err)
+	// DIAGNOSTIC (temporary): replay InitDB step by step and record the
+	// migrated node row after each step. The values name/address die
+	// somewhere in bring-up while port/api_token survive; this trace names
+	// the step. Remove once the root cause is fixed.
+	trace := ""
+	readNode := func(stage string) {
+		var nm, ad sql.NullString
+		var pt sql.NullInt64
+		if err := db.Raw("SELECT name, address, port FROM nodes WHERE id = 1").Row().Scan(&nm, &ad, &pt); err != nil {
+			trace += fmt.Sprintf("[%s] READ-ERR %v; ", stage, err)
+			return
+		}
+		trace += fmt.Sprintf("[%s] name=%q(valid=%v) addr=%q port=%d; ", stage, nm.String, nm.Valid, ad.String, pt.Int64)
 	}
+	// What the fixture file actually holds before any migration.
+	{
+		pre, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: logger.Discard})
+		if err != nil {
+			t.Fatalf("pre-read open: %v", err)
+		}
+		var nm, ad sql.NullString
+		if err := pre.Raw("SELECT name, address FROM nodes WHERE id = 1").Row().Scan(&nm, &ad); err != nil {
+			t.Fatalf("pre-read fixture: %v", err)
+		}
+		trace += fmt.Sprintf("[fixture] name=%q addr=%q; ", nm.String, ad.String)
+		if sqlDB, derr := pre.DB(); derr == nil {
+			_ = sqlDB.Close()
+		}
+	}
+
+	opened, err := gorm.Open(sqlite.Open(path+sqliteDSNParams), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		t.Fatalf("open: %v\nTRACE: %s", err, trace)
+	}
+	db = opened
 	defer CloseDB()
-	if db == nil {
-		t.Fatal("global handle is nil after a successful InitDB")
+	readNode("open")
+	trace += fmt.Sprintf("HasTable(node)=%v; ", db.Migrator().HasTable(&model.Node{}))
+	snap := snapshotTunnelRows()
+	readNode("snapshot")
+	if err := initModels(); err != nil {
+		t.Fatalf("initModels: %v\nTRACE: %s", err, trace)
+	}
+	readNode("initModels")
+	if cols, cerr := db.Migrator().ColumnTypes("nodes"); cerr == nil {
+		names := ""
+		for _, c := range cols {
+			names += c.Name() + ","
+		}
+		trace += fmt.Sprintf("ColumnTypes(nodes)=%s; ", names)
+	} else {
+		trace += fmt.Sprintf("ColumnTypes ERR %v; ", cerr)
+	}
+	restoreTunnelRowsIfLost(snap)
+	readNode("restore")
+	migrateProtocolSlugs()
+	readNode("slugs")
+	if err := initUser(); err != nil {
+		t.Fatalf("initUser: %v\nTRACE: %s", err, trace)
+	}
+	readNode("initUser")
+	migrateSuperAdmin()
+	readNode("superAdmin")
+	migrateGlobalTwoFactor()
+	readNode("twoFactor")
+	migrateInboundOwners()
+	readNode("owners")
+	migrateInboundAccess()
+	readNode("access")
+	if err := runSeeders(false); err != nil {
+		t.Fatalf("runSeeders: %v\nTRACE: %s", err, trace)
+	}
+	readNode("seeders")
+
+	var ddl string
+	_ = db.Raw("SELECT sql FROM sqlite_master WHERE type='table' AND name='nodes'").Row().Scan(&ddl)
+	{
+		var nm sql.NullString
+		_ = db.Raw("SELECT name FROM nodes WHERE id = 1").Row().Scan(&nm)
+		if !nm.Valid || nm.String != "de-fra-1" {
+			t.Fatalf("node name lost during bring-up\nTRACE: %s\nDDL: %s", trace, ddl)
+		}
 	}
 
 	var remark sql.NullString

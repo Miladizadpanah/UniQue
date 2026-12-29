@@ -491,10 +491,12 @@ func TestPerInboundUsageRendersForEveryProtocol(t *testing.T) {
 // and its usage figure), not report the account as online on both.
 func TestCoreTrafficAttributesWhenOtherInboundIsFullyExplained(t *testing.T) {
 	svc := newAccountsDB(t)
-	vmess := seedTaggedInbound(t, model.VMESS, 48181, nil)
-	ss := seedTaggedInbound(t, model.Shadowsocks, 48182, nil)
-
 	const user, onlySS, onlyVMess = "busy@example.com", "ss-solo@example.com", "vmess-solo@example.com"
+	client := func(email string) map[string]any {
+		return map[string]any{"id": "login-" + email, "email": email, "enable": true, "totalGB": float64(0)}
+	}
+	vmess := seedTaggedInbound(t, model.VMESS, 48181, []map[string]any{client(user), client(onlyVMess)})
+	ss := seedTaggedInbound(t, model.Shadowsocks, 48182, []map[string]any{client(user), client(onlySS)})
 	seedAccountOn(t, svc, user, vmess, ss)
 	seedAccountTraffic(t, user, vmess.Id)
 	seedAccountOn(t, svc, onlySS, ss)

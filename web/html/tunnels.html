@@ -19,6 +19,7 @@
             <a-col>
               <a-space>
                 <a-button type="primary" icon="plus" @click="openAdd()">{{ i18n "pages.tunnels.add" }}</a-button>
+                <a-button icon="link" @click="openImport()">{{ i18n "pages.tunnels.importLink" }}</a-button>
                 <a-button icon="sync" :loading="refreshing" @click="refresh">{{ i18n "pages.tunnels.refresh" }}</a-button>
               </a-space>
             </a-col>
@@ -152,6 +153,8 @@
                   <a @click="runLinkTest(row)" :style="{ color: 'var(--accent)' }">[[ labels.linkTest ]]</a>
                   <a-divider type="vertical"></a-divider>
                   <a @click="openHealth(row)" :style="{ color: 'var(--text-2)' }">[[ labels.health ]]</a>
+                  <a-divider type="vertical"></a-divider>
+                  <a @click="openSetupLink(row)">[[ labels.setupLink ]]</a>
                   <a-divider type="vertical"></a-divider>
                   <a @click="toggleEnable(row)" :style="{ color: row.enable ? 'var(--error)' : 'var(--ok)' }">
                     [[ row.enable ? labels.disable : labels.enable ]]
@@ -322,6 +325,38 @@
   </a-spin>
 </a-modal>
 
+<!-- Setup link: this half's complete spec as one paste-anywhere string.
+     The other panel imports it (its own Tunnels page → Import Setup Link)
+     and the mirror half is built instantly — the BackPack flow. No
+     panel-to-panel HTTP is involved, so pairing cannot die on peer
+     detection, TLS or panel ports. The link carries the shared token:
+     treat it as a secret. -->
+<a-modal v-model="setupLinkModal.visible" :title="labels.setupLink" :footer="null" :width="560">
+  <a-textarea ref="setupLinkText" v-model="setupLinkModal.text" :rows="5" readonly></a-textarea>
+  <div :style="{ color: 'var(--text-3)', fontSize: '12px', marginTop: '8px' }">
+    [[ labels.setupLinkHint ]]
+  </div>
+  <a-space style="width: 100%; justifyContent: 'flex-end'; marginTop: '16px'">
+    <a-button @click="setupLinkModal.visible = false">{{ i18n "cancel" }}</a-button>
+    <a-button type="primary" icon="copy" @click="copySetupLink" :disabled="!setupLinkModal.text">{{ labels.copyLink }}</a-button>
+  </a-space>
+</a-modal>
+
+<!-- Import setup link: paste a link minted by the peer panel; this panel
+     builds and starts the mirror half (opposite wire role, same token,
+     ports and transport) through the same approval path an HTTP request
+     would take. -->
+<a-modal v-model="importModal.visible" :title="labels.importLink" :footer="null" :width="560">
+  <a-textarea v-model="importModal.text" :rows="5" :placeholder="labels.importLinkPlaceholder"></a-textarea>
+  <div :style="{ color: 'var(--text-3)', fontSize: '12px', marginTop: '8px' }">
+    [[ labels.importLinkHint ]]
+  </div>
+  <a-space style="width: 100%; justifyContent: 'flex-end'; marginTop: '16px'">
+    <a-button @click="importModal.visible = false">{{ i18n "cancel" }}</a-button>
+    <a-button type="primary" icon="link" :loading="importModal.saving" @click="doImportLink" :disabled="!importModal.text.trim()">{{ labels.importLink }}</a-button>
+  </a-space>
+</a-modal>
+
 {{ template "page/shell_end" . }}
 {{template "component/aSidebar" .}}
 {{template "component/aThemeSwitch" .}}
@@ -352,6 +387,8 @@
       modal: this.blankModal(),
       ltModal: { visible: false, result: null },
       healthModal: { visible: false, loading: false, events: [] },
+      setupLinkModal: { visible: false, text: '' },
+      importModal: { visible: false, text: '', saving: false },
       labels: {
         title: '{{ i18n "pages.tunnels.title" }}',
         add: '{{ i18n "pages.tunnels.add" }}',
@@ -400,6 +437,14 @@
         peerDenied: '{{ i18n "pages.tunnels.peerDenied" }}',
         peerNoPeerNode: '{{ i18n "pages.tunnels.peerNoPeerNode" }}',
         peerUnreachable: '{{ i18n "pages.tunnels.peerUnreachable" }}',
+        setupLink: '{{ i18n "pages.tunnels.setupLink" }}',
+        setupLinkHint: '{{ i18n "pages.tunnels.setupLinkHint" }}',
+        importLink: '{{ i18n "pages.tunnels.importLink" }}',
+        importLinkHint: '{{ i18n "pages.tunnels.importLinkHint" }}',
+        importLinkPlaceholder: '{{ i18n "pages.tunnels.importLinkPlaceholder" }}',
+        copyLink: '{{ i18n "pages.tunnels.copyLink" }}',
+        copied: '{{ i18n "pages.tunnels.copied" }}',
+        imported: '{{ i18n "pages.tunnels.imported" }}',
       },
       };
     },
@@ -632,6 +677,46 @@
       async toggleEnable(row) {
         const msg = await HttpUtil.post(`/panel/api/tunnels/enable/${row.id}`, { enable: !row.enable }, { timeout: 15000 });
         if (msg && msg.success) await this.load();
+      },
+      // Setup link (the BackPack flow): this half's full spec as one
+      // string the operator pastes into the OTHER panel, whose import
+      // builds the mirror half instantly \u2014 no panel-to-panel request,
+      // no peer detection, no TLS to trip over. The automatic approval
+      // handshake stays as a convenience; pairing never depends on it.
+      async openSetupLink(row) {
+        this.setupLinkModal.visible = true;
+        this.setupLinkModal.text = '';
+        const msg = await HttpUtil.get('/panel/api/tunnels/' + row.id + '/setup-link', null, { timeout: 15000 });
+        if (msg && msg.success && msg.obj) this.setupLinkModal.text = msg.obj.link || '';
+      },
+      async copySetupLink() {
+        const text = this.setupLinkModal.text || '';
+        if (!text) return;
+        try {
+          await navigator.clipboard.writeText(text);
+          this.$message.success(this.labels.copied);
+          return;
+        } catch (e) { /* fall through to the textarea select/copy path */ }
+        const el = this.$refs.setupLinkText;
+        const ta = el && el.$el ? el.$el.querySelector('textarea') : el;
+        if (ta) { ta.select(); document.execCommand('copy'); this.$message.success(this.labels.copied); }
+      },
+      openImport() {
+        this.importModal.visible = true;
+        this.importModal.text = '';
+        this.importModal.saving = false;
+      },
+      async doImportLink() {
+        const link = (this.importModal.text || '').trim();
+        if (!link || this.importModal.saving) return;
+        this.importModal.saving = true;
+        const msg = await HttpUtil.post('/panel/api/tunnels/import-setup-link', { link }, { timeout: 30000 });
+        this.importModal.saving = false;
+        if (msg && msg.success) {
+          this.importModal.visible = false;
+          this.$message.success(this.labels.imported + (msg.obj && msg.obj.name ? ': ' + msg.obj.name : ''));
+          await this.load();
+        }
       },
       async runLinkTest(row) {
         this.ltModal.visible = true;

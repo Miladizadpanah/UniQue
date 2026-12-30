@@ -60,6 +60,15 @@ func (a *TunnelController) initRouter(g *gin.RouterGroup) {
 	// settled (peer down at save time, poll lost on restart). Deduped
 	// server-side per row, so hammering Refresh cannot pile up polls.
 	api.POST("/reask", a.reask)
+
+	// Setup links: pairing without panel-to-panel HTTP (the BackPack
+	// flow). Export renders one tunnel's full spec — token included — as
+	// a single paste-anywhere string; import builds this panel's mirror
+	// half from a peer's link through the same approval path an HTTP
+	// request takes. The approval handshake stays as the automatic
+	// convenience; neither half's data plane ever waits on either path.
+	api.GET("/:id/setup-link", a.setupLink)
+	api.POST("/import-setup-link", a.importSetupLink)
 }
 
 // page renders the tunnel dashboard.
@@ -253,4 +262,32 @@ func (a *TunnelController) health(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "0"))
 	out, err := job.ListTunnelHealthEvents(id, limit)
 	jsonObj(c, out, err)
+}
+
+// setupLink renders one tunnel as a paste-anywhere setup link (its full
+// spec, shared token included — the same secret the operator already
+// copies between panels by hand).
+func (a *TunnelController) setupLink(c *gin.Context) {
+	id, perr := strconv.Atoi(c.Param("id"))
+	if perr != nil || id <= 0 {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("tunnel id must be a positive integer"))
+		return
+	}
+	link, err := a.tunnelService.ExportTunnelSetupLink(id)
+	jsonObj(c, gin.H{"link": link}, err)
+}
+
+// importSetupLink builds this panel's mirror half from a peer panel's
+// setup link: same token, ports and transport, opposite wire role, born
+// approved and started — no panel-to-panel HTTP involved.
+func (a *TunnelController) importSetupLink(c *gin.Context) {
+	var body struct {
+		Link string `json:"link" form:"link"`
+	}
+	if err := c.ShouldBind(&body); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	row, err := a.tunnelService.ImportTunnelSetupLink(body.Link)
+	jsonObj(c, row, err)
 }

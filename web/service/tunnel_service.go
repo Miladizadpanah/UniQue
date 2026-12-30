@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/subtle"
+	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -806,17 +808,28 @@ func isValidTunnelToken(tok string) bool {
 	return true
 }
 
-// requestPeerApproval is the REQUESTER's half, run in the background after a
-// client tunnel is saved: find the peer panel in the node registry (matched
-// by the tunnel's peer host), send the request over its token-gated node API,
-// and poll the decision so the row's PeerRequestState tells the operator what
-// is happening. The tunnel's engine retries its dial meanwhile; the moment
-// the decision lands approved and the peer's half starts, the next dial
-// completes and the tunnel is up.
+// requestPeerApproval is the REQUESTER's half, run in the background after
+// a tunnel is saved: find the peer panel (auto-detected from the tunnel's
+// peer host), send the approval request over its token-gated tunnel-peer
+// API, and poll the decision so the row's PeerRequestState tells the
+// operator what is happening. The tunnel's engine retries its dial
+// meanwhile; the moment the decision lands approved and the peer's half
+// starts, the next dial completes and the tunnel is up.
 //
-// Best effort on purpose: a peer that is not a registered node (no token) or
-// an unreachable one records the state on the row instead of erroring the
-// save — the operator can still wire both halves by hand as before.
+// The SEND phase retries like the data plane does: a peer panel that is
+// down, restarting, or not yet detectable when the tunnel was saved must
+// not settle the row "unreachable" until someone happens to press
+// Refresh — that single-shot failure is exactly what operators reported
+// as "the tunnel request is not sent to the destination server". POST
+// attempts repeat every 30s for two hours (the same window the decision
+// poll allows a human), re-probing the peer panel each attempt and
+// forgetting a cached base that stops answering. The poll phase keeps its
+// existing settle rules, including the credential-refusal break: a
+// request row deleted on the destination can never answer again.
+//
+// Best effort on purpose: whatever happens here, the data plane never
+// waits on it, and the Setup Link import (below) can always pair the two
+// halves with no panel cooperation at all.
 // approvalInFlight dedupes concurrent approval handshakes per
 // (row, token, peer endpoint): boot re-ask, a manual Refresh and a re-save
 // must not spawn competing polls for the same row. A changed token or peer
@@ -839,111 +852,136 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 				Updates(map[string]any{"peer_request_state": TunnelReqUnreachable, "last_error": fmt.Sprintf("peer approval panic: %v", r)})
 		}
 	}()
+	db := database.GetDB()
 	state := TunnelReqPending
-	// The peer panel is AUTO-DETECTED from the tunnel's peer host (and
-	// cached on the row), authenticated with the tunnel's own shared token.
-	// A tunnel does not need to be a node — that conflation is what made the
-	// destination's approval inbox permanently empty.
-	// Persist "pending" up front: the poll below can wait up to two hours
-	// for a human decision, and the card must show the handshake is in
-	// flight the whole time instead of a blank peer line.
-	database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", t.Id).
+	// Persist "pending" up front: the send+poll below can wait up to two
+	// hours, and the card must show the handshake is in flight the whole
+	// time instead of a blank peer line.
+	db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).
 		Update("peer_request_state", state)
-	peer := s.discoverTunnelPeer(t)
-	if peer == nil {
-		state = TunnelReqNoPeerNode
-	} else {
-		body := map[string]any{
-			"requester":      NodeHubIdentity(),
-			"requesterUrl":   panelSelfBaseUrl(),
-			"name":           t.Name,
-			"token":          t.Token,
-			"peerHost":       t.ServerAddr.Host,
-			"peerPort":       t.ServerAddr.Port,
-			"transport":      string(t.Transport),
-			"tuning":         t.Tuning,
-			"forwardedPorts": t.ForwardedPorts,
-			// The direction travels with the request: the peer builds its
-			// half with the same meaning, so a Direct tunnel does not become
-			// a Reverse one on the other side. The requester's wire role
-			// travels too, because the destination must build the opposite
-			// role and Direction alone cannot express which half it is.
-			"direction": string(t.Direction),
-			"role":      string(t.Role),
-			"localHost": t.LocalAddr.Host,
-			"localPort": t.LocalAddr.Port,
-		}
-		var created model.TunnelRequest
-		if err := tunnelPeerRoundTrip(peer, "POST", tunnelPeerRequestPath, body, &created); err != nil {
-			logger.Warning("tunnel", t.Name, ": the peer panel", peer.Label, "could not be asked for approval:", err)
-			state = TunnelReqUnreachable
-			// A refusal from the PEER is not "unreachable" to the operator:
-			// the request got there and was answered no-for-a-reason. Carry
-			// the peer's own words onto the row, so the dashboard shows the
-			// actual reason instead of a generic label.
-			database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", t.Id).
-				Update("last_error", "peer "+peer.Label+" refused the tunnel request: "+err.Error())
+
+	body := map[string]any{
+		"requester":      NodeHubIdentity(),
+		"requesterUrl":   panelSelfBaseUrl(),
+		"name":           t.Name,
+		"token":          t.Token,
+		"peerHost":       t.ServerAddr.Host,
+		"peerPort":       t.ServerAddr.Port,
+		"transport":      string(t.Transport),
+		"tuning":         t.Tuning,
+		"forwardedPorts": t.ForwardedPorts,
+		// The direction travels with the request: the peer builds its
+		// half with the same meaning, so a Direct tunnel does not become
+		// a Reverse one on the other side. The requester's wire role
+		// travels too, because the destination must build the opposite
+		// role and Direction alone cannot express which half it is.
+		"direction": string(t.Direction),
+		"role":      string(t.Role),
+		"localHost": t.LocalAddr.Host,
+		"localPort": t.LocalAddr.Port,
+	}
+
+	// Send phase, with retries. The peer panel is AUTO-DETECTED from the
+	// tunnel's peer host (and cached on the row when the gate itself
+	// answers), authenticated with the tunnel's own shared token. A tunnel
+	// does not need to be a node — that conflation is what made the
+	// destination's approval inbox permanently empty.
+	deadline := time.Now().Add(2 * time.Hour)
+	var created *model.TunnelRequest
+	var peer *tunnelPeer
+	var lastErr error
+	for {
+		peer = s.discoverTunnelPeer(t)
+		if peer == nil {
+			lastErr = common.NewError("the peer panel could not be auto-detected from this tunnel's peer address")
 		} else {
-			db := database.GetDB()
+			var c model.TunnelRequest
+			if err := tunnelPeerRoundTrip(peer, "POST", tunnelPeerRequestPath, body, &c); err != nil {
+				lastErr = err
+				logger.Warning("tunnel", t.Name, ": peer panel", peer.Label, "could not be asked for approval:", err, "(will retry)")
+				// Whatever the failure, the cached base is now suspect
+				// (panel moved, wrong panel answered, stale caches):
+				// forget it so the next attempt re-probes instead of
+				// trusting it for two more hours.
+				if !peer.Legacy {
+					db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).Update("peer_api_url", "")
+					t.PeerApiUrl = ""
+				}
+			} else {
+				created = &c
+				db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).
+					Updates(map[string]any{
+						"peer_request_id":    c.Id,
+						"peer_request_state": TunnelReqPending,
+					})
+				t.PeerRequestId = c.Id
+				break
+			}
+		}
+		db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).
+			Update("last_error", fmt.Sprintf("peer panel could not be asked for approval yet (%v); retrying automatically, or paste a Setup Link on the peer panel", lastErr))
+		if time.Now().After(deadline) {
+			state = TunnelReqUnreachable
 			db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).
-				Updates(map[string]any{
-					"peer_request_id":    created.Id,
-					"peer_request_state": TunnelReqPending,
-				})
-			t.PeerRequestId = created.Id
-			// Poll the decision. Fast (2s) for the first minutes so an
-			// operator who approves immediately sees the tunnel come up
-			// within seconds; then slow (30s) for up to two hours, because
-			// a human decision routinely takes longer than the old flat
-			// 15-minute cap — after which the row froze on "pending" even
-			// though the peer had long since approved and the link was up.
-			// (The link itself never waits on this loop: the engine's dial
-			// retries complete it the moment the peer half starts.)
-			fastUntil := time.Now().Add(2 * time.Minute)
-			deadline := time.Now().Add(2 * time.Hour)
-			for time.Now().Before(deadline) {
-				if time.Now().Before(fastUntil) {
-					time.Sleep(2 * time.Second)
-				} else {
-					time.Sleep(30 * time.Second)
-				}
-				var cur model.TunnelRequest
-				if err := tunnelPeerRoundTrip(peer, "GET", tunnelPeerRequestStatusOf+fmt.Sprintf("%d", created.Id), nil, &cur); err != nil {
-					if isTunnelPeerCredentialRefused(err) {
-						// The peer gate answers 401 for a request row that
-						// is no longer there (deleted/reset on the
-						// destination): this poll will NEVER succeed, and
-						// silently retrying it for two hours pinned the
-						// row on "pending" while the operator had no way
-						// to tell a vanished request from a slow decision.
-						// Settle it as unreachable with the reason on the
-						// row; the next Refresh/edit re-asks from zero and
-						// the destination mints a fresh pending row.
-						state = TunnelReqUnreachable
-						db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).
-							Updates(map[string]any{
-								"peer_request_state": state,
-								"last_error":         fmt.Sprintf("peer panel no longer holds tunnel request %d (%s); press Refresh on the Tunnels page to re-ask", created.Id, err.Error()),
-							})
-						break
-					}
-					continue // a blip must not end the wait
-				}
-				if cur.Status != state {
-					state = cur.Status
-					// Persist every transition as it lands: the card's
-					// peer line reads this column, and a restart inside
-					// the poll must not resurrect a stale label.
+				Update("last_error", fmt.Sprintf("peer panel could not be asked for approval (%v); press Refresh on the Tunnels page to retry now, or paste a Setup Link on the peer panel", lastErr))
+			break
+		}
+		time.Sleep(30 * time.Second)
+	}
+
+	if created != nil {
+		// Poll the decision. Fast (2s) for the first minutes so an
+		// operator who approves immediately sees the tunnel come up
+		// within seconds; then slow (30s) for up to two hours, because
+		// a human decision routinely takes longer than the old flat
+		// 15-minute cap — after which the row froze on "pending" even
+		// though the peer had long since approved and the link was up.
+		// (The link itself never waits on this loop: the engine's dial
+		// retries complete it the moment the peer half starts.)
+		fastUntil := time.Now().Add(2 * time.Minute)
+		deadline := time.Now().Add(2 * time.Hour)
+		for time.Now().Before(deadline) {
+			if time.Now().Before(fastUntil) {
+				time.Sleep(2 * time.Second)
+			} else {
+				time.Sleep(30 * time.Second)
+			}
+			var cur model.TunnelRequest
+			if err := tunnelPeerRoundTrip(peer, "GET", tunnelPeerRequestStatusOf+fmt.Sprintf("%d", created.Id), nil, &cur); err != nil {
+				if isTunnelPeerCredentialRefused(err) {
+					// The peer gate answers 401 for a request row that
+					// is no longer there (deleted/reset on the
+					// destination): this poll will NEVER succeed, and
+					// silently retrying it for two hours pinned the
+					// row on "pending" while the operator had no way
+					// to tell a vanished request from a slow decision.
+					// Settle it as unreachable with the reason on the
+					// row; the next Refresh/edit re-asks from zero and
+					// the destination mints a fresh pending row.
+					state = TunnelReqUnreachable
 					db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).
-						Update("peer_request_state", state)
-				}
-				if state == TunnelReqApproved || state == TunnelReqDenied {
+						Updates(map[string]any{
+							"peer_request_state": state,
+							"last_error":         fmt.Sprintf("peer panel no longer holds tunnel request %d (%s); press Refresh on the Tunnels page to re-ask", created.Id, err.Error()),
+						})
 					break
 				}
+				continue // a blip must not end the wait
+			}
+			if cur.Status != state {
+				state = cur.Status
+				// Persist every transition as it lands: the card's
+				// peer line reads this column, and a restart inside
+				// the poll must not resurrect a stale label.
+				db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).
+					Update("peer_request_state", state)
+			}
+			if state == TunnelReqApproved || state == TunnelReqDenied {
+				break
 			}
 		}
 	}
-	database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", t.Id).
+	db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).
 		Update("peer_request_state", state)
 	logger.Info("tunnel", t.Name, ": peer approval state is now", state)
 }
@@ -1418,6 +1456,7 @@ func tunnelPeerCandidates(host string) []string {
 	add("https", 443)
 	add("https", 2056)
 	add("http", 2053)
+	add("http", 2056)
 	add("http", 80)
 	add("http", 8080)
 	out := []string{}
@@ -1430,6 +1469,25 @@ func tunnelPeerCandidates(host string) []string {
 	return out
 }
 
+// tunnelPeerHTTPClient is the client for peer-panel calls. It does NOT
+// verify TLS certificates: peer panels serve HTTPS with self-signed
+// certificates in the common case, and default verification rejected
+// every such peer — the probe ranked the panel "silent", discovery fell
+// back to a guessed base, and the approval request died in TLS before it
+// was ever sent ("the request never reached the destination server").
+// The credential on these calls is the tunnel's shared token header,
+// proven to a gate that self-certifies; TLS here is transport, not
+// identity — the same trust model as the bh-* wire handshake to the very
+// same host, which authenticates by that token alone.
+func tunnelPeerHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout: timeout,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // self-signed peer panels; the tunnel token is the credential
+		},
+	}
+}
+
 // probeTunnelPeerBase asks one candidate base whether a UniQue panel's
 // tunnel-peer API lives there. The gate answers 401 with no credential —
 // that answer, and only that answer, proves the panel (rank 2). Any other
@@ -1437,7 +1495,7 @@ func tunnelPeerCandidates(host string) []string {
 // web server) ranks 1: something listens there, just maybe not a panel.
 // No answer at all ranks 0.
 func probeTunnelPeerBase(base string) int {
-	client := &http.Client{Timeout: 2 * time.Second}
+	client := tunnelPeerHTTPClient(2 * time.Second)
 	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(base, "/")+"/panel/tunnelpeer/tunnels/request/1", nil)
 	if err != nil {
 		return 0
@@ -1464,7 +1522,15 @@ func probeTunnelPeerBase(base string) int {
 // trusting a guess.
 func (s *TunnelService) discoverTunnelPeer(t *model.TunnelPair) *tunnelPeer {
 	if p := s.resolveTunnelPeer(t); p != nil {
-		return p
+		if p.Legacy || probeTunnelPeerBase(p.BaseUrl) > 0 {
+			return p
+		}
+		// The stored base stopped answering (panel moved, TLS broke, or
+		// an older binary cached a rank-1 false positive here): forget
+		// it and re-probe from scratch below instead of POSTing the
+		// approval request into the void for the row's whole life.
+		database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", t.Id).Update("peer_api_url", "")
+		t.PeerApiUrl = ""
 	}
 	candidates := tunnelPeerCandidates(t.ServerAddr.Host)
 	if len(candidates) == 0 {
@@ -1491,7 +1557,10 @@ func (s *TunnelService) discoverTunnelPeer(t *model.TunnelPair) *tunnelPeer {
 	if bestIdx >= 0 {
 		base = candidates[bestIdx]
 	}
-	if bestRank > 0 {
+	// Persist only a rank-2 win (the tunnel-peer gate itself answered
+	// 401): a rank-1 answer proves only that something listens there,
+	// and caching it as "the peer panel" poisoned every later request.
+	if bestRank == 2 {
 		database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", t.Id).Update("peer_api_url", base)
 		t.PeerApiUrl = base
 	}
@@ -1546,7 +1615,7 @@ func tunnelPeerRoundTrip(p *tunnelPeer, method, path string, body any, out any) 
 		req.Header.Set("X-Tunnel-Token", p.Token)
 	}
 	req.Header.Set("X-Hub-Name", NodeHubIdentity())
-	client := &http.Client{Timeout: nodePollTimeout}
+	client := tunnelPeerHTTPClient(nodePollTimeout)
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -1613,3 +1682,207 @@ func panelSelfBaseUrl() string {
 // now so the build does not drift.
 var _ = logger.Info
 var _ = context.Background
+// ---------------------------------------------------------------------------
+// Setup links: pairing without panel-to-panel HTTP.
+//
+// The approval handshake above is a convenience: it can create the peer's
+// half automatically when the peer panel is reachable and detectable. It
+// must never be the only path — when it fails (peer panel behind a port we
+// did not probe, TLS oddities, an older binary), the tunnel still has to
+// be pairable with zero panel cooperation, exactly like a stock Backhaul
+// pair or a BackPack setup link: every setting the mirror half needs is
+// encoded in one string the operator copies from one panel and pastes
+// into the other. Importing files the same TunnelRequest row the HTTP
+// handshake would have filed, then approves it through the same Decide
+// path — one code path builds every mirror half.
+// ---------------------------------------------------------------------------
+
+const tunnelSetupLinkPrefix = "unique://tunnel/"
+
+type tunnelSetupPayload struct {
+	V              int    `json:"v"`
+	Name           string `json:"name"`
+	Remark         string `json:"remark,omitempty"`
+	Direction      string `json:"direction"`
+	Role           string `json:"role"`
+	Transport      string `json:"transport"`
+	Tuning         string `json:"tuning"`
+	ServerHost     string `json:"serverHost"`
+	ServerPort     int    `json:"serverPort"`
+	LocalHost      string `json:"localHost,omitempty"`
+	LocalPort      int    `json:"localPort,omitempty"`
+	ForwardedPorts string `json:"forwardedPorts"`
+	Token          string `json:"token"`
+	TLSFingerprint string `json:"tlsFingerprint,omitempty"`
+	ProxyV2        bool   `json:"proxyV2,omitempty"`
+	Requester      string `json:"requester"`
+	RequesterUrl   string `json:"requesterUrl"`
+}
+
+func encodeTunnelSetupLink(p *tunnelSetupPayload) (string, error) {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return "", err
+	}
+	return tunnelSetupLinkPrefix + base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
+func decodeTunnelSetupLink(link string) (*tunnelSetupPayload, error) {
+	s := strings.TrimSpace(link)
+	s = strings.TrimPrefix(s, tunnelSetupLinkPrefix)
+	raw, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		raw, err = base64.StdEncoding.DecodeString(s)
+		if err != nil {
+			return nil, common.NewError("this is not a UniQue tunnel setup link")
+		}
+	}
+	var p tunnelSetupPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, common.NewError("this is not a UniQue tunnel setup link")
+	}
+	if p.V != 1 {
+		return nil, common.NewError("unsupported tunnel setup link version")
+	}
+	p.Name = strings.TrimSpace(p.Name)
+	if p.Name == "" || len(p.Name) > 128 {
+		return nil, common.NewError("the setup link carries no tunnel name")
+	}
+	if !isValidTunnelToken(p.Token) {
+		return nil, common.NewError("the setup link's token is not a valid 64-hex tunnel token")
+	}
+	if p.ServerPort <= 0 || p.ServerPort > 65535 {
+		return nil, common.NewError("the setup link's tunnel port is missing or out of range")
+	}
+	if p.LocalPort < 0 || p.LocalPort > 65535 {
+		return nil, common.NewError("the setup link's local port is out of range")
+	}
+	if p.Direction != "" && p.Direction != string(model.TunnelDirectionDirect) && p.Direction != string(model.TunnelDirectionReverse) {
+		return nil, common.NewError("the setup link's direction is invalid")
+	}
+	if p.Role != "" && p.Role != string(model.TunnelRoleClient) && p.Role != string(model.TunnelRoleServer) {
+		return nil, common.NewError("the setup link's role is invalid")
+	}
+	if len(p.ForwardedPorts) > 16384 {
+		return nil, common.NewError("the setup link is too large")
+	}
+	if strings.TrimSpace(p.ForwardedPorts) != "" {
+		if _, err := (&model.TunnelPair{ForwardedPorts: p.ForwardedPorts}).ForwardedPortsJSON(); err != nil {
+			return nil, common.NewError("the setup link's forwarded ports are malformed")
+		}
+	} else {
+		p.ForwardedPorts = "[]"
+	}
+	if strings.TrimSpace(p.Transport) == "" {
+		p.Transport = string(model.TunnelTransportTCP)
+	}
+	return &p, nil
+}
+
+// ExportTunnelSetupLink renders one tunnel row as a paste-anywhere setup
+// link: the complete spec of THIS half, so the other panel can build its
+// mirror without any panel-to-panel call. The link carries the shared
+// token — it is a secret, like the token itself.
+func (s *TunnelService) ExportTunnelSetupLink(id int) (string, error) {
+	row, err := s.Get(id)
+	if err != nil {
+		return "", err
+	}
+	row.Normalize()
+	return encodeTunnelSetupLink(&tunnelSetupPayload{
+		V:              1,
+		Name:           row.Name,
+		Remark:         row.Remark,
+		Direction:      string(row.Direction),
+		Role:           string(row.Role),
+		Transport:      string(row.Transport),
+		Tuning:         row.Tuning,
+		ServerHost:     row.ServerAddr.Host,
+		ServerPort:     row.ServerAddr.Port,
+		LocalHost:      row.LocalAddr.Host,
+		LocalPort:      row.LocalAddr.Port,
+		ForwardedPorts: row.ForwardedPorts,
+		Token:          row.Token,
+		TLSFingerprint: row.TLSFingerprint,
+		ProxyV2:        row.ProxyProtoV2,
+		Requester:      NodeHubIdentity(),
+		RequesterUrl:   panelSelfBaseUrl(),
+	})
+}
+
+// ImportTunnelSetupLink builds this panel's mirror half from a setup link
+// minted by the peer panel. It files the identical TunnelRequest the HTTP
+// handshake would have filed and approves it through DecideTunnelRequest,
+// so the half is built by the one tested path — opposite wire role, same
+// token/transport/ports, born approved, engine started in the background.
+// Re-importing the same link converges the existing half instead of
+// duplicating it (the request dedupes by (requester, name)).
+func (s *TunnelService) ImportTunnelSetupLink(link string) (*model.TunnelPair, error) {
+	p, err := decodeTunnelSetupLink(link)
+	if err != nil {
+		return nil, err
+	}
+	requester := strings.TrimSpace(p.Requester)
+	if requester == "" {
+		requester = "setup-link"
+	}
+	created, err := s.RequestTunnel(&model.TunnelRequest{
+		Requester:      requester,
+		RequesterUrl:   strings.TrimSpace(p.RequesterUrl),
+		Name:           p.Name,
+		Token:          p.Token,
+		PeerHost:       strings.TrimSpace(p.ServerHost),
+		PeerPort:       p.ServerPort,
+		Transport:      p.Transport,
+		Tuning:         p.Tuning,
+		ForwardedPorts: p.ForwardedPorts,
+		Direction:      p.Direction,
+		Role:           p.Role,
+		LocalHost:      strings.TrimSpace(p.LocalHost),
+		LocalPort:      p.LocalPort,
+	})
+	if err != nil {
+		return nil, err
+	}
+	decided, err := s.DecideTunnelRequest(created.Id, true, "setup link import")
+	if err != nil {
+		return nil, err
+	}
+	if decided.TunnelId <= 0 {
+		return nil, common.NewError("the setup link did not produce a tunnel on this panel")
+	}
+	// Fields the request row does not carry (the HTTP handshake has the
+	// same gap): converge the created half onto the link's exact spec,
+	// then restart it once so the engine picks the converged values up.
+	row, err := s.Get(decided.TunnelId)
+	if err != nil {
+		return nil, err
+	}
+	updates := map[string]any{}
+	if row.Remark != p.Remark {
+		updates["remark"] = p.Remark
+	}
+	if row.TLSFingerprint != p.TLSFingerprint {
+		updates["tls_fingerprint"] = p.TLSFingerprint
+	}
+	if row.ProxyProtoV2 != p.ProxyV2 {
+		updates["proxy_proto_v2"] = p.ProxyV2
+	}
+	if len(updates) > 0 {
+		if err := database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", row.Id).Updates(updates).Error; err != nil {
+			return nil, err
+		}
+		row, err = s.Get(row.Id)
+		if err != nil {
+			return nil, err
+		}
+		if row.Enable {
+			tunnel.DefaultManager().StopOne(row.Id)
+			if err := startOne(row); err != nil {
+				logger.Warning("tunnel setup link import: converged half", row.Name, "could not restart:", err)
+			}
+		}
+	}
+	return row, nil
+}
+

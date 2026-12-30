@@ -2012,7 +2012,13 @@ class Inbound extends XrayCommonClass {
             return { addr: this.tunnelShareHost || addr, port: this.tunnelRoutePort };
         }
         if (this.shareAddrStrategy === 'custom' && this.shareAddr) {
-            return { addr: this.shareAddr, port };
+            // Bare-host guard, mirroring the server's save-time validation:
+            // a legacy row carrying a scheme/port/path must not corrupt
+            // the link authority — fall through to the default instead.
+            const a = String(this.shareAddr).trim();
+            const bare = a && a.indexOf('://') === -1 && !/[/?#@\s]/.test(a) &&
+                (a.charAt(0) === '[' ? a.endsWith(']') : a.indexOf(':') === -1);
+            if (bare) return { addr: a, port };
         }
         if (this.shareAddrStrategy === 'listen' && this.listen &&
             this.listen !== '0.0.0.0' && this.listen !== '::' && this.listen !== '::0') {

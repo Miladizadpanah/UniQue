@@ -668,8 +668,7 @@ func (s *InboundService) presetShadowsocksSettings() string {
 }
 
 // presetAccountEmail is the seeded account's email: ONE account, the same
-// `starter` on every preset — and on every inbound the Add form creates, see
-// SeedStarterClient.
+// `starter` on every preset.
 //
 // It used to be `preset-xxxxxxxx`, minted per inbound, so every preset the
 // operator added left a brand-new account in the client list: create five

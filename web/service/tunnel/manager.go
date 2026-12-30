@@ -554,12 +554,13 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 	}
 	// Client role: dial the server, then the same pump + listeners. A dial
 	// failure is retried every 2s until the peer comes up or the context
-	// cancels, walking the fallback chain on each retry. The interval is
+	// cancels, retrying on the row's own transport. The interval is
 	// deliberately short: the usual wait is a peer whose operator is still
 	// approving the request, and once that lands the tunnel must come up in
 	// seconds, not after another 10s silence. A dial costs nothing.
 	for {
-		c, settled, err := openTransportWithFallbacks(ctx, t, false)
+		c, err := openTransport(ctx, t, false)
+		settled := t.Transport
 		if err != nil {
 			logger.Debug("tunnel", t.Name, "dial on", settled, "failed:", err, "— retrying")
 			select {
@@ -607,45 +608,12 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 	}
 }
 
-// runServerChain is the server role's half when the row carries a fallback
-// chain: it listens on the row's ACTIVE carrier, and the client role's
-// fallback walk is what carries the "active carrier is down" case.
-//
-// A single port cannot serve two carriers' handshakes at once (a tcp
-// handshake's first bytes are not a wss upgrade, and vice versa), so the
-// server answers the ACTIVE carrier only. When that carrier wedges, the
-// CLIENT keeps walking its own chain and settles on a fallback; the row
-// then reports "up on <fallback>", and the operator re-points the row's
-// active carrier at the one that actually settles (or runs two rows, one
-// per carrier, on different ports — the wizard-level answer). The chain
-// still matters on the server side: it is what the operator configured as
-// "the carriers this link may use", and the watchdog's "settled on"
-// report reads the active carrier's name against it.
-//
-// A row with an EMPTY fallback list degrades to the single-carrier path
-// (the pre-fallback behaviour), so a plain tunnel pays nothing for the
-// chain.
+// runServerChain is the server role's half: it listens on the row's active
+// carrier only. A single port cannot serve two carriers' handshakes at
+// once (a tcp handshake's first bytes are not a wss upgrade, and vice
+// versa), and there is no fallback carrier list — the row's transport IS
+// the carrier, on both ends.
 func (m *Manager) runServerChain(ctx context.Context, t *model.TunnelPair, h *handle, token [tokenLen]byte, reg *streamReg) error {
-	chain := []model.TunnelTransport{t.Transport}
-	for _, fb := range t.FallbackJSON() {
-		chain = append(chain, model.TunnelTransport(fb))
-	}
-	seen := map[model.TunnelTransport]bool{}
-	deduped := make([]model.TunnelTransport, 0, len(chain))
-	for _, tr := range chain {
-		if tr == "" || seen[tr] {
-			continue
-		}
-		seen[tr] = true
-		deduped = append(deduped, tr)
-	}
-	if len(deduped) == 1 {
-		// The ordinary single-carrier case: the pre-fallback behaviour,
-		// byte for byte.
-		return m.runServerOne(ctx, t, h, token, reg)
-	}
-	// Multiple carriers: the server serves its active one; the comment
-	// above is the whole of the server-side fallback semantics.
 	return m.runServerOne(ctx, t, h, token, reg)
 }
 

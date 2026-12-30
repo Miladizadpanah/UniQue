@@ -431,7 +431,18 @@
           // destination the page sat looking dead with requests that had
           // long since arrived never rendered. Each half now loads and
           // fails on its own clock.
-          await Promise.allSettled([this.loadRows(), this.loadRequests()]);
+          //
+          // Hard-capped at 12s regardless: the watchdog clears the
+          // SPINNER at 10s, but if the underlying requests never settle
+          // (wedged panel endpoint, hung connection), this load must
+          // still finish — _loading released, Refresh usable again —
+          // instead of the page sitting in a loading state that only a
+          // reload escapes. Halves that land late still update the page
+          // when they arrive.
+          await Promise.race([
+            Promise.allSettled([this.loadRows(), this.loadRequests()]),
+            new Promise(res => setTimeout(res, 12000)),
+          ]);
         } finally {
           clearTimeout(watchdog);
           this.spinning = false;
@@ -444,16 +455,24 @@
       // and hide the very requests the operator came to approve. A failed
       // half keeps its previous data; the silent refresh below heals it.
       async loadRows() {
-        const msg = await HttpUtil.get('/panel/api/tunnels/list', null, { timeout: 15000 });
-        if (msg && msg.success) {
-          this.rows = msg.obj || [];
-          this.rowsError = '';
-        } else {
-          // Surface it instead of an indistinguishable empty table: a
-          // failed list read as "no tunnels" for years, and the page
-          // looked broken in exactly the way operators reported
-          // ("stuck, nothing works") with no on-screen reason.
-          this.rowsError = (msg && msg.msg) || 'HTTP error';
+        // In-flight guard: the silent interval must not stack a second
+        // sweep on top of a still-pending one against a slow panel.
+        if (this._rowsLoading) return;
+        this._rowsLoading = true;
+        try {
+          const msg = await HttpUtil.get('/panel/api/tunnels/list', null, { timeout: 15000 });
+          if (msg && msg.success) {
+            this.rows = msg.obj || [];
+            this.rowsError = '';
+          } else {
+            // Surface it instead of an indistinguishable empty table: a
+            // failed list read as "no tunnels" for years, and the page
+            // looked broken in exactly the way operators reported
+            // ("stuck, nothing works") with no on-screen reason.
+            this.rowsError = (msg && msg.msg) || 'HTTP error';
+          }
+        } finally {
+          this._rowsLoading = false;
         }
       },
       async loadRequests() {
@@ -462,12 +481,18 @@
         // the previous inbox AND surfaces itself (requestsError + retry
         // in the card) — silently showing an empty inbox while a peer
         // waits for approval is how requests got "lost" in production.
-        const reqMsg = await HttpUtil.get('/panel/api/tunnels/requests', null, { timeout: 15000 });
-        if (reqMsg && reqMsg.success) {
-          this.requests = reqMsg.obj || [];
-          this.requestsError = '';
-        } else {
-          this.requestsError = (reqMsg && reqMsg.msg) || 'HTTP error';
+        if (this._requestsLoading) return;
+        this._requestsLoading = true;
+        try {
+          const reqMsg = await HttpUtil.get('/panel/api/tunnels/requests', null, { timeout: 15000 });
+          if (reqMsg && reqMsg.success) {
+            this.requests = reqMsg.obj || [];
+            this.requestsError = '';
+          } else {
+            this.requestsError = (reqMsg && reqMsg.msg) || 'HTTP error';
+          }
+        } finally {
+          this._requestsLoading = false;
         }
       },
       async refresh() {

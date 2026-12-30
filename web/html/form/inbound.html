@@ -120,7 +120,7 @@
           <!-- IKEv2 listen ports (Port + NAT-T Port) sit here, directly under Listen IP.
                Rendered only for ikev2; the single/multi port fields below both exclude
                ikev2, so there is no duplicate port field. -->
-          <template v-if="inbound.protocol === 'ikev2'">
+          <template v-if="inbound.protocol === 'ikev2' && !dbInbound.tunnelRouteId">
               <a-form-item>
                   <template slot="label">
                       <a-tooltip>
@@ -162,9 +162,13 @@
           <!-- GRE is excluded as well as openvpn/ikev2, but for the opposite reason: it has no
                ports at all (IP protocol 47), so there is nothing to ask for. Its row still
                carries one because the inbound tag is built from it, and the server assigns it
-               (NormalizeGrePort). -->
+               (NormalizeGrePort). Routed via a tunnel, this field disappears instead:
+               clients connect to the peer panel on the Tunnel Port picked below, and
+               this inbound's own port only remains as the tunnel map's backend (kept
+               in the model and synced at save). Deselecting the route brings the field
+               back with its value intact. -->
           <a-form-item
-              v-if="inbound.protocol !== 'openvpn' && inbound.protocol !== 'ikev2' && inbound.protocol !== 'gre'"
+              v-if="inbound.protocol !== 'openvpn' && inbound.protocol !== 'ikev2' && inbound.protocol !== 'gre' && !dbInbound.tunnelRouteId"
               :validate-status="portValidateStatus"
               :help="portHelp"
           >

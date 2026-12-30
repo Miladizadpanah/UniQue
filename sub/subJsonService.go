@@ -200,11 +200,19 @@ func (s *SubJsonService) getConfig(inbound *model.Inbound, client model.Client, 
 
 	externalProxies, ok := stream["externalProxy"].([]any)
 	if !ok || len(externalProxies) == 0 {
+		// No explicit external proxy: the dial target is the share target —
+		// the tunnel peer on the forwarded port when this inbound routes
+		// via a tunnel, else the request host on the inbound's own port.
+		// Mirrors the plain-text subscription (SubService.routedShare).
+		dest, port := host, inbound.Port
+		if addr, p, routed := s.SubService.routedShare(inbound); routed {
+			dest, port = addr, p
+		}
 		externalProxies = []any{
 			map[string]any{
 				"forceTls": "same",
-				"dest":     host,
-				"port":     float64(inbound.Port),
+				"dest":     dest,
+				"port":     float64(port),
 				"remark":   "",
 			},
 		}

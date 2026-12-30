@@ -112,7 +112,7 @@
          carries one because the inbound tag is built from it, and the server assigns it
          (NormalizeGrePort). -->
     <a-form-item
-        v-if="inbound.protocol !== 'openvpn' && inbound.protocol !== 'ikev2' && inbound.protocol !== 'gre'"
+        v-if="inbound.protocol !== 'openvpn' && inbound.protocol !== 'ikev2' && inbound.protocol !== 'gre' && !dbInbound.tunnelRouteId"
         :validate-status="portValidateStatus"
         :help="portHelp"
     >

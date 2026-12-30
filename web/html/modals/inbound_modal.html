@@ -518,6 +518,13 @@
                 const ib = inModal.inbound;
                 if (!ib) return "";
                 const s = ib.settings || {};
+                // Routed via a tunnel, the port clients actually dial is the
+                // tunnel's forwarded port on the peer panel; the inbound's own
+                // listen port stays internal (the tunnel streams to it), so
+                // the summary reports the criterion port, not the real one.
+                if (this.dbInbound && this.dbInbound.tunnelRouteId && this.dbInbound.tunnelRoutePort) {
+                    return this.dbInbound.tunnelRoutePort + " via tunnel";
+                }
                 if (ib.protocol === "gre") return "none (ip 47)";
                 if (ib.protocol === "ikev2") return (ib.port || "?") + " + " + (s.nattPort || "?");
                 if (ib.protocol === "openvpn") {

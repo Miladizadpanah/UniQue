@@ -242,21 +242,34 @@ func nodeOnlyService(t *testing.T) (*NodeService, *model.Node) {
 	return svc, node
 }
 
-func TestSyncNodeMembershipsAdoptsExistingClientWithoutCreating(t *testing.T) {
+func TestSyncNodeMembershipsAdoptsExistingClientAndRaisesUsage(t *testing.T) {
 	svc, node := nodeOnlyService(t)
 
-	created := false
+	// The customer already burned 100/200 on the hub. Adopting the
+	// destination's client must raise its counters to that figure — the
+	// adopted client otherwise sits at 0 on the destination while the hub
+	// shows the real consumption.
+	if err := database.GetDB().Create(&xray.ClientTraffic{
+		Email: "linked@example.com", Up: 100, Down: 200, AllTime: 300, Enable: true,
+	}).Error; err != nil {
+		t.Fatalf("seed hub traffic row: %v", err)
+	}
+
+	var gotReq *NodeClientCreate
+	createCalls := 0
 	stubRemoteCreateClient = func(n *model.Node, req NodeClientCreate) (*NodeClientResult, error) {
-		created = true
+		createCalls++
+		cp := req
+		gotReq = &cp
 		return &NodeClientResult{Client: model.Client{ID: "minted", Email: req.Email}, Inbound: model.Inbound{Id: req.InboundId}}, nil
 	}
 	stubRemoteInbounds = func(n *model.Node) ([]model.Inbound, error) {
 		return []model.Inbound{{Id: 60, Port: 8443, Protocol: model.VLESS, Tag: "inbound-8443", Enable: true}}, nil
 	}
 	// The client already lives on the destination inbound, with the
-	// destination's own credential.
+	// destination's own credential and plan.
 	stubRemoteClients = func(n *model.Node, inboundId int) ([]NodeClientInfo, error) {
-		return []NodeClientInfo{{Email: "linked@example.com", ID: "dest-cred", Enable: true, TotalGB: 2048}}, nil
+		return []NodeClientInfo{{Email: "linked@example.com", ID: "dest-cred", Enable: true, TotalGB: 2048, ExpiryTime: 1700000000000}}, nil
 	}
 
 	err := svc.SyncNodeMemberships("linked@example.com", "s1", 1024, 0, true,
@@ -264,8 +277,20 @@ func TestSyncNodeMembershipsAdoptsExistingClientWithoutCreating(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SyncNodeMemberships = %v, want nil (adopt the existing client)", err)
 	}
-	if created {
-		t.Fatal("RemoteCreateClient was called: adding a node must never create a client on the destination")
+	// Exactly one node write: the raise-only seed re-send. It must be an
+	// UpdateOnly carrying the DESTINATION's own limits (2048 / its expiry),
+	// so adopting cannot re-plan the account it links — only its counters move.
+	if createCalls != 1 || gotReq == nil {
+		t.Fatalf("RemoteCreateClient calls = %d, want exactly 1 seed raise", createCalls)
+	}
+	if !gotReq.UpdateOnly {
+		t.Error("seed raise is not UpdateOnly: adopting must never mint on the destination")
+	}
+	if gotReq.UsedUp != 100 || gotReq.UsedDown != 200 || gotReq.UsedBytes != 300 {
+		t.Errorf("seed = up %d down %d bytes %d, want the hub's 100/200/300", gotReq.UsedUp, gotReq.UsedDown, gotReq.UsedBytes)
+	}
+	if gotReq.TotalGb != 2048 || gotReq.ExpiryTime != 1700000000000 {
+		t.Errorf("raise limits = total %d expiry %d, want the destination client's own 2048/1700000000000", gotReq.TotalGb, gotReq.ExpiryTime)
 	}
 
 	var row model.NodeAccount

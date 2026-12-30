@@ -256,3 +256,89 @@ func TestSyncNodeUsageHonoursAnExplicitResetWindow(t *testing.T) {
 		t.Fatalf("hub counters inside the reset window = %d/%d, want the node's post-reset 100/200", row.Up, row.Down)
 	}
 }
+
+// The mirror image of the pull: usage the hub measured on its OWN inbounds
+// never reaches the node's counters by itself, so the destination showed
+// "0 B" for a customer the hub showed hundreds of MB. The push must raise
+// each diverged membership to the hub's totals (with the membership's own
+// limits untouched), stay silent once converged, and stay out of an
+// explicit-reset window instead of resurrecting the pre-reset counters.
+func TestPushHubUsageToNodesMirrorsHubCounters(t *testing.T) {
+	resetNodeOnline(t)
+	svc := newFederationDB(t)
+	db := database.GetDB()
+
+	node := &model.Node{Name: "NL", BaseUrl: "https://node.example.com:2053/subs/", Token: "tok", Enable: true, PairingApproved: true}
+	if err := db.Create(node).Error; err != nil {
+		t.Fatalf("create node: %v", err)
+	}
+	if err := db.Create(&model.NodeAccount{
+		NodeId: node.Id, RemoteInboundId: 60, Email: "mirrorpush@example.com", SubId: "s1",
+		ClientId: "cred", TotalGB: 2048, ExpiryTime: 1700000000000, Up: 100, Down: 200,
+	}).Error; err != nil {
+		t.Fatalf("create ownership row: %v", err)
+	}
+	// What the hub measured across ALL of the customer's memberships.
+	if err := db.Create(&xray.ClientTraffic{
+		Email: "mirrorpush@example.com", Up: 500, Down: 600, AllTime: 1100, Enable: true,
+	}).Error; err != nil {
+		t.Fatalf("create hub traffic row: %v", err)
+	}
+
+	var calls []NodeClientCreate
+	stubRemoteCreateClient = func(n *model.Node, req NodeClientCreate) (*NodeClientResult, error) {
+		calls = append(calls, req)
+		return &NodeClientResult{Client: model.Client{ID: "cred", Email: req.Email}, Inbound: model.Inbound{Id: req.InboundId}}, nil
+	}
+	defer func() { stubRemoteCreateClient = nil }()
+
+	if err := svc.PushHubUsageToNodes(); err != nil {
+		t.Fatalf("push: %v", err)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("push calls = %d, want exactly 1 for the diverged membership", len(calls))
+	}
+	got := calls[0]
+	if got.InboundId != 60 || got.Email != "mirrorpush@example.com" {
+		t.Fatalf("push addressed inbound %d email %q, want 60/mirrorpush@example.com", got.InboundId, got.Email)
+	}
+	if got.UsedUp != 500 || got.UsedDown != 600 || got.UsedBytes != 1100 {
+		t.Fatalf("push seed = up %d down %d bytes %d, want the hub's 500/600/1100", got.UsedUp, got.UsedDown, got.UsedBytes)
+	}
+	if !got.UpdateOnly {
+		t.Error("push is not UpdateOnly: a membership the node no longer holds must refuse, not be re-minted by a background poll")
+	}
+	if got.TotalGb != 2048 || got.ExpiryTime != 1700000000000 || got.Enable != nil {
+		t.Fatalf("push limits = total %d expiry %d enable %v, want the membership's own 2048/1700000000000/nil (raise counters only)", got.TotalGb, got.ExpiryTime, got.Enable)
+	}
+
+	// Converged: the ownership row now stands at the hub's figures (the pull
+	// wrote them there), so the next poll pushes nothing.
+	if err := db.Model(&model.NodeAccount{}).Where("email = ?", "mirrorpush@example.com").
+		Updates(map[string]any{"up": 500, "down": 600}).Error; err != nil {
+		t.Fatalf("converge ownership row: %v", err)
+	}
+	calls = nil
+	if err := svc.PushHubUsageToNodes(); err != nil {
+		t.Fatalf("push converged: %v", err)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("push calls after convergence = %d, want 0", len(calls))
+	}
+
+	// Reset window: the hub and the node were just zeroed by an explicit
+	// reset and are converging from below; the push must not resurrect the
+	// pre-reset hub figures onto the node.
+	if err := db.Model(&model.NodeAccount{}).Where("email = ?", "mirrorpush@example.com").
+		Updates(map[string]any{"up": 100, "down": 200}).Error; err != nil {
+		t.Fatalf("rewind ownership row: %v", err)
+	}
+	markNodeTrafficReset("mirrorpush@example.com")
+	calls = nil
+	if err := svc.PushHubUsageToNodes(); err != nil {
+		t.Fatalf("push in reset window: %v", err)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("push calls inside the reset window = %d, want 0", len(calls))
+	}
+}

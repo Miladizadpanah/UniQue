@@ -7380,6 +7380,9 @@ func seedNodeClientTraffic(db *gorm.DB, email string, seed xray.ClientTraffic, i
 				logger.Warning("raising seeded traffic for", email, "on inbound", inboundId, "failed:", serr)
 			}
 		}
+		// The breakdown mirrors the account row: raise this membership's
+		// split to the same seed so the two views cannot disagree.
+		raiseMembershipSeed(db, email, inboundId, seed.Up, seed.Down)
 		return
 	}
 	seed.InboundId = inboundId
@@ -7387,6 +7390,8 @@ func seedNodeClientTraffic(db *gorm.DB, email string, seed xray.ClientTraffic, i
 	if cerr := db.Create(&seed).Error; cerr != nil {
 		logger.Warning("seeding traffic for", email, "on inbound", inboundId, "failed:", cerr)
 	}
+	// The breakdown mirrors the account row (see the raise path above).
+	raiseMembershipSeed(db, email, inboundId, seed.Up, seed.Down)
 }
 
 // NodeAddClient mints one account on an enabled inbound through the node API.
@@ -7807,6 +7812,16 @@ func (s *InboundService) updateNodeClientLimits(inbound *model.Inbound, existing
 	}
 	if needRestart {
 		(&XrayService{}).SetToNeedRestart()
+	}
+	// A hub re-send may carry the account-wide usage the hub measured on
+	// its own inbounds (the mirror push, an edit, an adoption). Raise this
+	// panel's counters to it — raise-only, exactly like the create-path
+	// seed — so the destination shows the same consumption the hub shows
+	// instead of only what moved through this panel. No seed on the wire
+	// (older hubs, the Nodes-page provision box) is a no-op.
+	if seedUp, seedDown := req.UsedSplit(); seedUp > 0 || seedDown > 0 {
+		seedNodeClientTraffic(database.GetDB(), existing.Email,
+			xray.ClientTraffic{InboundId: 0, Email: existing.Email, Up: seedUp, Down: seedDown, Enable: true}, inbound.Id)
 	}
 	return existing, nil
 }

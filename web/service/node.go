@@ -1503,6 +1503,100 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 	return firstErr
 }
 
+// PushHubUsageToNodes mirrors the hub's account-wide usage onto every node
+// membership the hub owns, so the destination's clients page shows the same
+// consumption the hub shows — including bytes the customer burned on the
+// hub's own inbounds, which the node's core counters can never see.
+//
+// The pull (SyncNodeUsageToHub) only ever raises the hub row, so without
+// this push the numbers ratchet apart in one direction: a customer adopted
+// or provisioned onto a node after months of hub-side usage arrived there
+// at 0 B, and every later byte burned on the hub stayed invisible on the
+// node — "the destination shows 0 B / 50 GB, the hub shows 364 MB". The
+// push is the node API's raise-only seed: the destination lifts its
+// counters to the hub's measured totals per direction and never lowers
+// them, and the pull's monotonic floor keeps the hub consistent in the
+// other direction. One bounded POST per diverged membership per poll; a
+// converged membership costs nothing. Best effort like the pull: failures
+// are logged through the per-node throttle and retried next poll.
+//
+// The hub is the account authority in this federation (its edits already
+// overwrite the node's limits), so a usage reset done only on the
+// destination is re-raised here to the hub's figure; resets belong on the
+// hub, the only place that zeroes every membership at once
+// (ResetClientTrafficOnNodes). During that reset's window the pull writes
+// the node's absolute counters and the push stays out of the way.
+func (s *NodeService) PushHubUsageToNodes() error {
+	accounts, err := s.ListNodeAccountsAll()
+	if err != nil {
+		return err
+	}
+	if len(accounts) == 0 {
+		return nil
+	}
+	db := database.GetDB()
+	if db == nil {
+		return nil
+	}
+	nodes := make(map[int]*model.Node)
+	hubUsage := make(map[string][2]int64)
+	for i := range accounts {
+		na := &accounts[i]
+		if na.NodeId <= 0 || na.RemoteInboundId <= 0 {
+			continue
+		}
+		ek := accountKey(na.Email)
+		if ek == "" {
+			continue
+		}
+		usage, ok := hubUsage[ek]
+		if !ok {
+			var ct xray.ClientTraffic
+			if terr := db.Where("LOWER(TRIM(email)) = ?", ek).First(&ct).Error; terr == nil {
+				usage = [2]int64{ct.Up, ct.Down}
+			}
+			hubUsage[ek] = usage
+		}
+		if usage[0] <= na.Up && usage[1] <= na.Down {
+			continue // already mirrored (or the node is ahead on its own)
+		}
+		if nodeTrafficResetActive(ek) {
+			continue // an explicit hub reset is converging; do not resurrect
+		}
+		node, ok := nodes[na.NodeId]
+		if !ok {
+			n, gerr := s.Get(na.NodeId)
+			if gerr != nil || n == nil || !n.Enable {
+				nodes[na.NodeId] = nil
+				continue
+			}
+			node = n
+			nodes[na.NodeId] = n
+		}
+		if node == nil {
+			continue
+		}
+		// The membership's own current limits ride along unchanged, and
+		// Enable stays nil (keep the destination's): this call exists only
+		// to raise the counters, never to re-plan the account. UpdateOnly
+		// makes the destination refuse rather than mint if the account is
+		// no longer there — the pull/reconcile owns that fact, not us.
+		if _, serr := s.RemoteCreateClient(node, NodeClientCreate{
+			InboundId:  na.RemoteInboundId,
+			Email:      na.Email,
+			TotalGb:    na.TotalGB,
+			ExpiryTime: na.ExpiryTime,
+			UpdateOnly: true,
+			UsedUp:     usage[0],
+			UsedDown:   usage[1],
+			UsedBytes:  usage[0] + usage[1],
+		}); serr != nil {
+			logNodeRemoteWarning(node, "usage push", serr)
+		}
+	}
+	return nil
+}
+
 // The hub's in-memory liveness for accounts hosted on a node. The local xray
 // collector only sees the core on THIS panel, so without this a customer
 // connected through a node would read offline on the hub while their node
@@ -2658,6 +2752,19 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 			subId = strings.TrimSpace(acc.SubID)
 		}
 	}
+	// The account-wide usage the hub has measured on ITS inbounds. Every
+	// node write below carries it as a raise-only seed, so the destination's
+	// counters mirror the hub's total instead of starting (or staying) at
+	// zero for a customer who did most of their usage on the hub — the
+	// destination showed "0 B / 50 GB" for exactly such an account while
+	// the hub correctly showed the hundreds of MB already burned.
+	var seedUp, seedDown int64
+	if db := database.GetDB(); db != nil {
+		var ct xray.ClientTraffic
+		if terr := db.Where("LOWER(TRIM(email)) = ?", accountKey(email)).First(&ct).Error; terr == nil {
+			seedUp, seedDown = ct.Up, ct.Down
+		}
+	}
 	current, err := s.ListNodeAccountsByEmail(email)
 	if err != nil {
 		return err
@@ -2716,6 +2823,12 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 				// provision is not re-minted here, and the limits the hub
 				// just saved reach the node's own account row.
 				Plan: plan,
+				// The hub's measured usage rides along as a raise-only
+				// seed: an edit is also the moment the destination's
+				// counters catch up with the hub's total.
+				UsedUp:    seedUp,
+				UsedDown:  seedDown,
+				UsedBytes: seedUp + seedDown,
 				// UpdateOnly: this membership already exists, so the node may
 				// rewrite limits but must never (re)create the account when
 				// it is no longer there — see nodeClientAbsent below.
@@ -2838,6 +2951,28 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 				return serr
 			}
 			s.hubAccountForNode(c.Email, subId, c.TotalGB, c.ExpiryTime, c.Enable)
+			// Adopting links the destination's client but must not leave
+			// its counters at whatever they were (typically zero for a
+			// client just created there by hand): raise them to the hub's
+			// measured usage. The re-send carries the client's OWN current
+			// limits, so nothing about the adopted account changes but the
+			// counters. Best effort — the membership is linked either way,
+			// and the periodic push (PushHubUsageToNodes) retries next poll.
+			if seedUp > 0 || seedDown > 0 {
+				if _, serr := s.RemoteCreateClient(node, NodeClientCreate{
+					InboundId:  r.RemoteInboundId,
+					Email:      c.Email,
+					TotalGb:    c.TotalGB,
+					ExpiryTime: c.ExpiryTime,
+					Enable:     &c.Enable,
+					UpdateOnly: true,
+					UsedUp:     seedUp,
+					UsedDown:   seedDown,
+					UsedBytes:  seedUp + seedDown,
+				}); serr != nil {
+					logger.Warning("node", node.Name, "adopted client", c.Email, "usage seed:", serr)
+				}
+			}
 			adopted = true
 			break
 		}
@@ -2848,13 +2983,6 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 		// the hub's measured usage as the seed so the destination's
 		// counters continue from where the customer left off instead of
 		// restarting at zero.
-		var seedUp, seedDown int64
-		if db := database.GetDB(); db != nil {
-			var ct xray.ClientTraffic
-			if terr := db.Where("LOWER(TRIM(email)) = ?", accountKey(email)).First(&ct).Error; terr == nil {
-				seedUp, seedDown = ct.Up, ct.Down
-			}
-		}
 		res, cerr := s.RemoteCreateClient(node, NodeClientCreate{
 			InboundId:  r.RemoteInboundId,
 			Email:      email,

@@ -424,23 +424,25 @@
         // it lands; the silent refresh below keeps data fresh.
         const watchdog = setTimeout(() => { this.spinning = false; }, 10000);
         try {
-          // Both halves in PARALLEL. They used to be sequential — rows
-          // first, inbox after — so one slow /list also buried the
-          // approval inbox behind it (and behind mounted's awaited load,
-          // which delayed the silent refresh too): on a struggling
-          // destination the page sat looking dead with requests that had
-          // long since arrived never rendered. Each half now loads and
-          // fails on its own clock.
+          // The inbox loads in the BACKGROUND and never gates anything:
+          // awaiting it beside the rows (even in parallel) kept the
+          // spinner alive until BOTH halves settled, so a slow /requests
+          // on a destination panel spun over an already-rendered tunnel
+          // table for the full watchdog window on every visit — "the
+          // page is stuck" with perfectly good data underneath. The
+          // spinner belongs to the rows half alone; the inbox swaps in
+          // whenever it lands and the silent interval keeps it fresh.
           //
           // Hard-capped at 12s regardless: the watchdog clears the
-          // SPINNER at 10s, but if the underlying requests never settle
+          // SPINNER at 10s, but if the underlying request never settles
           // (wedged panel endpoint, hung connection), this load must
           // still finish — _loading released, Refresh usable again —
           // instead of the page sitting in a loading state that only a
-          // reload escapes. Halves that land late still update the page
-          // when they arrive.
+          // reload escapes. A rows half that lands late still updates
+          // the page when it arrives.
+          this.loadRequests();
           await Promise.race([
-            Promise.allSettled([this.loadRows(), this.loadRequests()]),
+            this.loadRows().catch(() => {}),
             new Promise(res => setTimeout(res, 12000)),
           ]);
         } finally {

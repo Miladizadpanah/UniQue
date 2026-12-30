@@ -399,12 +399,21 @@
       },
       async load() {
         this.spinning = true;
+        // Watchdog: the spinner must never outlive ~10s, whatever a
+        // request does (queued behind a saturated connection pool,
+        // trickling, aborted late). The rows half still lands whenever
+        // it lands; the silent refresh below keeps data fresh.
+        const watchdog = setTimeout(() => { this.spinning = false; }, 10000);
         try {
           await this.loadRows();
-          await this.loadRequests();
         } finally {
+          clearTimeout(watchdog);
           this.spinning = false;
         }
+        // The approval inbox loads independently in the background: a
+        // wedged /requests must never pin the tunnel table (already
+        // rendered above) behind the spinner or grey out its buttons.
+        this.loadRequests();
       },
       // Each half loads independently and WITH a timeout: HttpUtil/axios
       // has no default timeout, so one wedged endpoint (panel mid-restart,

@@ -3,12 +3,13 @@
 
 {{ template "page/body_start" .}}
 {{ template "page/shell_start" . }}
-<a-spin :spinning="spinning" :delay="300" tip='{{ i18n "loading"}}' size="large">
-  <transition name="list" appear>
-    <a-row :gutter="[16, 16]" :style="{ margin: 0 }">
-
-      <!-- Header -->
-      <a-col :span="24">
+<!-- Header (Add Tunnel / Refresh) lives OUTSIDE the spinner on purpose:
+     loading one section must never disable creating or refreshing
+     tunnels. The spinner covers only the inbox + tunnel cards below,
+     and each of those loads and fails independently. -->
+<transition name="list" appear>
+  <a-row :gutter="[16, 16]" :style="{ margin: 0 }">
+    <a-col :span="24">
         <a-card hoverable>
           <a-row type="flex" justify="space-between" align="middle" :gutter="[8,8]">
             <a-col>
@@ -18,24 +19,32 @@
             <a-col>
               <a-space>
                 <a-button type="primary" icon="plus" @click="openAdd()">{{ i18n "pages.tunnels.add" }}</a-button>
-                <a-button icon="sync" :loading="refreshing" @click="load">{{ i18n "pages.tunnels.refresh" }}</a-button>
+                <a-button icon="sync" :loading="refreshing" @click="refresh">{{ i18n "pages.tunnels.refresh" }}</a-button>
               </a-space>
             </a-col>
           </a-row>
         </a-card>
       </a-col>
+    </a-row>
+  </transition>
+  <a-spin :spinning="spinning" :delay="300" tip='{{ i18n "loading"}}' size="large">
+    <a-row :gutter="[16, 16]" :style="{ margin: 0 }">
 
       <!-- Incoming tunnel requests: the approval inbox for THIS panel as the
            DESTINATION. A peer panel asked (through the token-gated node API)
            to open a tunnel to us; approving creates the server-role half here
            and starts it, so the peer's next dial completes. Pending first. -->
-      <a-col :span="24" v-if="requests.length">
+      <a-col :span="24" v-if="requests.length || requestsError">
         <div class="bo-tile" :style="{ padding: 'var(--sp-4)' }">
           <div class="bo-tile-head">
             <div class="bo-tile-title">
               [[ labels.requests ]]
               <span class="bo-tile-meta">[[ pendingCount ]]</span>
             </div>
+          </div>
+          <div v-if="requestsError && !requests.length" :style="{ color: 'var(--error)', padding: 'var(--sp-3) 0' }">
+            [[ labels.requestsError ]][[ requestsError ? ': ' + requestsError : '' ]]
+            <a-button size="small" @click="loadRequests" :style="{ marginLeft: '8px' }">{{ i18n "pages.tunnels.refresh" }}</a-button>
           </div>
           <article v-for="req in requests" :key="req.id" class="bo-node-card"
             :style="{ marginTop: '12px', borderColor: req.status === 'pending' ? 'var(--warn, #e6a23c)' : undefined }">
@@ -154,10 +163,8 @@
           </div>
         </div>
       </a-col>
-
     </a-row>
-  </transition>
-</a-spin>
+  </a-spin>
 
 <!-- Add / edit tunnel. The wizard's common case is: name + role + transport +
      the peer's address + the shared token + the forwarded ports. The token
@@ -335,6 +342,7 @@
       genTok: false,
       rows: [],
       requests: [],
+      requestsError: '',
       modal: this.blankModal(),
       ltModal: { visible: false, result: null },
       healthModal: { visible: false, loading: false, events: [] },
@@ -376,6 +384,7 @@
         reverse: '{{ i18n "pages.tunnels.reverse" }}',
         speed: '{{ i18n "pages.tunnels.speed" }}',
         requests: '{{ i18n "pages.tunnels.requests" }}',
+        requestsError: '{{ i18n "pages.tunnels.requestsError" }}',
         approve: '{{ i18n "pages.tunnels.approve" }}',
         deny: '{{ i18n "pages.tunnels.deny" }}',
         requested: '{{ i18n "pages.tunnels.requested" }}',
@@ -426,10 +435,31 @@
       },
       async loadRequests() {
         // The approval inbox: the peer panels' tunnel requests aimed at
-        // this panel. A failure (older binary, panel restarting) simply
-        // leaves the previous inbox in place.
+        // this panel. A failure (older binary, panel restarting) keeps
+        // the previous inbox AND surfaces itself (requestsError + retry
+        // in the card) — silently showing an empty inbox while a peer
+        // waits for approval is how requests got "lost" in production.
         const reqMsg = await HttpUtil.get('/panel/api/tunnels/requests', null, { timeout: 15000 });
-        if (reqMsg && reqMsg.success) this.requests = reqMsg.obj || [];
+        if (reqMsg && reqMsg.success) {
+          this.requests = reqMsg.obj || [];
+          this.requestsError = '';
+        } else {
+          this.requestsError = (reqMsg && reqMsg.msg) || 'HTTP error';
+        }
+      },
+      async refresh() {
+        if (this.refreshing) return;
+        this.refreshing = true;
+        try {
+          // Re-ask peer approvals that never settled (peer was down or
+          // restarting when the tunnel was saved, so the request never
+          // landed or its poll died). Deduped server-side; fire-and-forget
+          // so a slow backend never blocks the reload below.
+          HttpUtil.post('/panel/api/tunnels/reask', {}, { timeout: 8000 });
+          await this.load();
+        } finally {
+          this.refreshing = false;
+        }
       },
       // decide is the destination operator's call on one incoming request.
       // Approving creates the server half HERE and starts it; the requester's

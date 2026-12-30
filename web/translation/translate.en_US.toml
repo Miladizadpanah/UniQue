@@ -863,7 +863,7 @@
 
 "nodesSection" = "Remote nodes"
 "nodeLabel" = "Node"
-"nodeMemberHint" = "Ticked node inbounds are created on that node, and the client's traffic exits through it"
+"nodeMemberHint" = "Ticked node inbounds are created on that node if the client is not there yet, and the client's traffic exits through it"
 "nodeSyncPartial" = "Local account saved; the node memberships could not be synced. Press OK to retry the node part only."
 "nodeStateReady" = "Connected"
 "nodeStateEmpty" = "No usable inbound"

@@ -350,7 +350,7 @@
              let OK retry ONLY the node sync (the local account already exists). -->
         <a-alert v-if="clientMembershipModal.nodeSyncError" type="error" show-icon
           :style="{ marginTop: '12px' }"
-          message='[[ clientMembershipModal.nodeSyncError ]]'
+          :message="clientMembershipModal.nodeSyncError"
           description='{{ i18n "pages.clients.nodeSyncPartial" }}'></a-alert>
       </template>
       <!-- Credentials: field-first, because the account stores ONE of each and

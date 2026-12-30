@@ -2776,15 +2776,30 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 		if !node.PairingApproved {
 			return common.NewError("node", node.Name, "has not approved this panel's connection request")
 		}
-		// Adopt-only, for EVERY protocol: ticking a node inbound LINKS this
-		// account to the client the destination already has on that inbound.
-		// The hub never creates a same-named client on the destination as a
-		// side effect of adding a node — the node's job is the connection,
-		// not provisioning — and the old minting path is what rewrote the
-		// customer's credential and seeded fresh counters that then pulled
-		// the hub's traffic back to zero. When the client is not there, the
-		// error says so and names the fix; creating it on the node panel is
-		// the node operator's own act.
+		// Ticking a node inbound is the operator's explicit "attach this
+		// account here" act, and the client form promises exactly that
+		// ("ticked node inbounds are created on that node"). So: adopt
+		// the client when the destination already has one (an account the
+		// node operator created keeps its own credential and plan), and
+		// when it has none, provision one through the node's own API.
+		//
+		// Provisioning here is safe in a way the pre-v3.2 minting was not:
+		// the request carries the hub's plan (its credential verbatim, so
+		// the two sides hold the same login) and the account's measured
+		// usage as a raise-only seed (so the destination's counters start
+		// where the customer left off, never at a fresh zero), and the
+		// destination itself is idempotent — an email it already holds
+		// takes the limits-update path and keeps its credential (see
+		// InboundService.NodeAddClient). The hub's usage sweep is
+		// owned-only and monotonic, so a node counter can never drag the
+		// account-wide row back down either.
+		//
+		// This covers only the FIRST attachment (no ownership row yet).
+		// An existing membership stays UpdateOnly above: an ordinary edit
+		// must not resurrect an account the node operator deleted there.
+		// A protocol the node API cannot mint (wireguard and friends)
+		// still refuses below with instructions to create the client on
+		// the node panel first.
 		inbounds, ierr := s.RemoteInbounds(node)
 		if ierr != nil {
 			return fmt.Errorf("node %s: %v", node.Name, ierr)
@@ -2826,10 +2841,64 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 			adopted = true
 			break
 		}
-		if !adopted {
-			return fmt.Errorf("node %s: inbound %d (%s) has no client %q; create the client on the node panel first, then tick this inbound to link it (adding a node never creates a client on the destination)",
-				node.Name, r.RemoteInboundId, remoteInbound.Protocol, email)
+		if adopted {
+			continue
 		}
+		// Not there yet: provision it (see the comment above), carrying
+		// the hub's measured usage as the seed so the destination's
+		// counters continue from where the customer left off instead of
+		// restarting at zero.
+		var seedUp, seedDown int64
+		if db := database.GetDB(); db != nil {
+			var ct xray.ClientTraffic
+			if terr := db.Where("LOWER(TRIM(email)) = ?", accountKey(email)).First(&ct).Error; terr == nil {
+				seedUp, seedDown = ct.Up, ct.Down
+			}
+		}
+		res, cerr := s.RemoteCreateClient(node, NodeClientCreate{
+			InboundId:  r.RemoteInboundId,
+			Email:      email,
+			TotalGb:    totalGb,
+			ExpiryTime: expiryTime,
+			Enable:     &enable,
+			Plan:       plan,
+			UsedUp:     seedUp,
+			UsedDown:   seedDown,
+			UsedBytes:  seedUp + seedDown,
+		})
+		if cerr != nil {
+			// A protocol the node API cannot mint (no mintable
+			// credential) can only be attached when the destination
+			// already has the account: say so plainly instead of
+			// leaking the minting refusal.
+			if strings.Contains(strings.ToLower(cerr.Error()), "cannot be provisioned over the node api") {
+				return fmt.Errorf("node %s: inbound %d (%s) has no client %q, and this protocol cannot be created over the node connection; create the client on the node panel first, then tick this inbound to link it",
+					node.Name, r.RemoteInboundId, remoteInbound.Protocol, email)
+			}
+			return fmt.Errorf("node %s: %v", node.Name, cerr)
+		}
+		if res == nil {
+			return fmt.Errorf("node %s: the node answered without provisioning the account", node.Name)
+		}
+		snapshotInbound := res.Inbound
+		if snapshotInbound.Id == 0 {
+			snapshotInbound = *remoteInbound
+		}
+		snapshot, _ := json.Marshal(&snapshotInbound)
+		na := &model.NodeAccount{
+			NodeId:          node.Id,
+			RemoteInboundId: r.RemoteInboundId,
+			Email:           email,
+			ClientId:        res.Client.ID,
+			SubId:           subId,
+			TotalGB:         totalGb,
+			ExpiryTime:      expiryTime,
+			InboundSnapshot: string(snapshot),
+		}
+		if _, serr := s.SaveNodeAccount(na); serr != nil {
+			return serr
+		}
+		s.hubAccountForNode(email, subId, totalGb, expiryTime, enable)
 		continue
 	}
 

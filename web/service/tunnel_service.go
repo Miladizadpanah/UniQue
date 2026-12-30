@@ -795,7 +795,18 @@ func isValidTunnelToken(tok string) bool {
 // Best effort on purpose: a peer that is not a registered node (no token) or
 // an unreachable one records the state on the row instead of erroring the
 // save — the operator can still wire both halves by hand as before.
+// approvalInFlight dedupes concurrent approval handshakes per
+// (row, token, peer endpoint): boot re-ask, a manual Refresh and a re-save
+// must not spawn competing polls for the same row. A changed token or peer
+// endpoint is a new attempt and is not blocked by the old key.
+var approvalInFlight sync.Map
+
 func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
+	key := fmt.Sprintf("%d|%s|%s:%d", t.Id, t.Token, t.ServerAddr.Host, t.ServerAddr.Port)
+	if _, dup := approvalInFlight.LoadOrStore(key, true); dup {
+		return
+	}
+	defer approvalInFlight.Delete(key)
 	state := TunnelReqPending
 	// The peer panel is AUTO-DETECTED from the tunnel's peer host (and
 	// cached on the row), authenticated with the tunnel's own shared token.

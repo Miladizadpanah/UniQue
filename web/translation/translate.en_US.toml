@@ -2075,6 +2075,7 @@
 "speed" = "Throughput"
 "delConfirm" = "Delete this tunnel? Both sides lose the link until it is re-created."
 "requests" = "Incoming tunnel requests"
+"requestsError" = "Incoming requests could not be loaded"
 "approve" = "Approve"
 "deny" = "Deny"
 "requested" = "Requested"

@@ -56,6 +56,10 @@ func (a *TunnelController) initRouter(g *gin.RouterGroup) {
 	// Approving creates the server-role half here and starts it.
 	api.GET("/requests", a.listRequests)
 	api.POST("/requests/:id/decide", a.decideRequest)
+	// Manual re-ask: the Refresh button retries approvals that never
+	// settled (peer down at save time, poll lost on restart). Deduped
+	// server-side per row, so hammering Refresh cannot pile up polls.
+	api.POST("/reask", a.reask)
 }
 
 // page renders the tunnel dashboard.
@@ -224,6 +228,15 @@ func (a *TunnelController) decideRequest(c *gin.Context) {
 		return
 	}
 	jsonObj(c, req, nil)
+}
+
+// reask re-runs the approval handshake for every enabled tunnel whose last
+// attempt never settled. The polls themselves run in background goroutines
+// (deduped per row in the service), so this answers immediately and the
+// page reload that follows shows the fresh states as they land.
+func (a *TunnelController) reask(c *gin.Context) {
+	a.tunnelService.ReaskPendingApprovals()
+	jsonObj(c, gin.H{"reasked": true}, nil)
 }
 
 // health returns one tunnel's recent state transitions, newest first: the

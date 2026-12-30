@@ -71,18 +71,22 @@ const (
 
 const (
 	// bhPoolTarget is how many idle data connections the client keeps
-	// warm. Upstream sizes its pool adaptively; four is the steady-state
-	// size its normal profile converges to, and the server's Chan
-	// requests top it up on demand regardless.
-	bhPoolTarget = 4
+	// warm. Upstream's default connection_pool is 8 (its steady-state
+	// profile); four starved concurrent clients on connect bursts.
+	bhPoolTarget = 8
 	// bhChanBuffer bounds queued pool connections on the server.
 	bhChanBuffer = 256
 	// bhHandshakeTO matches upstream's server-side handshake deadline
 	// (with headroom for slow links; a wrong token still dies here).
 	bhHandshakeTO = 5 * time.Second
 	bhDialTO      = 10 * time.Second
-	// bhHeartbeat is upstream's default control heartbeat interval.
-	bhHeartbeat = 40 * time.Second
+	// bhHeartbeat is the control-channel heartbeat cadence. Upstream
+	// defaults to 40s, but that outlives a sane stall cutoff: with the
+	// watchdog marking links silent past 45s, a 40s beat false-stalls
+	// every idle bh tunnel. 15s matches the native engine's keepalive
+	// and still leaves three beats of grace. The byte itself is
+	// unchanged, so stock BackHaul peers interoperate at any cadence.
+	bhHeartbeat = 15 * time.Second
 	// bhUDPIdle closes a server-side UDP session after this much silence.
 	bhUDPIdle = 2 * time.Minute
 	// bhMaxCtrlFrame caps a control/announce frame. Addresses and the
@@ -399,6 +403,10 @@ func (s *bhServer) controlReader(c net.Conn) {
 		if _, err := io.ReadFull(c, one[:]); err != nil {
 			return
 		}
+		// Any control byte (heartbeat, Chan request) is proof of life:
+		// stamp it, or an idle-but-healthy link false-stalls on the
+		// server half while the pool sits full and silent.
+		atomic.StoreInt64(&s.h.lastByte, time.Now().UnixNano())
 		if one[0] == bhSGClosed {
 			return
 		}

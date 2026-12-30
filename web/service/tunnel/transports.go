@@ -416,6 +416,16 @@ func quicListen(bindAddr string) (net.Listener, error) {
 func muxConfig() *smux.Config {
 	cfg := smux.DefaultConfig()
 	cfg.Version = 2
+	// Lossy-route tuning. smux defaults (10s ping / 30s timeout) drop
+	// the session after ~30s without a ping answer — on a throttled or
+	// jittery Iran<->abroad path that reads as constant flap/reconnect
+	// cycling. BackHaul runs 20s/40s; we run 15s/90s: pings stay cheap,
+	// a bad minute no longer tears the tunnel down, and the panel
+	// watchdog's stall-restart still catches a genuinely wedged link.
+	// These are local settings — each end pings and times out by its
+	// own config — so stock BackHaul peers interoperate unchanged.
+	cfg.KeepAliveInterval = 15 * time.Second
+	cfg.KeepAliveTimeout = 90 * time.Second
 	return cfg
 }
 

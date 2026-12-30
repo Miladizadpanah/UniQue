@@ -546,17 +546,24 @@ func resolveBackend(t *model.TunnelPair, port uint32) string {
 	return ""
 }
 
-// sortPorts returns the map's rows deduped by Local port in ascending order,
-// so a restart rebinds the same local listeners in the same order.
+// sortPorts returns the map's rows deduped by (Local, UDP) in ascending
+// order, so a restart rebinds the same local listeners in the same
+// order. TCP and UDP on one port are independent listeners; deduping by
+// Local alone silently dropped the second protocol's listener.
 func sortPorts(t *model.TunnelPair) []model.TunnelPortMap {
 	maps, _ := t.ForwardedPortsJSON()
-	seen := map[int]bool{}
+	type portKey struct {
+		local int
+		udp   bool
+	}
+	seen := map[portKey]bool{}
 	out := make([]model.TunnelPortMap, 0, len(maps))
 	for _, m := range maps {
-		if seen[m.Local] {
+		k := portKey{m.Local, m.UDP}
+		if seen[k] {
 			continue
 		}
-		seen[m.Local] = true
+		seen[k] = true
 		out = append(out, m)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Local < out[j].Local })

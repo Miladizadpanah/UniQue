@@ -169,6 +169,13 @@ func (s *TunnelService) saveInternal(t *model.TunnelPair, startNow bool) (*model
 				logger.Warning("tunnel", t.Name, "saved but could not start:", err)
 			}
 		}
+		// Push the forwarded-port spec toward the peer half too (retried
+		// in the background): if its half already exists — this side was
+		// deleted and re-created, say — its listeners converge without
+		// waiting for a fresh approval round.
+		if maps, merr := t.ForwardedPortsJSON(); merr == nil && len(maps) > 0 {
+			go s.pushTunnelPortDeltaAsync(t, maps, nil)
+		}
 		// A client half is only complete when the peer panel accepts it: ask
 		// for that approval in the background (the save must not block on the
 		// peer), and keep the row's peer_request_state current so the
@@ -242,6 +249,17 @@ func (s *TunnelService) saveInternal(t *model.TunnelPair, startNow bool) (*model
 					"last_error": t.LastError,
 				})
 				logger.Warning("tunnel", t.Name, "updated but could not restart:", err)
+			}
+		}
+		// Forwarded-port changes apply on the peer half immediately
+		// (control channel first, peer HTTP fallback, retried in the
+		// background): editing this tunnel's ports must never wait for
+		// a re-approval round-trip to reach the destination.
+		{
+			oldMaps, _ := existing.ForwardedPortsJSON()
+			newMaps, _ := t.ForwardedPortsJSON()
+			if up, rm := tunnelPortDelta(oldMaps, newMaps); len(up) > 0 || len(rm) > 0 {
+				go s.pushTunnelPortDeltaAsync(t, up, rm)
 			}
 		}
 		// An edit also re-opens the peer-approval handshake: the row may name
@@ -370,15 +388,22 @@ func validateForwardedPorts(t *model.TunnelPair, ignorePorts map[int]struct{}) e
 	if err != nil {
 		return fmt.Errorf("forwarded ports are not valid: %w", err)
 	}
-	seen := make(map[int]struct{}, len(maps))
+	seen := make(map[string]struct{}, len(maps))
 	for _, m := range maps {
 		if m.Local <= 0 || m.Local > 65535 {
 			return fmt.Errorf("forwarded port must be 1-65535, got %d", m.Local)
 		}
-		if _, dup := seen[m.Local]; dup {
-			return fmt.Errorf("forwarded port %d is listed twice", m.Local)
+		// Identity is (Local, UDP): TCP and UDP on the same port are
+		// independent forwards and coexist (BackHaul accept_udp style).
+		proto := "tcp"
+		if m.UDP {
+			proto = "udp"
 		}
-		seen[m.Local] = struct{}{}
+		key := fmt.Sprintf("%d|%s", m.Local, proto)
+		if _, dup := seen[key]; dup {
+			return fmt.Errorf("forwarded port %d (%s) is listed twice", m.Local, proto)
+		}
+		seen[key] = struct{}{}
 	}
 	// Bind the whole set at once, then release it: checking one port at a time
 	// would let a map with two identical-but-distinct bindings slip through,
@@ -1065,14 +1090,16 @@ func routedInbound(ib *model.Inbound) bool {
 	return ib != nil && ib.TunnelRouteId > 0 && ib.TunnelRoutePort > 0
 }
 
-// mergeTunnelPortMaps applies upserts (by Local, incoming wins) and removes
-// (Local AND Backend must both match — a remove only ever deletes a row the
-// remover itself owns) to a map list, preserving order.
+// mergeTunnelPortMaps applies upserts (by Local+UDP, incoming wins) and
+// removes (Local+UDP AND Backend must all match — a remove only ever
+// deletes a row the remover itself owns) to a map list, preserving
+// order. TCP and UDP rows on one Local port are independent: an upsert
+// for the UDP twin must never clobber the TCP row (or vice versa).
 func mergeTunnelPortMaps(existing, upserts, removes []model.TunnelPortMap) []model.TunnelPortMap {
 	out := append([]model.TunnelPortMap(nil), existing...)
 	for _, r := range removes {
 		for i := range out {
-			if out[i].Local == r.Local && out[i].Backend == r.Backend {
+			if out[i].Local == r.Local && out[i].UDP == r.UDP && out[i].Backend == r.Backend {
 				out = append(out[:i], out[i+1:]...)
 				break
 			}
@@ -1081,7 +1108,7 @@ func mergeTunnelPortMaps(existing, upserts, removes []model.TunnelPortMap) []mod
 	for _, u := range upserts {
 		found := false
 		for i := range out {
-			if out[i].Local == u.Local {
+			if out[i].Local == u.Local && out[i].UDP == u.UDP {
 				out[i] = u
 				found = true
 				break
@@ -1092,6 +1119,32 @@ func mergeTunnelPortMaps(existing, upserts, removes []model.TunnelPortMap) []mod
 		}
 	}
 	return out
+}
+
+// tunnelPortDelta computes the upserts/removes that turn oldMaps into
+// newMaps, for pushing a tunnel edit to the peer half. Identity is
+// (Local, UDP); a backend change on an existing identity is an upsert, a
+// vanished identity is a remove carrying its OLD backend (the peer merge
+// only deletes rows the remover provably owns).
+func tunnelPortDelta(oldMaps, newMaps []model.TunnelPortMap) (upserts, removes []model.TunnelPortMap) {
+	key := func(m model.TunnelPortMap) string { return fmt.Sprintf("%d|%t", m.Local, m.UDP) }
+	oldByKey := make(map[string]model.TunnelPortMap, len(oldMaps))
+	for _, m := range oldMaps {
+		oldByKey[key(m)] = m
+	}
+	newKeys := make(map[string]struct{}, len(newMaps))
+	for _, m := range newMaps {
+		newKeys[key(m)] = struct{}{}
+		if old, ok := oldByKey[key(m)]; !ok || old.Backend != m.Backend {
+			upserts = append(upserts, m)
+		}
+	}
+	for _, m := range oldMaps {
+		if _, ok := newKeys[key(m)]; !ok {
+			removes = append(removes, m)
+		}
+	}
+	return upserts, removes
 }
 
 func tunnelPortMapsEqual(a, b []model.TunnelPortMap) bool {
@@ -1224,14 +1277,38 @@ func (s *TunnelService) SyncInboundTunnelRoute(prev, cur *model.Inbound) {
 	}
 
 	for _, d := range deltas {
-		s.pushTunnelPortDelta(d.tunnel, d.upserts, d.removes)
+		go s.pushTunnelPortDeltaAsync(d.tunnel, d.upserts, d.removes)
 	}
 }
 
-// pushTunnelPortDelta tells the peer panel to apply the same port-map delta
-// to its half, so its listener binds routePort too. Best effort: the peer
-// converges on the next approval re-ask regardless (DecideTunnelRequest
-// merges the requester's maps), and a failure is logged either way.
+// pushTunnelPortDeltaAsync applies a port-map delta to the peer half with
+// retries: over the live control channel when the link is up, else the
+// peer HTTP API, re-probing the peer panel between attempts. A peer that
+// is down, restarting, or still handshaking must not lose the delta just
+// because the edit happened first — that gap is exactly why port edits
+// used to sit unapplied on the destination until a re-approval. Bounded
+// (30 attempts x 20s); the approval re-ask convergence remains the
+// backstop beyond that.
+func (s *TunnelService) pushTunnelPortDeltaAsync(t *model.TunnelPair, upserts, removes []model.TunnelPortMap) {
+	if len(upserts) == 0 && len(removes) == 0 {
+		return
+	}
+	for attempt := 0; attempt < 30; attempt++ {
+		if attempt > 0 {
+			time.Sleep(20 * time.Second)
+		}
+		if s.pushTunnelPortDelta(t, upserts, removes) {
+			return
+		}
+	}
+	logger.Warning("tunnel", t.Name, ": port-map delta did not reach the peer panel after retries (it converges on the next approval re-ask)")
+}
+
+// pushTunnelPortDelta tells the peer panel to apply a port-map delta to
+// its half, so its listener binds the same ports. Reports whether the
+// delta landed. Best effort per attempt: the caller (the async retry
+// loop above, or the inbound-route sync) owns patience; convergence on
+// the next approval re-ask remains the backstop.
 //
 // Direction matters (BackPack semantics): on a Reverse tunnel the abroad
 // end is the DIALING client and must never accept inbound connections —
@@ -1239,14 +1316,14 @@ func (s *TunnelService) SyncInboundTunnelRoute(prev, cur *model.Inbound) {
 // tunnel both panels already accept the peer's dials, so the channel works
 // there too. The HTTP push below is only the fallback for a link that is
 // not up yet.
-func (s *TunnelService) pushTunnelPortDelta(t *model.TunnelPair, upserts, removes []model.TunnelPortMap) {
+func (s *TunnelService) pushTunnelPortDelta(t *model.TunnelPair, upserts, removes []model.TunnelPortMap) bool {
 	if tunnel.DefaultManager().SendPortDelta(t.Id, upserts, removes) {
 		logger.Info("tunnel", t.Name, ": port-map delta sent over control channel")
-		return
+		return true
 	}
 	peer := s.discoverTunnelPeer(t)
 	if peer == nil {
-		return
+		return false
 	}
 	body := map[string]any{
 		"name":    t.Name,
@@ -1256,7 +1333,9 @@ func (s *TunnelService) pushTunnelPortDelta(t *model.TunnelPair, upserts, remove
 	}
 	if err := tunnelPeerRoundTrip(peer, "POST", tunnelPeerPortsPath, body, nil); err != nil {
 		logger.Warning("tunnel", t.Name, ": peer", peer.Label, "port-map sync failed:", err)
+		return false
 	}
+	return true
 }
 
 // applyRemotePortDelta is the receiving half of a control-channel port

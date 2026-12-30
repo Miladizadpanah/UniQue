@@ -4019,6 +4019,14 @@ func (s *InboundService) addClientTraffic(tx *gorm.DB, traffics []*xray.ClientTr
 	// away: the bytes were collected, the source counter was reset, and nobody was charged.
 	// Callers that must not double-report the same bytes de-duplicate before they get here
 	// (see the relay handling in web/job/xray_traffic_job.go).
+	// Per-row billed/raw sums for the atomic write at the end of this tick:
+	// persisting them as increments (up = up + ?) instead of Saving the
+	// in-memory rows means a hub usage seed landing between this tick's read
+	// and write is raised-from, never overwritten by this tick's stale copy.
+	billedUpByRow := make([]int64, len(dbClientTraffics))
+	billedDownByRow := make([]int64, len(dbClientTraffics))
+	rawByRow := make([]int64, len(dbClientTraffics))
+
 	for dbTraffic_index := range dbClientTraffics {
 		moved := int64(0)
 		for traffic_index := range traffics {
@@ -4052,6 +4060,9 @@ func (s *InboundService) addClientTraffic(tx *gorm.DB, traffics []*xray.ClientTr
 				)
 				dbClientTraffics[dbTraffic_index].Up += billedUp
 				dbClientTraffics[dbTraffic_index].Down += billedDown
+				billedUpByRow[dbTraffic_index] += billedUp
+				billedDownByRow[dbTraffic_index] += billedDown
+				rawByRow[dbTraffic_index] += rawUp + rawDown
 				// AllTime stays raw: it's the lifetime record of bytes actually moved,
 				// and survives the resets that up/down don't.
 				dbClientTraffics[dbTraffic_index].AllTime += (rawUp + rawDown)
@@ -4095,9 +4106,26 @@ func (s *InboundService) addClientTraffic(tx *gorm.DB, traffics []*xray.ClientTr
 		p.SetOnlineMemberships(onlineMemberships)
 	}
 
-	err = tx.Save(dbClientTraffics).Error
-	if err != nil {
-		logger.Warning("AddClientTraffic update data ", err)
+	// Persist this tick as atomic increments, not a whole-row Save of the
+	// copies read at the top of the tick. A hub usage seed (or any other
+	// writer) landing between that read and this write raised the counters
+	// in the database; Saving the stale in-memory rows silently reverted
+	// the raise, which is how a destination could show 8 MB forever while
+	// the hub pushed its 761 MB every poll. Increments compose with the
+	// seed in either order. The non-counter fields the tick owns outright
+	// (liveness stamp, a converted expiry) still write absolutely.
+	for i := range dbClientTraffics {
+		row := dbClientTraffics[i]
+		if uerr := tx.Model(&xray.ClientTraffic{}).Where("id = ?", row.Id).
+			Updates(map[string]any{
+				"up":          gorm.Expr("up + ?", billedUpByRow[i]),
+				"down":        gorm.Expr("down + ?", billedDownByRow[i]),
+				"all_time":    gorm.Expr("COALESCE(all_time, 0) + ?", rawByRow[i]),
+				"last_online": row.LastOnline,
+				"expiry_time": row.ExpiryTime,
+			}).Error; uerr != nil {
+			logger.Warning("AddClientTraffic update data ", uerr)
+		}
 	}
 
 	// After the authoritative row, and never gating it: this is the display split,
@@ -7359,27 +7387,32 @@ func (s *InboundService) applyPlanCredential(inbound *model.Inbound, client *mod
 // is recorded only on a newly created row.
 func seedNodeClientTraffic(db *gorm.DB, email string, seed xray.ClientTraffic, inboundId int) {
 	key := strings.ToLower(strings.TrimSpace(email))
-	var ct xray.ClientTraffic
-	err := db.Where("LOWER(TRIM(email)) = ?", key).First(&ct).Error
-	if err == nil {
-		changed := false
-		if seed.Up > ct.Up {
-			ct.Up = seed.Up
-			changed = true
-		}
-		if seed.Down > ct.Down {
-			ct.Down = seed.Down
-			changed = true
-		}
-		if ct.Up+ct.Down > ct.AllTime {
-			ct.AllTime = ct.Up + ct.Down
-			changed = true
-		}
-		if changed {
-			if serr := db.Save(&ct).Error; serr != nil {
-				logger.Warning("raising seeded traffic for", email, "on inbound", inboundId, "failed:", serr)
-			}
-		}
+	// One conditional UPDATE, never read-modify-Save: the traffic collector
+	// rewrites this row from its own in-memory copy every tick, so a seed
+	// applied by read-then-Save could land between the collector's read and
+	// its Save and be overwritten by the collector's stale copy — the hub
+	// pushed the same seed every poll and the destination kept showing its
+	// local-only figure. Raising inside a single statement (each direction
+	// independently, all_time to the raised sum) makes the seed atomic
+	// against that tick: whatever the collector adds afterwards lands on
+	// top of the raised counters instead of replacing them.
+	raisedUp := "CASE WHEN up < ? THEN ? ELSE up END"
+	raisedDown := "CASE WHEN down < ? THEN ? ELSE down END"
+	res := db.Model(&xray.ClientTraffic{}).
+		Where("LOWER(TRIM(email)) = ?", key).
+		Updates(map[string]any{
+			"up":   gorm.Expr(raisedUp, seed.Up, seed.Up),
+			"down": gorm.Expr(raisedDown, seed.Down, seed.Down),
+			"all_time": gorm.Expr(
+				"CASE WHEN all_time < ("+raisedUp+") + ("+raisedDown+") "+
+					"THEN ("+raisedUp+") + ("+raisedDown+") ELSE all_time END",
+				seed.Up, seed.Up, seed.Down, seed.Down,
+				seed.Up, seed.Up, seed.Down, seed.Down),
+		})
+	if res.Error != nil {
+		logger.Warning("raising seeded traffic for", email, "on inbound", inboundId, "failed:", res.Error)
+	}
+	if res.RowsAffected > 0 {
 		// The breakdown mirrors the account row: raise this membership's
 		// split to the same seed so the two views cannot disagree.
 		raiseMembershipSeed(db, email, inboundId, seed.Up, seed.Down)

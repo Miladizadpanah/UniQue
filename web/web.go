@@ -560,7 +560,7 @@ func (s *Server) startTask() {
 	}
 	// Approval handshakes whose poll goroutine died with a previous
 	// process get re-asked now, so a row cannot sit on "pending" forever.
-	(&service.TunnelService{}).ReaskPendingApprovals()
+	(&service.TunnelService{}).ReaskPendingApprovals(false)
 	s.schedule.AddJob("@every 30s", job.NewTunnelWatchdogJob())
 
 	// Node heartbeat: the PUSH side of the same telemetry. This panel, when

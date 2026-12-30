@@ -1592,6 +1592,26 @@ func (s *NodeService) PushHubUsageToNodes() error {
 			UsedBytes:  usage[0] + usage[1],
 		}); serr != nil {
 			logNodeRemoteWarning(node, "usage push", serr)
+			continue
+		}
+		// Verify the destination actually raised its counters. A panel
+		// older than the seed-on-update change ACCEPTS this POST (200,
+		// limits rewritten) and silently ignores UsedUp/UsedDown, so the
+		// push retried every poll forever while the destination page kept
+		// showing only its local figure and nothing anywhere said why.
+		// One bounded re-read per diverged membership turns that silent
+		// loop into one actionable warning (throttled like every other
+		// node warning); a converged membership never reaches this code.
+		if clients, verr := s.RemoteClients(node, na.RemoteInboundId); verr == nil {
+			for j := range clients {
+				c := &clients[j]
+				if accountKey(c.Email) == ek && (c.Uplink < usage[0] || c.Downlink < usage[1]) {
+					logNodeRemoteWarning(node, "usage push verify", common.NewError(
+						"destination did not apply the usage seed for "+na.Email+
+							"; update the destination panel so its counters mirror the hub"))
+					break
+				}
+			}
 		}
 	}
 	return nil

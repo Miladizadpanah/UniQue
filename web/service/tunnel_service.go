@@ -909,6 +909,24 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 				}
 				var cur model.TunnelRequest
 				if err := tunnelPeerRoundTrip(peer, "GET", tunnelPeerRequestStatusOf+fmt.Sprintf("%d", created.Id), nil, &cur); err != nil {
+					if isTunnelPeerCredentialRefused(err) {
+						// The peer gate answers 401 for a request row that
+						// is no longer there (deleted/reset on the
+						// destination): this poll will NEVER succeed, and
+						// silently retrying it for two hours pinned the
+						// row on "pending" while the operator had no way
+						// to tell a vanished request from a slow decision.
+						// Settle it as unreachable with the reason on the
+						// row; the next Refresh/edit re-asks from zero and
+						// the destination mints a fresh pending row.
+						state = TunnelReqUnreachable
+						db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).
+							Updates(map[string]any{
+								"peer_request_state": state,
+								"last_error":         fmt.Sprintf("peer panel no longer holds tunnel request %d (%s); press Refresh on the Tunnels page to re-ask", created.Id, err.Error()),
+							})
+						break
+					}
 					continue // a blip must not end the wait
 				}
 				if cur.Status != state {
@@ -939,10 +957,26 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 // forever, with the destination possibly having approved long ago.
 // Re-asking is idempotent — the destination dedupes by (requester, name)
 // and returns the standing decision.
-func (s *TunnelService) ReaskPendingApprovals() {
+//
+// A MANUAL re-ask (the Tunnels page Refresh button) also re-asks tunnels
+// whose handshake settled as "approved": an approval is only as alive as
+// the half it built, and a destination whose pair row was deleted (panel
+// reset, DB cleanup, a second destination) leaves this side approved and
+// Down forever — Refresh used to skip exactly those rows, so the one
+// button meant for "make it talk again" could never heal the commonest
+// stuck state. Re-asking an approved tunnel whose peer half still lives
+// is a no-op there (the standing decision comes back); one whose half is
+// gone reopens the request as pending for a fresh operator decision.
+// The boot re-ask stays unsettled-only, so a restart while the peer is
+// unreachable does not stamp a healthy approved row "unreachable".
+func (s *TunnelService) ReaskPendingApprovals(manual bool) {
+	states := []string{TunnelReqPending, TunnelReqUnreachable, TunnelReqNoPeerNode, ""}
+	if manual {
+		states = append(states, TunnelReqApproved)
+	}
 	var rows []model.TunnelPair
 	if err := database.GetDB().
-		Where("enable = ? AND peer_request_state IN ?", true, []string{TunnelReqPending, TunnelReqUnreachable, TunnelReqNoPeerNode, ""}).
+		Where("enable = ? AND peer_request_state IN ?", true, states).
 		Find(&rows).Error; err != nil {
 		return
 	}
@@ -1462,6 +1496,15 @@ func (s *TunnelService) discoverTunnelPeer(t *model.TunnelPair) *tunnelPeer {
 		t.PeerApiUrl = base
 	}
 	return &tunnelPeer{BaseUrl: base, Token: t.Token, Label: base}
+}
+
+// isTunnelPeerCredentialRefused reports whether a peer round trip was
+// refused by the destination's credential gate (HTTP 401/403) — for a
+// request-status poll that means the request ROW no longer exists there
+// (the gate cannot match any token against a missing row), which no
+// amount of repolling will heal.
+func isTunnelPeerCredentialRefused(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "refused this panel's tunnel credential")
 }
 
 // tunnelPeerRoundTrip calls one route on the PEER panel's node API using the

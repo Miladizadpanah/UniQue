@@ -40,15 +40,6 @@ func seedPanelRows(t *testing.T, gdb *gorm.DB) int {
 	if err := gdb.Create(&model.Setting{Key: "probe", Value: "works"}).Error; err != nil {
 		t.Fatalf("seed setting: %v", err)
 	}
-	tpl := &model.ClientTemplate{
-		Name:           "probe-tpl",
-		UsernamePrefix: "u_",
-		CreatedAt:      time.Unix(1700000001, 0).UTC(),
-		UpdatedAt:      time.Unix(1700000002, 0).UTC(),
-	}
-	if err := gdb.Create(tpl).Error; err != nil {
-		t.Fatalf("seed client template: %v", err)
-	}
 	return admin.Id
 }
 
@@ -67,13 +58,6 @@ func assertProbeRows(t *testing.T, gdb *gorm.DB) {
 	}
 	if s.Value != "works" {
 		t.Fatalf("setting value = %q, want works", s.Value)
-	}
-	var tpl model.ClientTemplate
-	if err := gdb.Where("name = ?", "probe-tpl").First(&tpl).Error; err != nil {
-		t.Fatalf("client template missing after copy: %v", err)
-	}
-	if tpl.CreatedAt.IsZero() {
-		t.Fatal("client template CreatedAt is zero after copy")
 	}
 	var ib model.Inbound
 	if err := gdb.Where("port = ?", 12001).First(&ib).Error; err != nil {

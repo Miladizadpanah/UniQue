@@ -6637,6 +6637,13 @@ type NodeClientCreate struct {
 	UsedBytes int64 `json:"usedBytes" form:"usedBytes"`
 	UsedUp    int64 `json:"usedUp" form:"usedUp"`
 	UsedDown  int64 `json:"usedDown" form:"usedDown"`
+	// UpdateOnly marks a hub re-send for a membership that ALREADY exists on
+	// this inbound: the destination may only rewrite that account's limits.
+	// When the email is not on this inbound the request is refused instead of
+	// creating the account — adding or editing a node membership links to the
+	// client the destination already has; it never mints a same-named copy
+	// there. The repair path for a re-created inbound does not set this.
+	UpdateOnly bool `json:"updateOnly,omitempty" form:"updateOnly"`
 }
 
 // UsedSplit resolves the wire seed into its (up, down) halves. The split
@@ -7326,6 +7333,15 @@ func (s *InboundService) NodeAddClient(req NodeClientCreate) (model.Client, erro
 		if sameEmail(current[i].Email, email) {
 			return s.updateNodeClientLimits(inbound, current[i], req)
 		}
+	}
+	// An update-only resend for an account this inbound does not hold is a
+	// refusal, not a creation: the wording carries the panel's own
+	// "is not in the inbound's stored settings" answer so the hub reads it as
+	// "the account is absent here" (see nodeClientAbsent) instead of blaming
+	// the inbound. Creating the account on the destination is the node
+	// operator's own act, never a side effect of linking a membership.
+	if req.UpdateOnly {
+		return model.Client{}, common.NewError("client ", email, " is not in the inbound's stored settings")
 	}
 	// A duplicate is NOT refused here. The loop above already routed an email this
 	// inbound holds to the update path, and the panel-wide check that used to sit

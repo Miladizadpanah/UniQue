@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
@@ -57,6 +58,7 @@ func syncNodeService(t *testing.T, remoteInboundId, port int, protocol model.Pro
 	t.Cleanup(func() {
 		stubRemoteCreateClient = nil
 		stubRemoteInbounds = nil
+		stubRemoteClients = nil
 	})
 	return svc, node
 }
@@ -125,6 +127,11 @@ func TestSyncNodeMembershipsRemapsRowToTheReCreatedInbound(t *testing.T) {
 		return []model.Inbound{
 			{Id: 60, Port: 55947, Protocol: model.Trojan, Tag: "inbound-55947", Enable: true},
 		}, nil
+	}
+	// The re-created inbound is empty: the adopt-first check finds nobody, so
+	// the repair restores the account by provisioning (its historical job).
+	stubRemoteClients = func(n *model.Node, inboundId int) ([]NodeClientInfo, error) {
+		return nil, nil
 	}
 
 	err := svc.SyncNodeMemberships("kept@example.com", "s1", 1024, 0, true,
@@ -202,5 +209,115 @@ func TestSyncNodeMembershipsKeepsTheRowWhenTheNodeInboundListCannotBeRead(t *tes
 	var row model.NodeAccount
 	if err := database.GetDB().Where("email = ?", "unreadable@example.com").First(&row).Error; err != nil {
 		t.Fatalf("the ownership row was dropped while the node was unreachable: %v", err)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Adopt-only membership linking (v3.2): ticking a node inbound links the
+// account to the client the destination ALREADY has there. The hub must never
+// create a same-named client on the destination as a side effect — that
+// creation (with its fresh counters) is what dragged hub traffic back to zero.
+// ---------------------------------------------------------------------------
+
+func nodeOnlyService(t *testing.T) (*NodeService, *model.Node) {
+	t.Helper()
+	svc := newFederationDB(t)
+	db := database.GetDB()
+	node := &model.Node{
+		Name:            "NL",
+		BaseUrl:         "https://node.example.com:2053/subs/",
+		Token:           "tok",
+		PairingApproved: true,
+	}
+	if err := db.Create(node).Error; err != nil {
+		t.Fatalf("create node: %v", err)
+	}
+	t.Cleanup(func() {
+		stubRemoteCreateClient = nil
+		stubRemoteInbounds = nil
+		stubRemoteClients = nil
+	})
+	return svc, node
+}
+
+func TestSyncNodeMembershipsAdoptsExistingClientWithoutCreating(t *testing.T) {
+	svc, node := nodeOnlyService(t)
+
+	created := false
+	stubRemoteCreateClient = func(n *model.Node, req NodeClientCreate) (*NodeClientResult, error) {
+		created = true
+		return &NodeClientResult{Client: model.Client{ID: "minted", Email: req.Email}, Inbound: model.Inbound{Id: req.InboundId}}, nil
+	}
+	stubRemoteInbounds = func(n *model.Node) ([]model.Inbound, error) {
+		return []model.Inbound{{Id: 60, Port: 8443, Protocol: model.VLESS, Tag: "inbound-8443", Enable: true}}, nil
+	}
+	// The client already lives on the destination inbound, with the
+	// destination's own credential.
+	stubRemoteClients = func(n *model.Node, inboundId int) ([]NodeClientInfo, error) {
+		return []NodeClientInfo{{Email: "linked@example.com", ID: "dest-cred", Enable: true, TotalGB: 2048}}, nil
+	}
+
+	err := svc.SyncNodeMemberships("linked@example.com", "s1", 1024, 0, true,
+		[]NodeMembershipRef{{NodeId: node.Id, RemoteInboundId: 60}})
+	if err != nil {
+		t.Fatalf("SyncNodeMemberships = %v, want nil (adopt the existing client)", err)
+	}
+	if created {
+		t.Fatal("RemoteCreateClient was called: adding a node must never create a client on the destination")
+	}
+
+	var row model.NodeAccount
+	if err := database.GetDB().Where("email = ?", "linked@example.com").First(&row).Error; err != nil {
+		t.Fatalf("no ownership row adopted: %v", err)
+	}
+	if row.RemoteInboundId != 60 || row.ClientId != "dest-cred" {
+		t.Fatalf("adopted row = inbound %d cred %q, want 60/dest-cred (the destination's own client)", row.RemoteInboundId, row.ClientId)
+	}
+}
+
+func TestSyncNodeMembershipsRefusesToCreateWhenClientAbsentOnNode(t *testing.T) {
+	svc, node := nodeOnlyService(t)
+
+	created := false
+	stubRemoteCreateClient = func(n *model.Node, req NodeClientCreate) (*NodeClientResult, error) {
+		created = true
+		return &NodeClientResult{Client: model.Client{ID: "minted", Email: req.Email}, Inbound: model.Inbound{Id: req.InboundId}}, nil
+	}
+	stubRemoteInbounds = func(n *model.Node) ([]model.Inbound, error) {
+		return []model.Inbound{{Id: 60, Port: 8443, Protocol: model.VLESS, Tag: "inbound-8443", Enable: true}}, nil
+	}
+	stubRemoteClients = func(n *model.Node, inboundId int) ([]NodeClientInfo, error) {
+		return nil, nil // the destination has no such client
+	}
+
+	err := svc.SyncNodeMemberships("absent@example.com", "s1", 1024, 0, true,
+		[]NodeMembershipRef{{NodeId: node.Id, RemoteInboundId: 60}})
+	if err == nil {
+		t.Fatal("SyncNodeMemberships = nil, want a refusal when the client is not on the destination inbound")
+	}
+	if !strings.Contains(err.Error(), "has no client") {
+		t.Fatalf("error = %v, want it to name the missing client on the node", err)
+	}
+	if created {
+		t.Fatal("RemoteCreateClient was called: the refusal must happen BEFORE any creation")
+	}
+
+	var rows []model.NodeAccount
+	database.GetDB().Find(&rows)
+	if len(rows) != 0 {
+		t.Fatalf("ownership rows left: %+v, want none linked", rows)
+	}
+}
+
+func TestNodeClientAbsentRecognisesUpdateOnlyRefusal(t *testing.T) {
+	absent := errors.New("client x@example.com is not in the inbound's stored settings")
+	if !nodeClientAbsent(absent) {
+		t.Fatal("nodeClientAbsent = false for the UpdateOnly refusal wording")
+	}
+	if nodeClientAbsent(errors.New("inbound not found: 45")) {
+		t.Fatal("a missing INBOUND must not read as a missing client (the repair path owns that case)")
+	}
+	if !nodeInboundMissing(absent) {
+		t.Fatal("nodeInboundMissing must still recognise the absent-client wording for delete paths")
 	}
 }

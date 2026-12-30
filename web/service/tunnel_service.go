@@ -14,6 +14,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v2/database"
@@ -170,6 +171,15 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 			t.Enable = existing.Enable
 			if strings.TrimSpace(t.Token) == "" {
 				t.Token = existing.Token
+			}
+			// The peer panel address is auto-detected, not form input: an
+			// edit that omits it must keep the discovered/requester URL
+			// instead of clearing it back to "unknown peer".
+			if strings.TrimSpace(t.PeerApiUrl) == "" {
+				t.PeerApiUrl = existing.PeerApiUrl
+			}
+			if strings.TrimSpace(t.PeerApiToken) == "" {
+				t.PeerApiToken = existing.PeerApiToken
 			}
 		}
 		t.UpdatedAt = time.Now().UnixMilli()
@@ -708,6 +718,11 @@ func (s *TunnelService) DecideTunnelRequest(id int, approve bool, note string) (
 		Token:          req.Token,
 		Tuning:         req.Tuning,
 		Enable:         true,
+		// The requester panel auto-detected itself in the request: this
+		// half's peer API address (for share links and port-map pushes) is
+		// that URL, with the tunnel's own token as the credential. No
+		// operator ever types a peer panel URL or a source address here.
+		PeerApiUrl: strings.TrimSpace(req.RequesterUrl),
 	}
 	saved, serr := s.Save(row)
 	if serr != nil {
@@ -775,11 +790,11 @@ func isValidTunnelToken(tok string) bool {
 // save — the operator can still wire both halves by hand as before.
 func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 	state := TunnelReqPending
-	// The peer is the tunnel's OWN peer address/token first, and only falls
-	// back to the node registry for rows created before those columns existed.
+	// The peer panel is AUTO-DETECTED from the tunnel's peer host (and
+	// cached on the row), authenticated with the tunnel's own shared token.
 	// A tunnel does not need to be a node — that conflation is what made the
 	// destination's approval inbox permanently empty.
-	peer := s.resolveTunnelPeer(t)
+	peer := s.discoverTunnelPeer(t)
 	if peer == nil {
 		state = TunnelReqNoPeerNode
 	} else {
@@ -1058,7 +1073,7 @@ func (s *TunnelService) pushTunnelPortDelta(t *model.TunnelPair, upserts, remove
 		logger.Info("tunnel", t.Name, ": port-map delta sent over control channel")
 		return
 	}
-	peer := s.resolveTunnelPeer(t)
+	peer := s.discoverTunnelPeer(t)
 	if peer == nil {
 		return
 	}
@@ -1190,20 +1205,27 @@ type tunnelPeer struct {
 	Legacy bool
 }
 
-// resolveTunnelPeer answers "which panel do I ask to build the other half".
+// resolveTunnelPeer answers "which panel do I ask to build the other half"
+// from the row's STORED peer address, when one is known.
 //
-// A tunnel is node-independent by construction: the peer is the address on
-// the tunnel row (PeerApiUrl), and the credential is the tunnel's OWN
-// shared token — the same secret both ends already hold for the wire. No
-// node registry lookup, no node token, no pairing approval: two panels that
-// were never federated can still build a tunnel pair (PeerApiUrl is the
-// base URL of the other panel's web API, e.g. https://ans.uniqueme.ir:2053).
+// A tunnel is node-independent by construction: the credential is the
+// tunnel's OWN shared token — the same secret both ends already hold for
+// the wire. No node registry lookup, no node token, no node pairing: two
+// panels that were never federated can still build a tunnel pair.
+//
+// The peer panel's API URL is NOT operator input any more. The form carries
+// only the peer ADDRESS (the host the tunnel itself dials or listens
+// beside); discoverTunnelPeer auto-detects the panel's API base from that
+// host and stores the winner back on the row, so this stored-value lookup
+// is the steady state and the probe runs once. The requester side is
+// likewise learned for free: an approved destination half stores the
+// incoming request's RequesterUrl (the requester's own panelSelfBaseUrl).
 //
 // The one legacy exception: an operator who explicitly filled PeerApiToken
 // (the peer panel's node API token, from before tunnels were independent)
 // keeps working against the peer's node API until they clear the field.
-// Rows with the field set predate the tunnel-peer API; rows without it —
-// every tunnel created in the current UI — are fully node-free.
+// Rows with the field set predate the tunnel-peer API; rows without it are
+// fully node-free.
 func (s *TunnelService) resolveTunnelPeer(t *model.TunnelPair) *tunnelPeer {
 	url := strings.TrimSpace(t.PeerApiUrl)
 	if url == "" {
@@ -1213,6 +1235,134 @@ func (s *TunnelService) resolveTunnelPeer(t *model.TunnelPair) *tunnelPeer {
 		return &tunnelPeer{BaseUrl: url, Token: tok, Label: url, Legacy: true}
 	}
 	return &tunnelPeer{BaseUrl: url, Token: t.Token, Label: url}
+}
+
+// tunnelPeerCandidates builds the panel-API base URLs worth probing for one
+// peer HOST (the tunnel row's peer address host): the standard UniQue panel
+// ports over https then http, each with and without the common "/subs" base
+// path, best guess first. A host that already carries a scheme (or a port)
+// is honoured as written. Pure function — the probing policy lives in
+// probeTunnelPeerBase/discoverTunnelPeer and is tested against this list.
+func tunnelPeerCandidates(host string) []string {
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return nil
+	}
+	if strings.Contains(host, "://") {
+		return []string{strings.TrimRight(host, "/")}
+	}
+	h := host
+	if i := strings.Index(h, "/"); i >= 0 {
+		h = h[:i]
+	}
+	peerPort := 0
+	if hh, pp, err := net.SplitHostPort(h); err == nil {
+		h = hh
+		peerPort, _ = strconv.Atoi(pp)
+	}
+	h = strings.Trim(h, "[]")
+	if h == "" {
+		return nil
+	}
+	type schemePort struct {
+		scheme string
+		port   int
+	}
+	plan := []schemePort{}
+	add := func(scheme string, port int) {
+		for _, e := range plan {
+			if e.scheme == scheme && e.port == port {
+				return
+			}
+		}
+		plan = append(plan, schemePort{scheme, port})
+	}
+	if peerPort > 0 {
+		add("https", peerPort)
+		add("http", peerPort)
+	}
+	add("https", 2053)
+	add("https", 443)
+	add("https", 2056)
+	add("http", 2053)
+	add("http", 80)
+	add("http", 8080)
+	out := []string{}
+	for _, e := range plan {
+		for _, suffix := range []string{"", "/subs"} {
+			u := url.URL{Scheme: e.scheme, Host: net.JoinHostPort(h, strconv.Itoa(e.port)), Path: suffix}
+			out = append(out, strings.TrimRight(u.String(), "/"))
+		}
+	}
+	return out
+}
+
+// probeTunnelPeerBase asks one candidate base whether a UniQue panel's
+// tunnel-peer API lives there. The gate answers 401 with no credential —
+// that answer, and only that answer, proves the panel (rank 2). Any other
+// HTTP answer (a 404 from the right panel at the wrong base path, a foreign
+// web server) ranks 1: something listens there, just maybe not a panel.
+// No answer at all ranks 0.
+func probeTunnelPeerBase(base string) int {
+	client := &http.Client{Timeout: 2 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(base, "/")+"/panel/tunnelpeer/tunnels/request/1", nil)
+	if err != nil {
+		return 0
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return 2
+	}
+	return 1
+}
+
+// discoverTunnelPeer resolves the peer panel for a tunnel request: the
+// stored address when discovery (or an approval) already found it, else an
+// auto-detect probe of the candidates built from the row's peer host. A
+// winning probe is persisted onto the row, so the probe runs once and share
+// links / port pushes reuse the answer. When nothing answers, the primary
+// candidate is returned unstored — the request attempt then produces the
+// concrete unreachable error, and the next re-ask probes again instead of
+// trusting a guess.
+func (s *TunnelService) discoverTunnelPeer(t *model.TunnelPair) *tunnelPeer {
+	if p := s.resolveTunnelPeer(t); p != nil {
+		return p
+	}
+	candidates := tunnelPeerCandidates(t.ServerAddr.Host)
+	if len(candidates) == 0 {
+		return nil
+	}
+	type result struct{ idx, rank int }
+	results := make(chan result, len(candidates))
+	var wg sync.WaitGroup
+	for i, base := range candidates {
+		wg.Add(1)
+		go func(idx int, base string) {
+			defer wg.Done()
+			results <- result{idx, probeTunnelPeerBase(base)}
+		}(i, base)
+	}
+	go func() { wg.Wait(); close(results) }()
+	bestIdx, bestRank := -1, 0
+	for r := range results {
+		if r.rank > bestRank || (r.rank == bestRank && bestRank > 0 && r.idx < bestIdx) {
+			bestIdx, bestRank = r.idx, r.rank
+		}
+	}
+	base := candidates[0]
+	if bestIdx >= 0 {
+		base = candidates[bestIdx]
+	}
+	if bestRank > 0 {
+		database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", t.Id).Update("peer_api_url", base)
+		t.PeerApiUrl = base
+	}
+	return &tunnelPeer{BaseUrl: base, Token: t.Token, Label: base}
 }
 
 // tunnelPeerRoundTrip calls one route on the PEER panel's node API using the
@@ -1225,7 +1375,7 @@ func (s *TunnelService) resolveTunnelPeer(t *model.TunnelPair) *tunnelPeer {
 // is the same protocol, so the destination needs no separate endpoint.
 func tunnelPeerRoundTrip(p *tunnelPeer, method, path string, body any, out any) error {
 	if p == nil || strings.TrimSpace(p.BaseUrl) == "" {
-		return common.NewError("the peer panel's API address is not set on this tunnel")
+		return common.NewError("the peer panel could not be auto-detected from this tunnel's peer address")
 	}
 	var reader io.Reader
 	if body != nil {
@@ -1266,7 +1416,7 @@ func tunnelPeerRoundTrip(p *tunnelPeer, method, path string, body any, out any) 
 	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return common.NewError("the peer panel refused this panel's tunnel credential (HTTP ",
-			strconv.Itoa(resp.StatusCode), "); check the tunnel's peer panel API URL (and clear the legacy peer API token if set)")
+			strconv.Itoa(resp.StatusCode), "); check that both panels hold the same tunnel token for this tunnel")
 	}
 	if out == nil {
 		return nil

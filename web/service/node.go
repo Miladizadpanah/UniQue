@@ -1289,6 +1289,18 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 	// overwrote every earlier one's sample.)
 	cumSamples := make(map[string]map[string]struct{ Up, Down int64 })
 	done := map[string]bool{}
+	// Owned memberships only. The sweep fetches a node's WHOLE inbound client
+	// list (that is the read the node API offers), but only the clients this
+	// hub actually linked may write the hub's account-wide rows. Writing every
+	// fetched client is what zeroed "some other" customers when a node was
+	// added: their hub rows were overwritten with the destination's counters
+	// (0 for a client that only ever ran on the hub) by a sync that was only
+	// supposed to report the newly linked account.
+	owned := make(map[string]bool, len(accounts))
+	for i := range accounts {
+		na := &accounts[i]
+		owned[key(na.NodeId, na.RemoteInboundId)+"\x00"+accountKey(na.Email)] = true
+	}
 	now := time.Now().UnixMilli()
 	var firstErr error
 	for i := range accounts {
@@ -1319,6 +1331,9 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 				continue
 			}
 			ek := accountKey(c.Email)
+			if !owned[key(na.NodeId, na.RemoteInboundId)+"\x00"+ek] {
+				continue
+			}
 			// Live throughput for a NODE-hosted account. These counters are the
 			// only per-account traffic the hub ever sees for such an account, and
 			// this sweep already fetches them every 5s — so they are the sample
@@ -1385,17 +1400,54 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 	// One upsert per account, with the summed counters. The canonical email
 	// comes from the row that already exists so the UI's exact-case lookup
 	// keeps matching; a brand-new row uses the node's spelling.
+	//
+	// The hub counters are MONOTONIC: a node sweep may only ever RAISE the
+	// account-wide up/down, never lower them. The previous absolute-set wrote
+	// the node's summed counters over the hub row, so linking a fresh node
+	// membership (whose destination counters start at zero, or at a seed the
+	// destination's own collector then overwrote from a zero core counter)
+	// dragged a customer who had already burned gigabytes on the hub back to
+	// ~zero — "adding a node resets traffic". The hub row is the account's
+	// lifetime usage across every membership; the per-ref NodeAccount rows
+	// below keep the node's own per-inbound numbers verbatim. The one
+	// exception is an explicit operator reset (nodeTrafficResetActive): for
+	// its short window the node's post-reset counters are the truth, so a
+	// reset can still reach zero instead of being held up forever by this
+	// floor.
 	for ek, acc := range byEmail {
 		var existing xray.ClientTraffic
 		canonical := ek
+		found := false
 		if err := db.Where("LOWER(TRIM(email)) = ?", ek).First(&existing).Error; err == nil && existing.Email != "" {
 			canonical = existing.Email
+			found = true
+		}
+		up, down, lastOnline := acc.up, acc.down, acc.lastOnline
+		allTime := acc.up + acc.down
+		if found {
+			if lastOnline < existing.LastOnline {
+				lastOnline = existing.LastOnline
+			}
+			if !nodeTrafficResetActive(ek) {
+				if existing.Up > up {
+					up = existing.Up
+				}
+				if existing.Down > down {
+					down = existing.Down
+				}
+			}
+			if existing.AllTime > allTime {
+				allTime = existing.AllTime
+			}
+			if up+down > allTime {
+				allTime = up + down
+			}
 		}
 		res := db.Model(&xray.ClientTraffic{}).
 			Where("LOWER(TRIM(email)) = ?", ek).
 			Updates(map[string]any{
-				"up": acc.up, "down": acc.down, "enable": acc.enable,
-				"last_online": acc.lastOnline, "total": acc.total, "expiry_time": acc.expiry,
+				"up": up, "down": down, "all_time": allTime, "enable": acc.enable,
+				"last_online": lastOnline, "total": acc.total, "expiry_time": acc.expiry,
 			})
 		if res.Error != nil {
 			if firstErr == nil {
@@ -1405,9 +1457,9 @@ func (s *NodeService) SyncNodeUsageToHub() error {
 		}
 		if res.RowsAffected == 0 {
 			if err := db.Create(&xray.ClientTraffic{
-				InboundId: 0, Email: canonical, Up: acc.up, Down: acc.down,
+				InboundId: 0, Email: canonical, Up: up, Down: down, AllTime: allTime,
 				Total: acc.total, ExpiryTime: acc.expiry, Enable: acc.enable,
-				LastOnline: acc.lastOnline,
+				LastOnline: lastOnline,
 			}).Error; err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -1725,6 +1777,41 @@ func (s *NodeService) RemoteResetClient(n *model.Node, email string) error {
 	return nodeAPIRoundTrip(n, http.MethodPost, nodeResetClientPath, body, nil)
 }
 
+// Explicit-reset guard for SyncNodeUsageToHub's monotonic floor. The local
+// reset zeroes the hub row BEFORE the node resets are pushed, so a usage sweep
+// landing in between would read the node's still-old counters and the floor
+// would then hold the hub at that pre-reset value forever (the node's counters
+// restart from zero and take a long time to climb past it). Marking the reset
+// here opens a short window in which the sweep writes the node's counters
+// absolutely — post-reset zeros converge the hub to zero — after which the
+// floor is back. Keyed by accountKey(email).
+var (
+	nodeTrafficResetMu sync.Mutex
+	nodeTrafficResetAt = map[string]int64{}
+)
+
+const nodeTrafficResetWindowMs = 5 * 60 * 1000
+
+func markNodeTrafficReset(email string) {
+	nodeTrafficResetMu.Lock()
+	nodeTrafficResetAt[accountKey(email)] = time.Now().UnixMilli()
+	nodeTrafficResetMu.Unlock()
+}
+
+func nodeTrafficResetActive(emailKey string) bool {
+	nodeTrafficResetMu.Lock()
+	defer nodeTrafficResetMu.Unlock()
+	at, ok := nodeTrafficResetAt[emailKey]
+	if !ok {
+		return false
+	}
+	if time.Now().UnixMilli()-at > nodeTrafficResetWindowMs {
+		delete(nodeTrafficResetAt, emailKey)
+		return false
+	}
+	return true
+}
+
 // ResetClientTrafficOnNodes resets one client's counters on EVERY node it is
 // hosted on, one call per node. Returns the nodes that could not be reached;
 // those accounts keep their exhausted counters there, which is exactly the state
@@ -1737,6 +1824,9 @@ func (s *NodeService) ResetClientTrafficOnNodes(email string) []string {
 	accounts, err := s.ListNodeAccountsByEmail(email)
 	if err != nil {
 		return []string{"database: " + err.Error()}
+	}
+	if len(accounts) > 0 {
+		markNodeTrafficReset(email)
 	}
 	var failed []string
 	done := map[int]bool{}
@@ -2626,8 +2716,20 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 				// provision is not re-minted here, and the limits the hub
 				// just saved reach the node's own account row.
 				Plan: plan,
+				// UpdateOnly: this membership already exists, so the node may
+				// rewrite limits but must never (re)create the account when
+				// it is no longer there — see nodeClientAbsent below.
+				UpdateOnly: true,
 			})
 			if cerr != nil {
+				// The inbound is there but the account is not: it was
+				// deleted on the node panel. Refuse loudly instead of
+				// recreating a same-named client on the destination as a
+				// side effect of an ordinary edit.
+				if nodeClientAbsent(cerr) {
+					return fmt.Errorf("node %s: client %s is no longer on inbound %d there; create it on the node panel first, then tick it again to link it (editing a membership never creates a client on the destination)",
+						node.Name, existing.Email, existing.RemoteInboundId)
+				}
 				// The node no longer has the inbound this row names.
 				//
 				// Found on a live hub, on every edit of a client whose node
@@ -2674,10 +2776,15 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 		if !node.PairingApproved {
 			return common.NewError("node", node.Name, "has not approved this panel's connection request")
 		}
-		// A non-mintable inbound (mtproxy, wireguard, ...) cannot be given a new
-		// credential, but the account may already exist there: attach it instead
-		// of failing. This is what makes a node-side inbound selectable and useful
-		// from the hub without a clone.
+		// Adopt-only, for EVERY protocol: ticking a node inbound LINKS this
+		// account to the client the destination already has on that inbound.
+		// The hub never creates a same-named client on the destination as a
+		// side effect of adding a node — the node's job is the connection,
+		// not provisioning — and the old minting path is what rewrote the
+		// customer's credential and seeded fresh counters that then pulled
+		// the hub's traffic back to zero. When the client is not there, the
+		// error says so and names the fix; creating it on the node panel is
+		// the node operator's own act.
 		inbounds, ierr := s.RemoteInbounds(node)
 		if ierr != nil {
 			return fmt.Errorf("node %s: %v", node.Name, ierr)
@@ -2692,97 +2799,38 @@ func (s *NodeService) SyncNodeMemberships(email, subId string, totalGb, expiryTi
 		if remoteInbound == nil {
 			return fmt.Errorf("node %s: inbound %d no longer exists; reopen this form to refresh the node's inbound list", node.Name, r.RemoteInboundId)
 		}
-		if !nodeMintable(remoteInbound.Protocol) {
-			clients, cerr := s.RemoteClients(node, r.RemoteInboundId)
-			if cerr != nil {
-				return fmt.Errorf("node %s: %v", node.Name, cerr)
-			}
-			adopted := false
-			for _, c := range clients {
-				if !strings.EqualFold(strings.TrimSpace(c.Email), email) {
-					continue
-				}
-				snapshot, _ := json.Marshal(remoteInbound)
-				na := &model.NodeAccount{
-					NodeId:          node.Id,
-					RemoteInboundId: r.RemoteInboundId,
-					Email:           c.Email,
-					ClientId:        c.ID,
-					SubId:           subId,
-					TotalGB:         c.TotalGB,
-					ExpiryTime:      c.ExpiryTime,
-					InboundSnapshot: string(snapshot),
-				}
-				if _, serr := s.SaveNodeAccount(na); serr != nil {
-					return serr
-				}
-				s.hubAccountForNode(c.Email, subId, c.TotalGB, c.ExpiryTime, c.Enable)
-				adopted = true
-				break
-			}
-			if !adopted {
-				return fmt.Errorf("node %s: inbound %d (%s) cannot provision accounts and %s is not on it; create the account on the node first or pick an inbound this panel can mint",
-					node.Name, r.RemoteInboundId, remoteInbound.Protocol, email)
-			}
-			continue
-		}
-		// Carry over cumulative usage so the new node's counters start where
-		// the customer left off instead of resetting to zero. The DIRECTION
-		// SPLIT travels: collapsing to a single total made the destination
-		// halve it (Up=Down=total/2), silently swapping the customer's real
-		// upload/download shape, and the hub's next usage pull then carried
-		// the invented split back over its own row.
-		var usedUp, usedDown int64
-		{
-			var ct xray.ClientTraffic
-			if db := database.GetDB(); db != nil {
-				db.Where("LOWER(TRIM(email)) = ?", strings.ToLower(strings.TrimSpace(email))).First(&ct)
-				usedUp, usedDown = ct.Up, ct.Down
-			}
-		}
-		req := NodeClientCreate{
-			InboundId:  r.RemoteInboundId,
-			Email:      email,
-			TotalGb:    totalGb,
-			ExpiryTime: expiryTime,
-			Enable:     &enable,
-			// The credential the hub owns, when it has one: the node keeps the
-			// same login the customer already uses on the hub, and the
-			// destination's subscription and limits read the same values the
-			// hub's row holds. A form-only write carries the form's subId.
-			Plan:      plan,
-			UsedBytes: usedUp + usedDown,
-			UsedUp:    usedUp,
-			UsedDown:  usedDown,
-		}
-		res, cerr := s.RemoteCreateClient(node, req)
+		clients, cerr := s.RemoteClients(node, r.RemoteInboundId)
 		if cerr != nil {
-			// A tick naming an inbound the node does not have cannot be honoured,
-			// and saying so plainly beats "inbound not found: 45": the list the
-			// form offered was fetched before the node's inbound went away, so
-			// the fix is to reopen the form and tick what is there now.
-			if nodeInboundMissing(cerr) {
-				return fmt.Errorf("node %s: inbound %d no longer exists; reopen this form to refresh the node's inbound list",
-					node.Name, r.RemoteInboundId)
-			}
 			return fmt.Errorf("node %s: %v", node.Name, cerr)
 		}
-		snapshot, _ := json.Marshal(res.Inbound)
-		na := &model.NodeAccount{
-			NodeId:          node.Id,
-			RemoteInboundId: r.RemoteInboundId,
-			Email:           res.Client.Email,
-			ClientId:        res.Client.ID,
-			SubId:           subId,
-			// The plan the hub just put on the node, carried on the ownership row
-			// so the account projection is written from it below.
-			TotalGB:         totalGb,
-			ExpiryTime:      expiryTime,
-			InboundSnapshot: string(snapshot),
+		adopted := false
+		for _, c := range clients {
+			if !strings.EqualFold(strings.TrimSpace(c.Email), email) {
+				continue
+			}
+			snapshot, _ := json.Marshal(remoteInbound)
+			na := &model.NodeAccount{
+				NodeId:          node.Id,
+				RemoteInboundId: r.RemoteInboundId,
+				Email:           c.Email,
+				ClientId:        c.ID,
+				SubId:           subId,
+				TotalGB:         c.TotalGB,
+				ExpiryTime:      c.ExpiryTime,
+				InboundSnapshot: string(snapshot),
+			}
+			if _, serr := s.SaveNodeAccount(na); serr != nil {
+				return serr
+			}
+			s.hubAccountForNode(c.Email, subId, c.TotalGB, c.ExpiryTime, c.Enable)
+			adopted = true
+			break
 		}
-		if _, serr := s.SaveNodeAccount(na); serr != nil {
-			return serr
+		if !adopted {
+			return fmt.Errorf("node %s: inbound %d (%s) has no client %q; create the client on the node panel first, then tick this inbound to link it (adding a node never creates a client on the destination)",
+				node.Name, r.RemoteInboundId, remoteInbound.Protocol, email)
 		}
+		continue
 	}
 
 	removed := make(map[string]bool, len(current))
@@ -2918,6 +2966,35 @@ func (s *NodeService) repairVanishedNodeInbound(na *model.NodeAccount, node *mod
 			if inbounds[i].Port != port || string(inbounds[i].Protocol) != protocol || !inbounds[i].Enable {
 				continue
 			}
+			// Adopt first: when the account already lives on the re-created
+			// inbound, link the row to THAT client instead of minting a
+			// second one beside it. Only a genuinely absent account is
+			// restored by provisioning below — this remap restores a
+			// membership that existed before the inbound vanished; it is
+			// not the add-a-node path, which never creates.
+			if clients, lerr := s.RemoteClients(node, inbounds[i].Id); lerr == nil {
+				for _, c := range clients {
+					if !strings.EqualFold(strings.TrimSpace(c.Email), na.Email) {
+						continue
+					}
+					snapshot, _ := json.Marshal(inbounds[i])
+					newId := inbounds[i].Id
+					if uerr := database.GetDB().Model(&model.NodeAccount{}).Where("id = ?", na.Id).
+						Updates(map[string]any{
+							"remote_inbound_id": newId,
+							"client_id":         c.ID,
+							"inbound_snapshot":  string(snapshot),
+							"total_gb":          totalGb,
+							"expiry_time":       expiryTime,
+						}).Error; uerr != nil {
+						return uerr
+					}
+					logger.Info("node", node.Name, "re-created inbound", newId, "on port", port,
+						"for", na.Email, "; the hub's ownership row adopted the client already there")
+					s.hubAccountForNode(na.Email, na.SubId, totalGb, expiryTime, enable)
+					return nil
+				}
+			}
 			plan := accountPlan(model.Account{SubID: na.SubId})
 			if acc, perr := s.resolveAccountPlan(na.Email); perr == nil {
 				plan = accountPlan(acc)
@@ -2980,5 +3057,19 @@ func nodeInboundMissing(err error) bool {
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "inbound not found") ||
 		strings.Contains(msg, "is not in the inbound's stored settings") ||
+		strings.Contains(msg, "no client")
+}
+
+// nodeClientAbsent answers "the inbound answered, but the account is not on
+// it". It is the UpdateOnly refusal's wording (and its older siblings): the
+// destination still has the inbound, so the repair/remap path must NOT run —
+// recreating the account there would silently undo the node operator's own
+// deletion. The caller refuses with instructions instead.
+func nodeClientAbsent(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "is not in the inbound's stored settings") ||
 		strings.Contains(msg, "no client")
 }

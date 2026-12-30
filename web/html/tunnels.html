@@ -223,38 +223,11 @@
           </a-row>
         </a-form-item>
       </a-col>
-      <a-col :span="24">
-        <a-form-item :label="labels.localAddr">
-          <a-row :gutter="[8,8]" type="flex">
-            <a-col :flex="1">
-              <a-input v-model="modal.localHost" :placeholder="labels.localAddrPlaceholder"></a-input>
-            </a-col>
-            <a-col :style="{ width: 120 }">
-              <a-input-number v-model="modal.localPort" :min="0" :max="65535"
-                :placeholder="labels.portPlaceholder" style="width: 100%"></a-input-number>
-            </a-col>
-          </a-row>
-          <div :style="{ color: 'var(--text-3)', fontSize: '11px', marginTop: '4px' }">
-            {{ i18n "pages.tunnels.localAddrHint" }}
-          </div>
-        </a-form-item>
-      </a-col>
-      <a-col :span="24">
-        <a-form-item :label="labels.peerApiUrl">
-          <a-input v-model="modal.peerApiUrl" placeholder="https://ans.uniqueme.ir:2053"></a-input>
-          <div :style="{ color: 'var(--text-3)', fontSize: '11px', marginTop: '4px' }">
-            {{ i18n "pages.tunnels.peerApiHint" }}
-          </div>
-        </a-form-item>
-      </a-col>
-      <a-col :span="24">
-        <a-form-item :label="labels.peerApiToken">
-          <a-input v-model="modal.peerApiToken" :type="'password'" :placeholder="labels.peerApiTokenPlaceholder"></a-input>
-          <div :style="{ color: 'var(--text-3)', fontSize: '11px', marginTop: '4px' }">
-            {{ i18n "pages.tunnels.peerApiTokenHint" }}
-          </div>
-        </a-form-item>
-      </a-col>
+      <!-- No local/source address, peer panel API URL or legacy peer token
+           fields: the requester panel auto-detects the peer panel from the
+           peer address above, authenticates with this tunnel's own shared
+           token and files the approval request on the peer's Tunnels page —
+           exactly like a node pairing, but on the tunnel's own protocol. -->
       <a-col :span="24">
         <a-form-item :label="labels.token">
           <a-row :gutter="[8,8]" type="flex">
@@ -379,11 +352,6 @@
         transport: '{{ i18n "pages.tunnels.transport" }}',
         tuning: '{{ i18n "pages.tunnels.tuning" }}',
         peer: '{{ i18n "pages.tunnels.peer" }}',
-        localAddr: '{{ i18n "pages.tunnels.localAddr" }}',
-        localAddrPlaceholder: '{{ i18n "pages.tunnels.localAddrPlaceholder" }}',
-        peerApiUrl: '{{ i18n "pages.tunnels.peerApiUrl" }}',
-        peerApiToken: '{{ i18n "pages.tunnels.peerApiToken" }}',
-        peerApiTokenPlaceholder: '{{ i18n "pages.tunnels.peerApiTokenPlaceholder" }}',
         hostPlaceholder: '{{ i18n "pages.tunnels.hostPlaceholder" }}',
         portPlaceholder: '{{ i18n "pages.tunnels.portPlaceholder" }}',
         token: '{{ i18n "pages.tunnels.token" }}',
@@ -423,8 +391,8 @@
       blankModal() {
         return {
           visible: false, id: 0, name: '', direction: 'reverse', transport: 'tcp', tuning: 'turbo',
-          host: '', port: null, localHost: '', localPort: null, token: '', ports: '', fingerprint: '',
-          proxyV2: false, peerApiUrl: '', peerApiToken: '',
+          host: '', port: null, token: '', ports: '', fingerprint: '',
+          proxyV2: false,
           saving: false,
         };
       },
@@ -480,10 +448,9 @@
           visible: true, id: row.id, name: row.name, direction: row.direction || 'reverse',
           transport: row.transport || 'tcp', tuning: row.tuning || 'balance',
           host: row.serverAddr ? row.serverAddr.host : '', port: row.serverAddr ? row.serverAddr.port : null,
-          localHost: row.localAddr ? row.localAddr.host : '', localPort: row.localAddr ? row.localAddr.port : null,
           token: row.token || '', ports: this.portsFromRow(row), fingerprint: row.tlsFingerprint || '',
           proxyV2: !!row.proxyProtoV2,
-          peerApiUrl: row.peerApiUrl || '', peerApiToken: row.peerApiToken || '', saving: false,
+          saving: false,
         };
       },
       // The port list is stored as a JSON array on the row; the form edits it
@@ -525,14 +492,9 @@
         const payload = {
           name: m.name, direction: m.direction, transport: m.transport, tuning: m.tuning,
           serverAddr: { host: m.host || '', port: m.port || 0 },
-          // The source/local endpoint is separate from the peer address:
-          // this panel's own control endpoint (what the peer dials when this
-          // half listens), sent flat because the form is url-encoded.
-          localAddr: { host: m.localHost || '', port: m.localPort || 0 },
-          localHost: m.localHost || '', localPort: m.localPort || 0,
-          // The peer panel's node API endpoint and credential, so the approval
-          // request works between panels that are not paired as nodes.
-          peerApiUrl: m.peerApiUrl || '', peerApiToken: m.peerApiToken || '',
+          // No local/source address and no peer panel API fields are sent:
+          // the panel auto-detects everything else from the peer address
+          // and this tunnel's own shared token (see discoverTunnelPeer).
           // The panel posts url-encoded (axios-init.js), where the nested
           // serverAddr object cannot ride one field — the controller reads
           // these flat fields instead, so the peer address survives the trip.

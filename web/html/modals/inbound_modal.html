@@ -249,7 +249,15 @@
     function loadTunnelRouteOptions() {
         HttpUtil.get('/panel/api/tunnels/list').then(res => {
             if (res && res.success && Array.isArray(res.obj) && inboundModalVueInstance) {
-                inboundModalVueInstance.tunnelOptions = res.obj.filter(tn => tn.enable);
+                // Enabled tunnels, connected first: a tunnel whose wire is up
+                // (or whose peer approval landed) can carry this inbound's
+                // traffic right away; a merely-enabled one is offered too —
+                // its status rides in the option label — because the link may
+                // come up between selection and save.
+                const rank = tn => tn.status === 'up' ? 0 : (tn.peerRequestState === 'approved' ? 1 : 2);
+                inboundModalVueInstance.tunnelOptions = res.obj
+                    .filter(tn => tn.enable)
+                    .sort((a, b) => rank(a) - rank(b) || String(a.name).localeCompare(String(b.name)));
             }
         }).catch(() => {});
     }
@@ -439,7 +447,15 @@
                 if (!tn) return [];
                 try {
                     const arr = JSON.parse(tn.forwardedPorts || '[]');
-                    return Array.isArray(arr) ? arr.filter(m => m && m.local > 0) : [];
+                    if (!Array.isArray(arr)) return [];
+                    // Only the tunnel's pre-defined forwarded ports that can
+                    // actually serve THIS inbound: a port with no backend yet
+                    // (bound to this inbound at save) or one already aimed at
+                    // this inbound's own port. A port aimed at another local
+                    // service stays unselectable here instead of saving a
+                    // route the sync then silently refuses.
+                    const mine = this.dbInbound.port ? ('127.0.0.1:' + this.dbInbound.port) : '';
+                    return arr.filter(m => m && m.local > 0 && (!m.backend || !mine || m.backend === mine));
                 } catch (e) {
                     return [];
                 }

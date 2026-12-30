@@ -25,6 +25,7 @@ func TestTunnelPeerCandidatesFromHost(t *testing.T) {
 		"https://ans.uniqueme.ir:443",
 		"https://ans.uniqueme.ir:2056",
 		"http://ans.uniqueme.ir:2053",
+		"http://ans.uniqueme.ir:2056",
 		"http://ans.uniqueme.ir:80",
 	} {
 		found := false
@@ -96,5 +97,22 @@ func TestProbeTunnelPeerBaseRanking(t *testing.T) {
 	dead.Close()
 	if rank := probeTunnelPeerBase(deadURL); rank != 0 {
 		t.Fatalf("probe of a dead base = rank %d, want 0", rank)
+	}
+}
+
+// A real panel serves HTTPS with a self-signed certificate. Default TLS
+// verification rejected every such peer (rank 0, "silent"), discovery fell
+// back to a guessed base, and the approval request died in TLS before it
+// was ever sent — the "request not sent to the destination" failure. The
+// probe must accept the panel's cert: the tunnel token, not TLS, is the
+// credential on this channel (the same trust model as the wire handshake).
+func TestProbeTunnelPeerBaseAcceptsSelfSignedPanel(t *testing.T) {
+	panel := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized) // the gate, with no token sent
+	}))
+	defer panel.Close()
+
+	if rank := probeTunnelPeerBase(panel.URL); rank != 2 {
+		t.Fatalf("probe of a self-signed panel base = rank %d, want 2 (the gate answered)", rank)
 	}
 }

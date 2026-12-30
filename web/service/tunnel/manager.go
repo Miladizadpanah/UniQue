@@ -453,6 +453,17 @@ func (m *Manager) start(t *model.TunnelPair) error {
 				m.reportStatus(t.Id, model.TunnelDown, "")
 			}
 		}()
+		// A panic in the engine goroutine must never take the panel down
+		// with it: recover, surface it on the row, and let the cleanup
+		// defer above (registered first, runs after this one) clear the
+		// handle without overwriting the concrete error with a bare down.
+		defer func() {
+			if r := recover(); r != nil {
+				h.failed.Store(true)
+				m.reportStatus(t.Id, model.TunnelError, fmt.Sprintf("tunnel engine panic: %v", r))
+				logger.Warning("tunnel", t.Name, "engine panic recovered:", r)
+			}
+		}()
 		if err := m.runRole(ctx, t, h, token); err != nil {
 			if ctx.Err() == nil {
 				// A real error, not a shutdown: surface it.

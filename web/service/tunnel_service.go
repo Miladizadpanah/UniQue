@@ -85,6 +85,16 @@ func (s *TunnelService) Get(id int) (*model.TunnelPair, error) {
 // one — rotating a live tunnel's token is what breaks it, so the default is
 // "do not touch it".
 func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
+	return s.saveInternal(t, true)
+}
+
+// saveInternal is Save with control over engine start. Peer-triggered
+// callers (DecideTunnelRequest) pass startNow=false: the row is persisted
+// synchronously, but the engine start runs in the background, so a peer
+// approval HTTP call can never wait on (or be wedged by) engine readiness
+// — bind conflicts, TLS files, a slow listener. The engine goroutine
+// reports its own failure on the row (status/last_error) when it lands.
+func (s *TunnelService) saveInternal(t *model.TunnelPair, startNow bool) (*model.TunnelPair, error) {
 	if strings.TrimSpace(t.Name) == "" {
 		return nil, ErrTunnelName
 	}
@@ -139,20 +149,23 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 		if err := db.Create(t).Error; err != nil {
 			return nil, err
 		}
-		// Start the saved row immediately. Creating a row without starting
-		// it left the dashboard saying "down" even though the operator had
-		// just completed the wizard.
-		if err := startOne(t); err != nil {
-			// The row already exists, so a failed start must not make the
-			// UI lose it: record the reason and return the row as saved.
-			// The dashboard then shows the concrete error on the row.
-			t.Status = model.TunnelError
-			t.LastError = err.Error()
-			db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).Updates(map[string]any{
-				"status":     t.Status,
-				"last_error": t.LastError,
-			})
-			logger.Warning("tunnel", t.Name, "saved but could not start:", err)
+		// Start the saved row immediately (unless the caller asked to
+		// defer the start to a background goroutine). Creating a row
+		// without starting it left the dashboard saying "down" even
+		// though the operator had just completed the wizard.
+		if startNow {
+			if err := startOne(t); err != nil {
+				// The row already exists, so a failed start must not make the
+				// UI lose it: record the reason and return the row as saved.
+				// The dashboard then shows the concrete error on the row.
+				t.Status = model.TunnelError
+				t.LastError = err.Error()
+				db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).Updates(map[string]any{
+					"status":     t.Status,
+					"last_error": t.LastError,
+				})
+				logger.Warning("tunnel", t.Name, "saved but could not start:", err)
+			}
 		}
 		// A client half is only complete when the peer panel accepts it: ask
 		// for that approval in the background (the save must not block on the
@@ -644,7 +657,7 @@ func (s *TunnelService) DecideTunnelRequest(id int, approve bool, note string) (
 				var row model.TunnelPair
 				if gerr := db.First(&row, req.TunnelId).Error; gerr == nil {
 					if cur, cerr := row.ForwardedPortsJSON(); cerr == nil {
-						_ = s.applyTunnelPortMaps(&row, mergeTunnelPortMaps(cur, reqMaps, nil))
+						_ = s.applyTunnelPortMapsAsync(&row, mergeTunnelPortMaps(cur, reqMaps, nil))
 					}
 				}
 			}
@@ -731,7 +744,7 @@ func (s *TunnelService) DecideTunnelRequest(id int, approve bool, note string) (
 		// so Save must not file a mirror request back at the requester.
 		PeerRequestState: TunnelReqApproved,
 	}
-	saved, serr := s.Save(row)
+	saved, serr := s.saveInternal(row, false)
 	if serr != nil {
 		return nil, common.NewError("the tunnel could not be created on this panel: ", serr)
 	}
@@ -743,6 +756,15 @@ func (s *TunnelService) DecideTunnelRequest(id int, approve bool, note string) (
 		return nil, uerr
 	}
 	logger.Info("tunnel request", req.Id, "from", req.Requester, "approved: created", destRole, "tunnel", saved.Name, "on port", req.PeerPort)
+	// Start the half in the background (see saveInternal): the decision
+	// is already durable, and a slow or failing engine start must never
+	// hold this HTTP call — the requester's poll has an 8s budget and
+	// the operator's click must answer instantly either way.
+	go func() {
+		if err := startOne(saved); err != nil {
+			logger.Warning("tunnel", saved.Name, "approved but could not start:", err)
+		}
+	}()
 	return req.ScrubToken(), nil
 }
 
@@ -807,6 +829,16 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 		return
 	}
 	defer approvalInFlight.Delete(key)
+	// A panic here runs in a detached goroutine: unrecovered it would
+	// take the whole panel process down. Recover, record the state the
+	// operator can act on, and let the row be re-asked later.
+	defer func() {
+		if r := recover(); r != nil {
+			logger.Warning("tunnel", t.Name, ": peer approval panic recovered:", r)
+			database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", t.Id).
+				Updates(map[string]any{"peer_request_state": TunnelReqUnreachable, "last_error": fmt.Sprintf("peer approval panic: %v", r)})
+		}
+	}()
 	state := TunnelReqPending
 	// The peer panel is AUTO-DETECTED from the tunnel's peer host (and
 	// cached on the row), authenticated with the tunnel's own shared token.
@@ -1002,10 +1034,30 @@ func tunnelPortMapsEqual(a, b []model.TunnelPortMap) bool {
 	return true
 }
 
+// tunnelRestartMu serializes background engine restarts triggered by
+// port-map applies, so two rapid deltas cannot interleave Stop/Start.
+var tunnelRestartMu sync.Mutex
+
 // applyTunnelPortMaps writes a forwarded-port list onto the row and restarts
 // its engine when enabled, so the change binds immediately. A no-change
-// write skips the restart.
+// write skips the restart. Operator-initiated callers (inbound save) use
+// this synchronous form; peer-triggered callers use the async form below
+// so a peer HTTP call never waits on engine readiness.
 func (s *TunnelService) applyTunnelPortMaps(t *model.TunnelPair, maps []model.TunnelPortMap) error {
+	return s.applyTunnelPortMapsMode(t, maps, false)
+}
+
+// applyTunnelPortMapsAsync persists the maps synchronously (durable
+// before returning) but restarts the engine in the background. Used on
+// every peer-triggered path: approval converge, tunnelpeer port sync and
+// control-channel deltas. A failing restart surfaces on the tunnel row
+// (status/last_error) via the engine's own reporting, exactly like a
+// synchronous start failure — just without blocking anyone's HTTP call.
+func (s *TunnelService) applyTunnelPortMapsAsync(t *model.TunnelPair, maps []model.TunnelPortMap) error {
+	return s.applyTunnelPortMapsMode(t, maps, true)
+}
+
+func (s *TunnelService) applyTunnelPortMapsMode(t *model.TunnelPair, maps []model.TunnelPortMap, asyncRestart bool) error {
 	if maps == nil {
 		maps = []model.TunnelPortMap{}
 	}
@@ -1019,9 +1071,20 @@ func (s *TunnelService) applyTunnelPortMaps(t *model.TunnelPair, maps []model.Tu
 	}
 	t.ForwardedPorts = blob
 	if t.Enable {
-		tunnel.DefaultManager().StopOne(t.Id)
-		if err := startOne(t); err != nil {
-			logger.Warning("tunnel", t.Name, "restart after port-map change failed:", err)
+		if asyncRestart {
+			go func() {
+				tunnelRestartMu.Lock()
+				defer tunnelRestartMu.Unlock()
+				tunnel.DefaultManager().StopOne(t.Id)
+				if err := startOne(t); err != nil {
+					logger.Warning("tunnel", t.Name, "restart after port-map change failed:", err)
+				}
+			}()
+		} else {
+			tunnel.DefaultManager().StopOne(t.Id)
+			if err := startOne(t); err != nil {
+				logger.Warning("tunnel", t.Name, "restart after port-map change failed:", err)
+			}
 		}
 	}
 	return nil
@@ -1139,7 +1202,7 @@ func applyRemotePortDelta(tunnelID int, upserts, removes []model.TunnelPortMap) 
 	}
 	maps, _ := t.ForwardedPortsJSON()
 	svc := &TunnelService{}
-	if err := svc.applyTunnelPortMaps(&t, mergeTunnelPortMaps(maps, upserts, removes)); err != nil {
+	if err := svc.applyTunnelPortMapsAsync(&t, mergeTunnelPortMaps(maps, upserts, removes)); err != nil {
 		logger.Warning("tunnel", t.Name, ": applying peer port delta failed:", err)
 		return
 	}
@@ -1165,7 +1228,7 @@ func (s *TunnelService) UpsertTunnelPorts(name, token string, upserts, removes [
 		return common.NewError("the tunnel token does not match")
 	}
 	maps, _ := t.ForwardedPortsJSON()
-	if err := s.applyTunnelPortMaps(&t, mergeTunnelPortMaps(maps, upserts, removes)); err != nil {
+	if err := s.applyTunnelPortMapsAsync(&t, mergeTunnelPortMaps(maps, upserts, removes)); err != nil {
 		return err
 	}
 	logger.Info("tunnel", t.Name, ": peer-synced port maps applied")

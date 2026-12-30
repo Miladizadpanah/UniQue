@@ -1511,6 +1511,94 @@ func streamTLSWithoutCertificate(streamSettings string) bool {
 	return true
 }
 
+// normalizeInboundShareAddrStrategy settles the share-address vocabulary:
+// "listen" and "custom" pass through (case/space-insensitively), everything
+// else — including the blank a pre-strategy row carries — is the legacy
+// "node" resolution.
+func normalizeInboundShareAddrStrategy(strategy string) string {
+	switch strings.ToLower(strings.TrimSpace(strategy)) {
+	case "listen", "custom":
+		return strings.ToLower(strings.TrimSpace(strategy))
+	default:
+		return "node"
+	}
+}
+
+// normalizeInboundShareHost validates the custom share host the way the
+// upstream share-address strategy does (#5162): a BARE host or IP — no
+// scheme, no port, no path. The value lands verbatim in every generated
+// link's authority, so a stored "ans.example.com:2089" would produce
+// "ans.example.com:2089:2089" — refusing it at save time is what keeps a
+// typo from silently breaking every link the inbound hands out. Bare IPv6
+// is returned bracketed (the form a link authority needs).
+func normalizeInboundShareHost(raw string) (string, error) {
+	addr := strings.TrimSpace(raw)
+	if addr == "" {
+		return "", nil
+	}
+	if strings.Contains(addr, "://") || strings.HasPrefix(addr, "//") || strings.ContainsAny(addr, "/?#@ \t") {
+		return "", fmt.Errorf("invalid share address %q", raw)
+	}
+	if strings.HasPrefix(addr, "[") {
+		if !strings.HasSuffix(addr, "]") {
+			return "", fmt.Errorf("invalid share address %q", raw)
+		}
+		ip := net.ParseIP(addr[1 : len(addr)-1])
+		if ip == nil {
+			return "", fmt.Errorf("invalid share address %q", raw)
+		}
+		return "[" + ip.String() + "]", nil
+	}
+	if strings.Contains(addr, ":") {
+		if ip := net.ParseIP(addr); ip != nil {
+			return "[" + ip.String() + "]", nil
+		}
+		return "", fmt.Errorf("share address must not include a port: %q", raw)
+	}
+	if ip := net.ParseIP(addr); ip != nil {
+		return ip.String(), nil
+	}
+	if len(addr) > 253 {
+		return "", fmt.Errorf("invalid share address %q", raw)
+	}
+	for _, label := range strings.Split(addr, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return "", fmt.Errorf("invalid share address %q", raw)
+		}
+		for _, r := range label {
+			if r > 127 {
+				continue // IDN passthrough: the OS resolver handles it.
+			}
+			if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-') {
+				return "", fmt.Errorf("invalid share address %q", raw)
+			}
+		}
+	}
+	return addr, nil
+}
+
+// normalizeInboundShareAddressStrict is the save-time gate for the share
+// address fields. An INVALID custom address refuses the save (the operator
+// typed it just now and can fix it); junk sitting in the unused field of a
+// non-custom strategy is simply cleared, so an unrelated edit is never held
+// hostage by a value the link generators will not read anyway.
+func normalizeInboundShareAddressStrict(inbound *model.Inbound) error {
+	if inbound == nil {
+		return nil
+	}
+	inbound.ShareAddrStrategy = normalizeInboundShareAddrStrategy(inbound.ShareAddrStrategy)
+	addr, err := normalizeInboundShareHost(inbound.ShareAddr)
+	if err != nil {
+		if inbound.ShareAddrStrategy == "custom" {
+			return common.NewError("share address must be a bare host or IP without scheme or port (the port comes from the inbound/tunnel route, not this field)")
+		}
+		inbound.ShareAddr = ""
+		return nil
+	}
+	inbound.ShareAddr = addr
+	return nil
+}
+
 func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, bool, error) {
 	// Fill in every settings key of the protocol's shape the caller left out, then
 	// validate what is left, so a MINIMAL API body (or none at all) creates the same
@@ -1529,6 +1617,9 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 	// Before anything parses the settings, so the emails checked below and the ones
 	// persisted are the same strings.
 	inbound.Settings = normalizeClientEmails(inbound.Settings)
+	if err := normalizeInboundShareAddressStrict(inbound); err != nil {
+		return inbound, false, err
+	}
 
 	if err := s.validateInboundConfig(inbound); err != nil {
 		return inbound, false, err
@@ -1955,6 +2046,9 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 	// Before anything parses the settings, so the emails checked below and the ones
 	// persisted are the same strings.
 	inbound.Settings = normalizeClientEmails(inbound.Settings)
+	if err := normalizeInboundShareAddressStrict(inbound); err != nil {
+		return inbound, false, err
+	}
 
 	if err := s.validateInboundConfig(inbound); err != nil {
 		return inbound, false, err

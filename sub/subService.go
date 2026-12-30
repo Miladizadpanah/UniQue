@@ -1531,6 +1531,19 @@ func (s *SubService) resolveInboundShare(inbound *model.Inbound) (string, int) {
 	return address, port
 }
 
+// validBareShareHost reports whether addr is usable verbatim as a link
+// authority host: no scheme, port, path or whitespace; bracketed IPv6
+// passes, an unbracketed colon (a port, or bare IPv6) does not.
+func validBareShareHost(addr string) bool {
+	if addr == "" || strings.ContainsAny(addr, ":///?#@ \t") {
+		return false
+	}
+	if strings.HasPrefix(addr, "[") {
+		return strings.HasSuffix(addr, "]")
+	}
+	return !strings.Contains(addr, ":")
+}
+
 // applyShareAddrStrategy resolves the non-tunnel share host for an inbound:
 // "custom" advertises ShareAddr, "listen" pins the inbound's concrete
 // Listen, and "node" (plus anything unrecognized, and every row written
@@ -1540,8 +1553,11 @@ func (s *SubService) resolveInboundShare(inbound *model.Inbound) (string, int) {
 func applyShareAddrStrategy(inbound *model.Inbound, fallback string) string {
 	switch inbound.ShareAddrStrategy {
 	case "custom":
-		if inbound.ShareAddr != "" {
-			return inbound.ShareAddr
+		// Bare-host guard for rows written before save-time validation
+		// existed: a stored scheme/port/path would corrupt the link
+		// authority, so an unusable custom value falls back instead.
+		if addr := strings.TrimSpace(inbound.ShareAddr); validBareShareHost(addr) {
+			return addr
 		}
 	case "listen":
 		host := inbound.Listen

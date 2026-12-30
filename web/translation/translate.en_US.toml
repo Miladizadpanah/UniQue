@@ -2078,6 +2078,7 @@
 "approve" = "Approve"
 "deny" = "Deny"
 "requested" = "Requested"
+"peerPanel" = "Peer panel"
 "peerPending" = "Waiting for the peer panel to approve this tunnel"
 "peerApproved" = "Approved by the peer panel"
 "peerDenied" = "Denied by the peer panel"

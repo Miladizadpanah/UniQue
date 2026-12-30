@@ -160,8 +160,12 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 		// dashboard shows where the handshake stands.
 		// Either direction needs the peer's operator to build their half:
 		// a Direct tunnel's peer LISTENS, a Reverse tunnel's peer DIALS, and
-		// in both cases the peer owns half of the pair. Ask for it.
-		go s.requestPeerApproval(t)
+		// in both cases the peer owns half of the pair. Ask for it — unless
+		// this row was BORN approved by DecideTunnelRequest, which already
+		// is the peer's answer incarnate.
+		if t.PeerRequestState != TunnelReqApproved {
+			go s.requestPeerApproval(t)
+		}
 	} else {
 		// Load the stored row first. An edit must preserve the enable flag
 		// (the UI does not send it) and must not rotate the token unless the
@@ -723,6 +727,9 @@ func (s *TunnelService) DecideTunnelRequest(id int, approve bool, note string) (
 		// that URL, with the tunnel's own token as the credential. No
 		// operator ever types a peer panel URL or a source address here.
 		PeerApiUrl: strings.TrimSpace(req.RequesterUrl),
+		// Born approved: this half exists BECAUSE the request was approved,
+		// so Save must not file a mirror request back at the requester.
+		PeerRequestState: TunnelReqApproved,
 	}
 	saved, serr := s.Save(row)
 	if serr != nil {
@@ -866,15 +873,18 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 }
 
 // ReaskPendingApprovals re-runs the approval handshake for every enabled
-// tunnel whose last attempt never settled (pending/unreachable), at panel
-// start. The request poll is a goroutine: a restart during the wait used to
-// orphan the row on "pending" forever, with the destination possibly having
-// approved long ago. Re-asking is idempotent — the destination dedupes by
-// (requester, name) and returns the standing decision.
+// tunnel whose last attempt never settled (pending/unreachable — and, since
+// v3.2 auto-detection, also "no-peer-node"/empty: rows written by older
+// builds that never found a peer panel URL get their auto-detect chance on
+// the first boot after upgrading), at panel start. The request poll is a
+// goroutine: a restart during the wait used to orphan the row on "pending"
+// forever, with the destination possibly having approved long ago.
+// Re-asking is idempotent — the destination dedupes by (requester, name)
+// and returns the standing decision.
 func (s *TunnelService) ReaskPendingApprovals() {
 	var rows []model.TunnelPair
 	if err := database.GetDB().
-		Where("enable = ? AND peer_request_state IN ?", true, []string{TunnelReqPending, TunnelReqUnreachable}).
+		Where("enable = ? AND peer_request_state IN ?", true, []string{TunnelReqPending, TunnelReqUnreachable, TunnelReqNoPeerNode, ""}).
 		Find(&rows).Error; err != nil {
 		return
 	}

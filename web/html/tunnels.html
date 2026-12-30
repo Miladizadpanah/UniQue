@@ -47,8 +47,8 @@
               </div>
               <span class="bo-node-role">[[ req.status ]]</span>
             </header>
-            <div class="bo-node-url" :title="req.requesterUrl">
-              [[ req.requester ]] · [[ req.transport ]] · :[[ req.peerPort ]]
+            <div class="bo-node-url" :title="req.requesterUrl || req.requester">
+              [[ req.requester ]][[ req.requesterUrl ? ' · ' + req.requesterUrl : '' ]] · [[ req.transport ]] · :[[ req.peerPort ]]
             </div>
             <dl class="bo-node-kv">
               <div>
@@ -99,13 +99,13 @@
                 </div>
                 <span class="bo-node-role">[[ row.direction === 'direct' ? labels.direct : labels.reverse ]]</span>
               </header>
-              <!-- Where the peer-approval handshake stands, on a client row:
-                   the tunnel is only up when the destination approved it, so
-                   the card says WHICH step is missing instead of a bare
-                   "down". -->
-              <div v-if="row.peerRequestState && row.status !== 'up'"
-                class="bo-node-url" :title="row.peerRequestState">
-                [[ peerStateLabel(row.peerRequestState) ]]
+              <!-- The peer PANEL's status, always visible (like a node's
+                   pairing line): which panel this tunnel talks to — auto-
+                   detected from the peer address — and where the approval
+                   handshake stands, so "down" never has to be guessed at. -->
+              <div v-if="row.peerApiUrl || row.peerRequestState"
+                class="bo-node-url" :title="row.peerApiUrl || ''">
+                [[ labels.peerPanel ]]: [[ peerPanelLabel(row) ]]
               </div>
 
               <div class="bo-node-url" :title="row.serverAddr ? row.serverAddr.host + ':' + row.serverAddr.port : ''">
@@ -379,6 +379,7 @@
         approve: '{{ i18n "pages.tunnels.approve" }}',
         deny: '{{ i18n "pages.tunnels.deny" }}',
         requested: '{{ i18n "pages.tunnels.requested" }}',
+        peerPanel: '{{ i18n "pages.tunnels.peerPanel" }}',
         peerPending: '{{ i18n "pages.tunnels.peerPending" }}',
         peerApproved: '{{ i18n "pages.tunnels.peerApproved" }}',
         peerDenied: '{{ i18n "pages.tunnels.peerDenied" }}',
@@ -426,6 +427,15 @@
         }
         if (!maps.length) return '—';
         return maps.map(m => m.local + (m.udp ? '/udp' : '')).join(', ');
+      },
+      // peerPanelLabel is the peer panel's status line: the auto-detected
+      // panel address (falling back to the tunnel's peer host until
+      // detection caches one) plus where the approval handshake stands.
+      peerPanelLabel(row) {
+        const base = row.peerApiUrl || (row.serverAddr ? row.serverAddr.host : '');
+        const state = row.peerRequestState ? this.peerStateLabel(row.peerRequestState) : '';
+        if (!base && !state) return '—';
+        return (base || '—') + (state ? ' — ' + state : '');
       },
       // peerStateLabel renders the requester-side approval state as the
       // operator's words: WHAT is missing before this tunnel can come up.

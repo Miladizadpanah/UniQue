@@ -632,7 +632,20 @@ func (s *SubService) genSshLink(inbound *model.Inbound, email string) string {
 	if inbound.Protocol != model.SSH {
 		return ""
 	}
-	cfgs, err := s.sshService.RenderClientConfigs(inbound, email, s.address)
+	// A tunnel-routed SSH inbound is dialled on the peer panel at the
+	// forwarded port, like every other protocol: render from a copy whose
+	// port is the route port and whose Listen no longer overrides the peer
+	// host. Explicit SSH external proxies inside the settings still win
+	// over both, exactly as they do for the Xray protocols.
+	host := s.address
+	if addr, _, routed := s.routedShare(inbound); routed {
+		cp := *inbound
+		cp.Port = inbound.TunnelRoutePort
+		cp.Listen = ""
+		inbound = &cp
+		host = addr
+	}
+	cfgs, err := s.sshService.RenderClientConfigs(inbound, email, host)
 	if err != nil {
 		return ""
 	}
@@ -1515,20 +1528,33 @@ func (s *SubService) resolveInboundShare(inbound *model.Inbound) (string, int) {
 	address := s.resolveInboundAddress(inbound)
 	port := inbound.Port
 	routed := false
-	if inbound.TunnelRouteId > 0 && inbound.TunnelRoutePort > 0 {
-		var tunnel model.TunnelPair
-		if err := database.GetDB().First(&tunnel, inbound.TunnelRouteId).Error; err == nil && tunnel.Enable {
-			port = inbound.TunnelRoutePort
-			routed = true
-			if host := service.TunnelShareHost(&tunnel); host != "" {
-				address = host
-			}
+	if tunnel, ok := s.tunnelRoute(inbound); ok {
+		port = inbound.TunnelRoutePort
+		routed = true
+		if host := service.TunnelShareHost(tunnel); host != "" {
+			address = host
 		}
 	}
 	if !routed {
 		address = applyShareAddrStrategy(inbound, address)
 	}
 	return address, port
+}
+
+// tunnelRoute returns the enabled tunnel this inbound routes via, if any.
+// It is the single place the route's existence is decided, so the share
+// resolvers cannot disagree about what "routed" means — in particular a
+// route whose forwarded port happens to equal the inbound's own port is
+// still a route: the HOST changes even when the number does not.
+func (s *SubService) tunnelRoute(inbound *model.Inbound) (*model.TunnelPair, bool) {
+	if inbound.TunnelRouteId <= 0 || inbound.TunnelRoutePort <= 0 {
+		return nil, false
+	}
+	var tunnel model.TunnelPair
+	if err := database.GetDB().First(&tunnel, inbound.TunnelRouteId).Error; err != nil || !tunnel.Enable {
+		return nil, false
+	}
+	return &tunnel, true
 }
 
 // validBareShareHost reports whether addr is usable verbatim as a link
@@ -1573,10 +1599,10 @@ func applyShareAddrStrategy(inbound *model.Inbound, fallback string) string {
 // target only when a tunnel route actually changes the answer, so those
 // generators stay byte-identical for direct inbounds.
 func (s *SubService) routedShare(inbound *model.Inbound) (string, int, bool) {
-	addr, port := s.resolveInboundShare(inbound)
-	if port == inbound.Port {
+	if _, ok := s.tunnelRoute(inbound); !ok {
 		return "", 0, false
 	}
+	addr, port := s.resolveInboundShare(inbound)
 	return addr, port, true
 }
 

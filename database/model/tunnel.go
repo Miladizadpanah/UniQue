@@ -409,10 +409,6 @@ type TunnelPair struct {
 	Role TunnelRole `json:"role" form:"role" gorm:"default:'client'"`
 	// Transport is the active wire carrier.
 	Transport TunnelTransport `json:"transport" form:"transport" gorm:"default:'tcp'"`
-	// FallbackTransports is an ordered JSON array of transports tried in order
-	// when the active one stops settling (a wedge, a filtered path).
-	FallbackTransports string `json:"fallbackTransports" form:"fallbackTransports" gorm:"default:'[]'"`
-
 	// ServerAddr is where the server ROLE listens (or, on a client row, where
 	// to dial). Port: the tunnel's own control port.
 	ServerAddr TunnelAddr `json:"serverAddr" form:"serverAddr" gorm:"type:json"`
@@ -653,13 +649,3 @@ func ForwardedPortsSet(maps []TunnelPortMap) string {
 	return string(b)
 }
 
-// FallbackJSON parses the FallbackTransports blob; a malformed row degrades to
-// an empty list (no fallback chain, the active transport stands alone).
-func (t *TunnelPair) FallbackJSON() []string {
-	var out []string
-	if t.FallbackTransports == "" {
-		return out
-	}
-	_ = json.Unmarshal([]byte(t.FallbackTransports), &out)
-	return out
-}

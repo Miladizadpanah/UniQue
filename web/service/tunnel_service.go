@@ -175,7 +175,7 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 		t.UpdatedAt = time.Now().UnixMilli()
 		// The column names are the GORM snake_case of the struct fields, NOT
 		// short aliases: the DB schema (AutoMigrate) names them
-		// fallback_transports / forwarded_ports / tls_fingerprint /
+		// forwarded_ports / tls_fingerprint /
 		// proxy_proto_v2. The create path (db.Create) reads the struct
 		// fields directly so it was always right; this Updates map must
 		// match the actual column names or SQLite answers "no such column".
@@ -185,7 +185,6 @@ func (s *TunnelService) Save(t *model.TunnelPair) (*model.TunnelPair, error) {
 			"role":                t.Role,
 			"direction":           t.Direction,
 			"transport":           t.Transport,
-			"fallback_transports": t.FallbackTransports,
 			"server_addr":         t.ServerAddr,
 			"local_addr":          t.LocalAddr,
 			"forwarded_ports":     t.ForwardedPorts,
@@ -297,15 +296,6 @@ func (s *TunnelService) validate(t *model.TunnelPair, ignorePorts map[int]struct
 		return fmt.Errorf("udp is a forwarded-port mode, not a standalone tunnel transport; use tcp, tcp-tls, stealth, tcpmux, ws, wss, wsmux, wssmux, kcp, quic, or a bh-* backhaul transport")
 	default:
 		return fmt.Errorf("unknown transport %q", t.Transport)
-	}
-	// A bh-* name inside the fallback list can never settle: the native
-	// fallback walk dials one connection, the backhaul engine settles a
-	// pool. Refuse it here instead of letting the row report a carrier
-	// the engine will never use.
-	for _, fb := range t.FallbackJSON() {
-		if model.IsBackhaulTransport(model.TunnelTransport(fb)) {
-			return fmt.Errorf("backhaul (bh-*) transports cannot be fallback carriers; make it the active transport")
-		}
 	}
 	// The TLS carriers need a certificate on the server role. The panel's
 	// managed SSL store supplies it; a blank fingerprint + a server role on

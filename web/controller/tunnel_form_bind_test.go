@@ -56,8 +56,7 @@ func TestTunnelSaveAcceptsTheBrowserFormPost(t *testing.T) {
 		"&forwardedPorts=" + url.QueryEscape(`[{"local":20000,"backend":"","udp":false}]`) +
 		"&token=063d07b04d5ae1c82c08f793ca2d7e456567e14153c4977f6b0bfd7dac" +
 		"&tlsFingerprint=" +
-		"&proxyProtoV2=false" +
-		"&fallbackTransports=" + url.QueryEscape(`[]`)
+		"&proxyProtoV2=false"
 
 	got, err := bindTunnelForm(t, body, "application/x-www-form-urlencoded")
 	if err != nil {
@@ -75,7 +74,7 @@ func TestTunnelSaveAcceptsTheBrowserFormPost(t *testing.T) {
 func TestTunnelSaveStillAcceptsJSONBody(t *testing.T) {
 	body := `{"name":"NL","role":"client","transport":"tcp",` +
 		`"serverAddr":{"host":"pro.uniqueme.ir","port":2055},"forwardedPorts":"[]",` +
-		`"token":"t","fallbackTransports":"[]"}`
+		`"token":"t"}`
 	got, err := bindTunnelForm(t, body, "application/json")
 	if err != nil {
 		t.Fatalf("json bind: %v", err)

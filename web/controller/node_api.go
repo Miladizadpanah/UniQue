@@ -300,7 +300,7 @@ func (a *NodeAPIController) tokenGate(c *gin.Context) {
 	// it. The shared token's all-bits mask carries every route; a scoped
 	// token that does not carry the route's scope is refused, not
 	// escalated. The required scope is derived from the request path.
-	required := routeScopeForPath(c.FullPath())
+	required := routeScopeForPath(c.Request.Method, c.FullPath())
 	if scope&required == 0 {
 		c.AbortWithStatus(http.StatusForbidden)
 		return
@@ -413,13 +413,20 @@ func readAndRestoreBody(c *gin.Context) ([]byte, bool) {
 // unrecognised path is refused by a read-only token and answered by a
 // write token: the safe direction is "the new route inherits the write
 // gate", not "the new route is open to everyone".
-func routeScopeForPath(path string) int64 {
+//
+// The check is method-aware where one path serves both verbs:
+// POST /panel/node/clients PROVISIONS an account (a write) while
+// GET /panel/node/clients lists them (a read). Classifying by path alone
+// put the provision route in the read set, so a read-only scoped token
+// could mint clients — the exact escalation the scope split exists to
+// prevent.
+func routeScopeForPath(method, path string) int64 {
 	switch {
 	case path == "/panel/node/heartbeat":
 		return service.RouteScopeTelemetry
-	case path == "/panel/node/inbounds" || path == "/panel/node/clients" ||
+	case method == http.MethodGet && (path == "/panel/node/inbounds" || path == "/panel/node/clients" ||
 		path == "/panel/node/pairing/status" || path == "/panel/node/mtls/ca" ||
-		path == "/panel/node/traffic":
+		path == "/panel/node/traffic"):
 		return service.RouteScopeRead
 	default:
 		// Every other route in the group is a write route: the create,

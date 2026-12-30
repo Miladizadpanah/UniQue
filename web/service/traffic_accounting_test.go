@@ -156,3 +156,40 @@ END;`, email)
 		t.Errorf("expiry_time = %d; want a future timestamp after renewal", got.ExpiryTime)
 	}
 }
+
+// The hub-seed interleaving: addClientTraffic reads the rows, adjustTraffics
+// writes the inbounds (expiry conversion), and only then does the tick write
+// the traffic rows. A SQLite trigger on that intermediate inbound write
+// stands in for the hub's usage seed committing mid-tick (raising the row to
+// the hub's measured totals). Writing the whole row back (the old tx.Save)
+// discards that commit — the destination kept showing its local-only figure
+// while the hub re-pushed the same seed every poll. Atomic increments keep
+// both: seed first, then this tick's delta on top.
+func TestAddClientTrafficDoesNotRollBackHubSeed(t *testing.T) {
+	_, email := seedAccountingDB(t, &xray.ClientTraffic{
+		Email: "seedtick@test", Enable: true, ExpiryTime: -1000,
+		Up: 100, Down: 200, AllTime: 300,
+	})
+
+	db := database.GetDB()
+	trigger := fmt.Sprintf(`CREATE TRIGGER hub_seed AFTER UPDATE ON inbounds
+BEGIN
+  UPDATE client_traffics SET up = 500, down = 600, all_time = 1100 WHERE email = '%s';
+END;`, email)
+	if err := db.Exec(trigger).Error; err != nil {
+		t.Fatalf("create trigger: %v", err)
+	}
+
+	s := &InboundService{}
+	if err := s.addClientTraffic(db, []*xray.ClientTraffic{{Email: email, Up: 10, Down: 20}}); err != nil {
+		t.Fatalf("addClientTraffic: %v", err)
+	}
+
+	got := readTraffic(t, email)
+	if got.Up != 510 || got.Down != 620 {
+		t.Errorf("up/down = %d/%d; want 510/620 (hub seed kept, tick delta on top)", got.Up, got.Down)
+	}
+	if got.AllTime != 1130 {
+		t.Errorf("all_time = %d; want 1130 (seeded 1100 + this tick's raw 30)", got.AllTime)
+	}
+}

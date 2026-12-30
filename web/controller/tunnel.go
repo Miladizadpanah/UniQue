@@ -235,7 +235,7 @@ func (a *TunnelController) decideRequest(c *gin.Context) {
 // (deduped per row in the service), so this answers immediately and the
 // page reload that follows shows the fresh states as they land.
 func (a *TunnelController) reask(c *gin.Context) {
-	a.tunnelService.ReaskPendingApprovals()
+	a.tunnelService.ReaskPendingApprovals(true)
 	jsonObj(c, gin.H{"reasked": true}, nil)
 }
 

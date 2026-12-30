@@ -291,6 +291,13 @@ func TestPushHubUsageToNodesMirrorsHubCounters(t *testing.T) {
 		return &NodeClientResult{Client: model.Client{ID: "cred", Email: req.Email}, Inbound: model.Inbound{Id: req.InboundId}}, nil
 	}
 	defer func() { stubRemoteCreateClient = nil }()
+	// The push verifies the destination actually raised its counters (an
+	// older destination accepts the POST and ignores the seed); stub the
+	// re-read to the mirrored figures so the test stays off the network.
+	stubRemoteClients = func(n *model.Node, inboundId int) ([]NodeClientInfo, error) {
+		return []NodeClientInfo{{Email: "mirrorpush@example.com", Uplink: 500, Downlink: 600}}, nil
+	}
+	defer func() { stubRemoteClients = nil }()
 
 	if err := svc.PushHubUsageToNodes(); err != nil {
 		t.Fatalf("push: %v", err)

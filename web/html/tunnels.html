@@ -93,6 +93,11 @@
             </div>
           </div>
 
+          <div v-if="rowsError && !rows.length" :style="{ color: 'var(--error)', padding: 'var(--sp-3) 0' }">
+            [[ rowsError ]]
+            <a-button size="small" @click="loadRows" :style="{ marginLeft: '8px' }">{{ i18n "pages.tunnels.refresh" }}</a-button>
+          </div>
+
           <div v-if="!rows.length" :style="{ color: 'var(--text-3)', padding: 'var(--sp-4) 0' }">
             {{ i18n "noData" }}
           </div>
@@ -341,6 +346,7 @@
       refreshing: false,
       genTok: false,
       rows: [],
+      rowsError: '',
       requests: [],
       requestsError: '',
       modal: this.blankModal(),
@@ -407,6 +413,10 @@
         };
       },
       async load() {
+        // One load at a time: the silent-refresh interval and a manual
+        // Refresh must not stack overlapping sweeps behind a slow panel.
+        if (this._loading) return;
+        this._loading = true;
         this.spinning = true;
         // Watchdog: the spinner must never outlive ~10s, whatever a
         // request does (queued behind a saturated connection pool,
@@ -414,15 +424,19 @@
         // it lands; the silent refresh below keeps data fresh.
         const watchdog = setTimeout(() => { this.spinning = false; }, 10000);
         try {
-          await this.loadRows();
+          // Both halves in PARALLEL. They used to be sequential — rows
+          // first, inbox after — so one slow /list also buried the
+          // approval inbox behind it (and behind mounted's awaited load,
+          // which delayed the silent refresh too): on a struggling
+          // destination the page sat looking dead with requests that had
+          // long since arrived never rendered. Each half now loads and
+          // fails on its own clock.
+          await Promise.allSettled([this.loadRows(), this.loadRequests()]);
         } finally {
           clearTimeout(watchdog);
           this.spinning = false;
+          this._loading = false;
         }
-        // The approval inbox loads independently in the background: a
-        // wedged /requests must never pin the tunnel table (already
-        // rendered above) behind the spinner or grey out its buttons.
-        this.loadRequests();
       },
       // Each half loads independently and WITH a timeout: HttpUtil/axios
       // has no default timeout, so one wedged endpoint (panel mid-restart,
@@ -431,7 +445,16 @@
       // half keeps its previous data; the silent refresh below heals it.
       async loadRows() {
         const msg = await HttpUtil.get('/panel/api/tunnels/list', null, { timeout: 15000 });
-        if (msg && msg.success) this.rows = msg.obj || [];
+        if (msg && msg.success) {
+          this.rows = msg.obj || [];
+          this.rowsError = '';
+        } else {
+          // Surface it instead of an indistinguishable empty table: a
+          // failed list read as "no tunnels" for years, and the page
+          // looked broken in exactly the way operators reported
+          // ("stuck, nothing works") with no on-screen reason.
+          this.rowsError = (msg && msg.msg) || 'HTTP error';
+        }
       },
       async loadRequests() {
         // The approval inbox: the peer panels' tunnel requests aimed at
@@ -467,7 +490,7 @@
       async decide(req, approve) {
         const msg = await HttpUtil.post(`/panel/api/tunnels/requests/${req.id}/decide`, {
           approve: approve,
-        });
+        }, { timeout: 20000 });
         if (msg && msg.success) {
           this.$message.success(approve ? this.labels.approve : this.labels.deny);
           await this.load();
@@ -566,7 +589,9 @@
           token: m.token, tlsFingerprint: m.fingerprint, proxyProtoV2: m.proxyV2,
         };
         const url = m.id ? `/panel/api/tunnels/update/${m.id}` : '/panel/api/tunnels/add';
-        const msg = await HttpUtil.post(url, payload);
+        // Bounded: an unbounded POST against a restarting panel left the
+        // modal on its Saving spinner forever, reading as a dead page.
+        const msg = await HttpUtil.post(url, payload, { timeout: 20000 });
         m.saving = false;
         if (msg && msg.success) {
           m.visible = false;
@@ -574,11 +599,11 @@
         }
       },
       async del(row) {
-        const msg = await HttpUtil.post(`/panel/api/tunnels/del/${row.id}`);
+        const msg = await HttpUtil.post(`/panel/api/tunnels/del/${row.id}`, {}, { timeout: 15000 });
         if (msg && msg.success) await this.load();
       },
       async toggleEnable(row) {
-        const msg = await HttpUtil.post(`/panel/api/tunnels/enable/${row.id}`, { enable: !row.enable });
+        const msg = await HttpUtil.post(`/panel/api/tunnels/enable/${row.id}`, { enable: !row.enable }, { timeout: 15000 });
         if (msg && msg.success) await this.load();
       },
       async runLinkTest(row) {
@@ -586,7 +611,7 @@
         this.ltModal.result = null;
         const host = row.serverAddr ? row.serverAddr.host : '';
         const port = row.serverAddr ? row.serverAddr.port : 0;
-        const msg = await HttpUtil.post('/panel/api/tunnels/linkTest', { host, port });
+        const msg = await HttpUtil.post('/panel/api/tunnels/linkTest', { host, port }, { timeout: 20000 });
         if (msg && msg.success && msg.obj) this.ltModal.result = msg.obj;
       },
       // openHealth loads the last N state transitions the watchdog recorded
@@ -622,7 +647,7 @@
       },
       async genToken() {
         this.genTok = true;
-        const msg = await HttpUtil.post('/panel/api/tunnels/token/generate');
+        const msg = await HttpUtil.post('/panel/api/tunnels/token/generate', {}, { timeout: 15000 });
         this.genTok = false;
         if (msg && msg.success && msg.obj) this.modal.token = msg.obj.token || '';
       },
@@ -661,15 +686,18 @@
       },
     },
     async mounted() {
-      await this.load();
-      // Silent refresh: a tunnel request filed by a peer panel — or a
-      // handshake state flipping on a card — should appear without a
-      // manual reload, and a transient load failure self-heals on the
-      // next tick. No spinner: rows and requests swap in place.
+      // Silent refresh FIRST, before the initial load: a tunnel request
+      // filed by a peer panel — or a handshake state flipping on a card —
+      // should appear without a manual reload, and a transient load
+      // failure self-heals on the next tick. Starting the interval after
+      // an awaited load meant one wedged first sweep (slow panel, cold
+      // DB) postponed every refresh behind it. No spinner: rows and
+      // requests swap in place.
       this._refreshTimer = setInterval(() => {
         this.loadRows();
         this.loadRequests();
       }, 15000);
+      await this.load();
     },
   });
 </script>

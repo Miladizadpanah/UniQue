@@ -9,6 +9,7 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
+	"github.com/mhsanaei/3x-ui/v2/xray"
 )
 
 // vanishedInboundSnapshot is what the hub's ownership row remembers about the
@@ -213,10 +214,11 @@ func TestSyncNodeMembershipsKeepsTheRowWhenTheNodeInboundListCannotBeRead(t *tes
 }
 
 // ---------------------------------------------------------------------------
-// Adopt-only membership linking (v3.2): ticking a node inbound links the
-// account to the client the destination ALREADY has there. The hub must never
-// create a same-named client on the destination as a side effect — that
-// creation (with its fresh counters) is what dragged hub traffic back to zero.
+// First-attachment membership linking: ticking a node inbound adopts the
+// client the destination ALREADY has there, and provisions one (with the
+// hub's plan and measured-usage seed) when it has none. Provisioning is the
+// explicit tick's own act, never a side effect of an ordinary edit — an
+// existing membership stays UpdateOnly (see the repair tests above).
 // ---------------------------------------------------------------------------
 
 func nodeOnlyService(t *testing.T) (*NodeService, *model.Node) {
@@ -275,31 +277,81 @@ func TestSyncNodeMembershipsAdoptsExistingClientWithoutCreating(t *testing.T) {
 	}
 }
 
-func TestSyncNodeMembershipsRefusesToCreateWhenClientAbsentOnNode(t *testing.T) {
+func TestSyncNodeMembershipsProvisionsClientAbsentOnNode(t *testing.T) {
 	svc, node := nodeOnlyService(t)
 
-	created := false
+	// The customer has already burned traffic on the hub. The provision must
+	// carry it as the seed, or the destination's counters restart at zero
+	// and the customer's quota silently refills.
+	if err := database.GetDB().Create(&xray.ClientTraffic{
+		Email: "absent@example.com", Up: 100, Down: 200, AllTime: 300, Enable: true,
+	}).Error; err != nil {
+		t.Fatalf("seed traffic row: %v", err)
+	}
+
+	var gotReq *NodeClientCreate
 	stubRemoteCreateClient = func(n *model.Node, req NodeClientCreate) (*NodeClientResult, error) {
-		created = true
-		return &NodeClientResult{Client: model.Client{ID: "minted", Email: req.Email}, Inbound: model.Inbound{Id: req.InboundId}}, nil
+		cp := req
+		gotReq = &cp
+		return &NodeClientResult{
+			Client:  model.Client{ID: "hub-cred", Email: req.Email, TotalGB: req.TotalGb},
+			Inbound: model.Inbound{Id: req.InboundId, Port: 8443, Protocol: model.VLESS, Tag: "inbound-8443", Enable: true},
+		}, nil
 	}
 	stubRemoteInbounds = func(n *model.Node) ([]model.Inbound, error) {
 		return []model.Inbound{{Id: 60, Port: 8443, Protocol: model.VLESS, Tag: "inbound-8443", Enable: true}}, nil
 	}
 	stubRemoteClients = func(n *model.Node, inboundId int) ([]NodeClientInfo, error) {
-		return nil, nil // the destination has no such client
+		return nil, nil // the destination has no such client yet
 	}
 
 	err := svc.SyncNodeMemberships("absent@example.com", "s1", 1024, 0, true,
 		[]NodeMembershipRef{{NodeId: node.Id, RemoteInboundId: 60}})
+	if err != nil {
+		t.Fatalf("SyncNodeMemberships = %v, want nil (provision the absent client on the explicit tick)", err)
+	}
+	if gotReq == nil {
+		t.Fatal("RemoteCreateClient was not called: ticking the inbound must provision the client when the destination has none")
+	}
+	if gotReq.UpdateOnly {
+		t.Error("provision request is UpdateOnly: that flag belongs to existing memberships and makes the destination refuse")
+	}
+	if gotReq.UsedUp != 100 || gotReq.UsedDown != 200 || gotReq.UsedBytes != 300 {
+		t.Errorf("seed = up %d down %d bytes %d, want 100/200/300 (the hub's measured usage)", gotReq.UsedUp, gotReq.UsedDown, gotReq.UsedBytes)
+	}
+	if gotReq.Plan.SubId != "s1" {
+		t.Errorf("plan subId = %q, want s1 (the hub's plan rides along so both sides hold the same account)", gotReq.Plan.SubId)
+	}
+
+	var row model.NodeAccount
+	if err := database.GetDB().Where("email = ?", "absent@example.com").First(&row).Error; err != nil {
+		t.Fatalf("no ownership row provisioned: %v", err)
+	}
+	if row.RemoteInboundId != 60 || row.ClientId != "hub-cred" || row.TotalGB != 1024 {
+		t.Fatalf("provisioned row = inbound %d cred %q total %d, want 60/hub-cred/1024", row.RemoteInboundId, row.ClientId, row.TotalGB)
+	}
+}
+
+func TestSyncNodeMembershipsUnmintableProtocolNamesTheManualFix(t *testing.T) {
+	svc, node := nodeOnlyService(t)
+
+	stubRemoteCreateClient = func(n *model.Node, req NodeClientCreate) (*NodeClientResult, error) {
+		return nil, errors.New("protocol wireguard cannot be provisioned over the node api (no mintable credential)")
+	}
+	stubRemoteInbounds = func(n *model.Node) ([]model.Inbound, error) {
+		return []model.Inbound{{Id: 61, Port: 51820, Protocol: model.WireGuard, Tag: "inbound-51820", Enable: true}}, nil
+	}
+	stubRemoteClients = func(n *model.Node, inboundId int) ([]NodeClientInfo, error) {
+		return nil, nil // the destination has no such client
+	}
+
+	err := svc.SyncNodeMemberships("manual@example.com", "s1", 1024, 0, true,
+		[]NodeMembershipRef{{NodeId: node.Id, RemoteInboundId: 61}})
 	if err == nil {
-		t.Fatal("SyncNodeMemberships = nil, want a refusal when the client is not on the destination inbound")
+		t.Fatal("SyncNodeMemberships = nil, want a refusal for a protocol the node api cannot mint")
 	}
-	if !strings.Contains(err.Error(), "has no client") {
-		t.Fatalf("error = %v, want it to name the missing client on the node", err)
-	}
-	if created {
-		t.Fatal("RemoteCreateClient was called: the refusal must happen BEFORE any creation")
+	if !strings.Contains(err.Error(), "has no client") || !strings.Contains(err.Error(), "create the client on the node panel first") {
+		t.Fatalf("error = %v, want it to name the missing client and the manual fix", err)
 	}
 
 	var rows []model.NodeAccount

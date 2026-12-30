@@ -418,7 +418,6 @@
                         </a-tag>
                         <span v-if="membershipState(membership) === 'live'" class="bo-mb-live-badge"><span class="bo-mb-live-dot"></span>{{ i18n "pages.clients.connectedNow" }}</span>
                         <span v-else-if="membershipState(membership) === 'maybe'" class="bo-mb-live-badge bo-mb-live-badge--maybe">{{ i18n "pages.clients.onlineSharedBadge" }}</span>
-                        <span v-if="membershipRateText(membership)" class="bo-mb-rate num">[[ membershipRateText(membership) ]]</span>
                       </div>
 
                       <!-- What the operator hands the customer FOR THIS
@@ -947,26 +946,6 @@
         if (!email) return null;
         return this.rateMap[String(email).trim().toLowerCase()] || null;
       },
-      // fmtRate renders a bytes/second value in MB/s. Rates are rates: a
-            // kilobyte-per-second label on a fast link hides the number the
-            // operator actually wants, and a kilobyte label on a slow one reads
-            // two orders of magnitude off. Three decimals below 10 MB/s keeps a
-            // 1 KB/s session visible instead of rounding it to 0.000.
-            fmtRate(bps) {
-              const v = Number(bps) || 0;
-              if (this.speedUnit === 'bits') {
-                if (v <= 0) return '0 Mbit/s';
-                const mb = (v * 8) / 1000000;
-                if (mb >= 100) return mb.toFixed(1) + ' Mbit/s';
-                if (mb >= 10) return mb.toFixed(2) + ' Mbit/s';
-                return mb.toFixed(3) + ' Mbit/s';
-              }
-              if (v <= 0) return '0 MB/s';
-              const mb = v / (1024 * 1024);
-              if (mb >= 100) return mb.toFixed(1) + ' MB/s';
-              if (mb >= 10) return mb.toFixed(2) + ' MB/s';
-              return mb.toFixed(3) + ' MB/s';
-            },
       // The table cell's short form: 0.1MB under 1 MB/s, whole megabytes at
       // and above it (1MB, 3MB), kilobytes below that - a 0.002MB/s figure
       // tells the operator nothing at a glance. The exact B/s stays in the
@@ -1024,11 +1003,6 @@
         }
         if (!membership.record) return null;
         return r.sources['inbound:' + membership.record.id] || null;
-      },
-      membershipRateText(membership) {
-        const s = this.rateSourceOf(membership);
-        if (!s || ((Number(s.upBps) || 0) + (Number(s.downBps) || 0)) <= 0) return '';
-        return '\u2191' + this.fmtRate(s.upBps) + ' \u2193' + this.fmtRate(s.downBps);
       },
       enabledServingCount(row) {
         if (!row) return 0;

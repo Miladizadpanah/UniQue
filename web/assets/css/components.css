@@ -1788,12 +1788,6 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   width:6px; height:6px; border-radius:50%; background:var(--info); flex:0 0 auto;
   animation: bo-lamp-beat 1.1s ease-in-out infinite;
 }
-/* This membership's own live throughput, beside its name: the same figures
-   the account row totals, split to the config actually moving them. */
-.bo-mb-rate {
-  flex:0 0 auto; font-size:11.5px; color:var(--info);
-  font-variant-numeric:tabular-nums; white-space:nowrap;
-}
 /* The blinking dot on a serving tag in the collapsed row: the connected
    config is visible without expanding the account. */
 .bo-serving-live-dot {

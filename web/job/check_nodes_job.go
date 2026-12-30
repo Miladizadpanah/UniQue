@@ -6,10 +6,11 @@ import (
 )
 
 // CheckNodesJob polls the registered multi-node registry and refreshes each
-// enabled remote panel's health snapshot. It is a pure reader of remote panels:
-// it performs one bounded HTTP GET per node per tick and never writes to a
-// remote, so a down or slow node only ever shows up as "offline", never takes
-// the scheduler with it.
+// enabled remote panel's health snapshot. The poll itself is a pure reader of
+// remote panels: one bounded HTTP GET per node per tick, so a down or slow
+// node only ever shows up as "offline", never takes the scheduler with it.
+// The two usage syncs beside it are the deliberate exceptions: they pull the
+// node's counters to the hub and mirror the hub's counters back (see Run).
 //
 // A no-op when the registry is empty, so panels that never use multi-node pay
 // nothing for it.
@@ -42,6 +43,15 @@ func (j *CheckNodesJob) Run() {
 	// down — this is the same "collect, don't escalate" rule as the poll above.
 	if err := nodeService.SyncNodeUsageToHub(); err != nil {
 		logger.Warning("node usage sync: ", err)
+	}
+	// The mirror image of the pull: usage measured on the hub's OWN inbounds
+	// is invisible to the node's counters, so without this push the
+	// destination's clients page drifts away from the hub's figure (the
+	// destination showed 0 B for a customer the hub showed hundreds of MB).
+	// PushHubUsageToNodes raises each diverged membership's counters to the
+	// hub's totals; converged memberships cost nothing.
+	if err := nodeService.PushHubUsageToNodes(); err != nil {
+		logger.Warning("node usage push: ", err)
 	}
 	// Same tick, one step further: the usage pull reads where the ownership
 	// rows SAY the account lives; this makes the rows tell the truth about

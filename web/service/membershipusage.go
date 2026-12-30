@@ -130,6 +130,35 @@ func resetMembershipUsage(tx *gorm.DB, emails []string) {
 	}
 }
 
+// raiseMembershipSeed lifts one membership's breakdown to the seeded
+// counters, raise-only per direction like the account row it mirrors. The
+// seed is hub-measured usage the destination never metered itself; without
+// this the destination's headline could show the hub's consumption while
+// the expanded per-inbound view still showed 0 for the membership the seed
+// arrived on. A membership row that does not exist updates nothing, which
+// is wanted rather than a miss to fix with an insert (addMembershipTraffic
+// makes the same call).
+func raiseMembershipSeed(db *gorm.DB, email string, inboundId int, up, down int64) {
+	if db == nil || inboundId <= 0 || (up <= 0 && down <= 0) {
+		return
+	}
+	key := accountKey(email)
+	if key == "" {
+		return
+	}
+	err := db.Exec(`
+		UPDATE account_inbounds
+		SET up = CASE WHEN COALESCE(up, 0) < ? THEN ? ELSE up END,
+			down = CASE WHEN COALESCE(down, 0) < ? THEN ? ELSE down END,
+			all_time = CASE WHEN COALESCE(all_time, 0) < ? THEN ? ELSE all_time END
+		WHERE inbound_id = ?
+		  AND account_id IN (SELECT id FROM accounts WHERE LOWER(TRIM(email)) = ?)`,
+		up, up, down, down, up+down, up+down, inboundId, key).Error
+	if err != nil {
+		logger.Warning("raising seeded membership traffic for ", email, " on inbound ", inboundId, " failed: ", err)
+	}
+}
+
 // countedByPanel reports whether bytes from this protocol can name the inbound they
 // entered through.
 //

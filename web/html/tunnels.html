@@ -399,14 +399,28 @@
       },
       async load() {
         this.spinning = true;
-        const msg = await HttpUtil.get('/panel/api/tunnels/list');
+        try {
+          await this.loadRows();
+          await this.loadRequests();
+        } finally {
+          this.spinning = false;
+        }
+      },
+      // Each half loads independently and WITH a timeout: HttpUtil/axios
+      // has no default timeout, so one wedged endpoint (panel mid-restart,
+      // half-upgraded binary) used to pin this page on its spinner forever
+      // and hide the very requests the operator came to approve. A failed
+      // half keeps its previous data; the silent refresh below heals it.
+      async loadRows() {
+        const msg = await HttpUtil.get('/panel/api/tunnels/list', null, { timeout: 15000 });
         if (msg && msg.success) this.rows = msg.obj || [];
-        // The approval inbox: the peer panels' tunnel requests aimed at this
-        // panel. A 404 from an older binary is not an error worth showing —
-        // the section simply stays hidden.
-        const reqMsg = await HttpUtil.get('/panel/api/tunnels/requests');
+      },
+      async loadRequests() {
+        // The approval inbox: the peer panels' tunnel requests aimed at
+        // this panel. A failure (older binary, panel restarting) simply
+        // leaves the previous inbox in place.
+        const reqMsg = await HttpUtil.get('/panel/api/tunnels/requests', null, { timeout: 15000 });
         if (reqMsg && reqMsg.success) this.requests = reqMsg.obj || [];
-        this.spinning = false;
       },
       // decide is the destination operator's call on one incoming request.
       // Approving creates the server half HERE and starts it; the requester's
@@ -609,6 +623,14 @@
     },
     async mounted() {
       await this.load();
+      // Silent refresh: a tunnel request filed by a peer panel — or a
+      // handshake state flipping on a card — should appear without a
+      // manual reload, and a transient load failure self-heals on the
+      // next tick. No spinner: rows and requests swap in place.
+      this._refreshTimer = setInterval(() => {
+        this.loadRows();
+        this.loadRequests();
+      }, 15000);
     },
   });
 </script>

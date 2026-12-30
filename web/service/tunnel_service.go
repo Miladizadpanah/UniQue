@@ -801,6 +801,11 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 	// cached on the row), authenticated with the tunnel's own shared token.
 	// A tunnel does not need to be a node — that conflation is what made the
 	// destination's approval inbox permanently empty.
+	// Persist "pending" up front: the poll below can wait up to two hours
+	// for a human decision, and the card must show the handshake is in
+	// flight the whole time instead of a blank peer line.
+	database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", t.Id).
+		Update("peer_request_state", state)
 	peer := s.discoverTunnelPeer(t)
 	if peer == nil {
 		state = TunnelReqNoPeerNode
@@ -838,7 +843,10 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 		} else {
 			db := database.GetDB()
 			db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).
-				Update("peer_request_id", created.Id)
+				Updates(map[string]any{
+					"peer_request_id":    created.Id,
+					"peer_request_state": TunnelReqPending,
+				})
 			t.PeerRequestId = created.Id
 			// Poll the decision. Fast (2s) for the first minutes so an
 			// operator who approves immediately sees the tunnel come up
@@ -860,7 +868,14 @@ func (s *TunnelService) requestPeerApproval(t *model.TunnelPair) {
 				if err := tunnelPeerRoundTrip(peer, "GET", tunnelPeerRequestStatusOf+fmt.Sprintf("%d", created.Id), nil, &cur); err != nil {
 					continue // a blip must not end the wait
 				}
-				state = cur.Status
+				if cur.Status != state {
+					state = cur.Status
+					// Persist every transition as it lands: the card's
+					// peer line reads this column, and a restart inside
+					// the poll must not resurrect a stale label.
+					db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).
+						Update("peer_request_state", state)
+				}
 				if state == TunnelReqApproved || state == TunnelReqDenied {
 					break
 				}

@@ -361,15 +361,28 @@ jobs:
           release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .id)"
           # -F sends a real boolean for draft; -f sends the string the API wants
           # for make_latest ("true", not true).
-          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
-            -F draft=false -f make_latest=true >/dev/null
+          #
+          # Every arch leg PATCHes make_latest in parallel, and the API can
+          # conflict a sibling's PATCH or answer "latest" from before the
+          # last leg landed (v3.2.1: four legs uploaded their asset fine,
+          # then raced here and went red even though the release ended up
+          # complete and latest). Retry PATCH + verify a few times; only a
+          # release that never becomes latest is a real failure.
+          latest_ok=""
+          latest_tag=""
+          for attempt in 1 2 3 4 5 6; do
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
+              -F draft=false -f make_latest=true >/dev/null || true
+            latest_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name || true)"
+            if [ "$latest_tag" = "$tag" ]; then latest_ok=1; break; fi
+            sleep 10
+          done
 
           # Verify the way the updater actually resolves the asset: the "latest"
           # release must be THIS one, published, and carry the binary.
-          latest_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
             --jq '{tag: .tag_name, draft: .draft, prerelease: .prerelease, assets: [.assets[].name]}'
-          if [ "$latest_tag" != "$tag" ]; then
+          if [ -z "$latest_ok" ]; then
             echo "::error::the latest release is '$latest_tag', not '$tag'; the updater would keep serving the old binary"
             exit 1
           fi

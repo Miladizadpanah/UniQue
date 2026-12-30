@@ -338,7 +338,7 @@
   </div>
   <a-space style="width: 100%; justifyContent: 'flex-end'; marginTop: '16px'">
     <a-button @click="setupLinkModal.visible = false">{{ i18n "cancel" }}</a-button>
-    <a-button type="primary" icon="copy" @click="copySetupLink" :disabled="!setupLinkModal.text">{{ labels.copyLink }}</a-button>
+    <a-button type="primary" icon="copy" @click="copySetupLink" :disabled="!setupLinkModal.text">[[ labels.copyLink ]]</a-button>
   </a-space>
 </a-modal>
 
@@ -353,7 +353,7 @@
   </div>
   <a-space style="width: 100%; justifyContent: 'flex-end'; marginTop: '16px'">
     <a-button @click="importModal.visible = false">{{ i18n "cancel" }}</a-button>
-    <a-button type="primary" icon="link" :loading="importModal.saving" @click="doImportLink" :disabled="!importModal.text.trim()">{{ labels.importLink }}</a-button>
+    <a-button type="primary" icon="link" :loading="importModal.saving" @click="doImportLink" :disabled="!importModal.text.trim()">[[ labels.importLink ]]</a-button>
   </a-space>
 </a-modal>
 
@@ -680,7 +680,7 @@
       },
       // Setup link (the BackPack flow): this half's full spec as one
       // string the operator pastes into the OTHER panel, whose import
-      // builds the mirror half instantly \u2014 no panel-to-panel request,
+      // builds the mirror half instantly — no panel-to-panel request,
       // no peer detection, no TLS to trip over. The automatic approval
       // handshake stays as a convenience; pairing never depends on it.
       async openSetupLink(row) {

@@ -57,7 +57,7 @@ func NewTunnelWatchdogJob() *TunnelWatchdogJob {
 type TunnelWatchdogJob struct{}
 
 // Run is one beat: walk the running tunnels, and for each one whose last
-// byte is older than two keepalive intervals (30s of silence on a link that
+// byte is older than three keepalive intervals (45s of silence on a link that
 // pings every 15s), mark it stalled on its row. A tunnel that has no
 // running handle (never started, or stopped) is left alone — its row
 // already says down.
@@ -66,7 +66,7 @@ func (j *TunnelWatchdogJob) Run() {
 		return // no table yet (unit-test harness): nothing to watch.
 	}
 	mgr := tunnel.DefaultManager()
-	cutoff := time.Now().Add(-30 * time.Second).UnixNano()
+	cutoff := time.Now().Add(-45 * time.Second).UnixNano()
 
 	var rows []model.TunnelPair
 	if err := database.GetDB().Where("enable = ?", true).Find(&rows).Error; err != nil {
@@ -112,8 +112,8 @@ func (j *TunnelWatchdogJob) Run() {
 			// tunnel last stall" without re-deriving it from the row's own
 			// lastError field.
 			recordTunnelHealthEvent(t.Id, string(model.TunnelStall),
-				"no byte movement in 30s (watchdog)")
-			logger.Warning("tunnel", t.Name, "stalled: no byte movement in 30s")
+				"no byte movement in 45s (watchdog)")
+			logger.Warning("tunnel", t.Name, "stalled: no byte movement in 45s")
 		} else if last >= cutoff && string(t.Status) == string(model.TunnelStall) {
 			// The link recovered: a byte moved in the last interval, and the
 			// row still says "stalled" from the previous beat. Flip it back

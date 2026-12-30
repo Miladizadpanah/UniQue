@@ -11,7 +11,7 @@
   <a-row :gutter="[16, 16]" :style="{ margin: 0 }">
     <a-col :span="24">
         <a-card hoverable>
-          <a-row type="flex" justify="space-between" align="middle" :gutter="[8,8]">
+          <a-row type="flex" justify="space-between" align="middle" :gutter="[8,8]" :style="{ flexWrap: 'wrap' }">
             <a-col>
               <h2 :style="{ margin: 0 }">{{ i18n "pages.tunnels.title" }}</h2>
               <span :style="{ opacity: 0.65 }">{{ i18n "pages.tunnels.subtitle" }}</span>
@@ -445,6 +445,7 @@
         copyLink: '{{ i18n "pages.tunnels.copyLink" }}',
         copied: '{{ i18n "pages.tunnels.copied" }}',
         imported: '{{ i18n "pages.tunnels.imported" }}',
+        portsTooMany: '{{ i18n "pages.tunnels.portsTooMany" }}',
       },
       };
     },
@@ -462,12 +463,17 @@
         // Refresh must not stack overlapping sweeps behind a slow panel.
         if (this._loading) return;
         this._loading = true;
-        this.spinning = true;
-        // Watchdog: the spinner must never outlive ~10s, whatever a
+        // Spin only when there is nothing to show yet: with data already
+        // on screen the overlay blocks the card actions for seconds and
+        // reads as "the page is stuck, buttons dead" even though the
+        // data underneath is fine. A refresh with rows present swaps
+        // the data in place instead of covering it.
+        this.spinning = !this.rows.length && !this.requests.length;
+        // Watchdog: the spinner must never outlive ~3s, whatever a
         // request does (queued behind a saturated connection pool,
         // trickling, aborted late). The rows half still lands whenever
         // it lands; the silent refresh below keeps data fresh.
-        const watchdog = setTimeout(() => { this.spinning = false; }, 10000);
+        const watchdog = setTimeout(() => { this.spinning = false; }, 3000);
         try {
           // The inbox loads in the BACKGROUND and never gates anything:
           // awaiting it beside the rows (even in parallel) kept the
@@ -478,8 +484,8 @@
           // spinner belongs to the rows half alone; the inbox swaps in
           // whenever it lands and the silent interval keeps it fresh.
           //
-          // Hard-capped at 12s regardless: the watchdog clears the
-          // SPINNER at 10s, but if the underlying request never settles
+          // Hard-capped at 6s regardless: the watchdog clears the
+          // SPINNER at 3s, but if the underlying request never settles
           // (wedged panel endpoint, hung connection), this load must
           // still finish — _loading released, Refresh usable again —
           // instead of the page sitting in a loading state that only a
@@ -488,7 +494,7 @@
           this.loadRequests();
           await Promise.race([
             this.loadRows().catch(() => {}),
-            new Promise(res => setTimeout(res, 12000)),
+            new Promise(res => setTimeout(res, 6000)),
           ]);
         } finally {
           clearTimeout(watchdog);
@@ -619,25 +625,64 @@
         if (row.forwardedPorts) {
           try { maps = JSON.parse(row.forwardedPorts); } catch (e) { maps = []; }
         }
-        return maps.map(m => m.local + (m.backend ? '=' + m.backend : '') + (m.udp ? '/udp' : '')).join(' , ');
+        // Compress consecutive ports sharing backend+protocol back into
+        // range text ("443-450=5201") so a wide forward stays readable
+        // — and re-saves identically — in the edit form.
+        const parts = [];
+        let run = null;
+        const flush = () => {
+          if (!run) return;
+          let s = run.start === run.end ? String(run.start) : run.start + '-' + run.end;
+          if (run.backend) s += '=' + run.backend;
+          if (run.udp) s += '/udp';
+          parts.push(s);
+          run = null;
+        };
+        for (const m of maps) {
+          if (run && m.local === run.end + 1 && m.backend === run.backend && !!m.udp === !!run.udp) {
+            run.end = m.local;
+          } else {
+            flush();
+            run = { start: m.local, end: m.local, backend: m.backend || '', udp: !!m.udp };
+          }
+        }
+        flush();
+        return parts.join(' , ');
       },
+      // BackHaul/BackPack port syntax: "443", "53/udp", "443=5201",
+      // "443-450", "443-450=5201", "443-450/udp". A range with one
+      // backend forwards EVERY listen port in it to that backend
+      // (BackHaul semantics); a bare numeric backend is loopback, as
+      // the engine dials the stored string verbatim. Expansion is
+      // capped: beyond 1024 maps the save aborts with a message
+      // instead of silently truncating what the operator typed.
+      // Returns null on overflow; save() turns that into the error.
       portsToRow(text) {
         if (!text || !text.trim()) return '[]';
-        const maps = text.split(',').map(s => {
-          s = s.trim();
-          if (!s) return null;
-          const m = { local: 0, backend: '', udp: false };
-          let spec = s;
-          if (spec.endsWith('/udp')) { m.udp = true; spec = spec.slice(0, -4); }
-          if (spec.includes('=')) {
-            const [l, b] = spec.split('=');
-            m.local = parseInt(l, 10) || 0;
-            m.backend = b;
-          } else {
-            m.local = parseInt(spec, 10) || 0;
+        const maps = [];
+        let overflow = false;
+        for (let spec of text.split(',')) {
+          spec = spec.trim();
+          if (!spec) continue;
+          let udp = false;
+          if (/\/udp$/i.test(spec)) { udp = true; spec = spec.slice(0, -4); }
+          let backend = '';
+          let localPart = spec;
+          const eq = spec.indexOf('=');
+          if (eq >= 0) {
+            localPart = spec.slice(0, eq).trim();
+            backend = spec.slice(eq + 1).trim();
+            if (/^\d+$/.test(backend)) backend = '127.0.0.1:' + backend;
           }
-          return m;
-        }).filter(Boolean);
+          const rm = localPart.match(/^(\d+)(?:-(\d+))?$/);
+          if (!rm) continue;
+          const lo = parseInt(rm[1], 10);
+          const hi = rm[2] ? parseInt(rm[2], 10) : lo;
+          if (lo < 1 || lo > 65535 || hi < lo || hi > 65535) continue;
+          if (hi - lo + 1 > 1024 || maps.length + (hi - lo + 1) > 1024) { overflow = true; break; }
+          for (let p = lo; p <= hi; p++) maps.push({ local: p, backend, udp });
+        }
+        if (overflow) return null;
         return JSON.stringify(maps);
       },
       async save() {
@@ -647,6 +692,12 @@
           return;
         }
         m.saving = true;
+        const forwardedPorts = this.portsToRow(m.ports);
+        if (forwardedPorts === null) {
+          this.$message.error(this.labels.portsTooMany);
+          m.saving = false;
+          return;
+        }
         const payload = {
           name: m.name, direction: m.direction, transport: m.transport, tuning: m.tuning,
           serverAddr: { host: m.host || '', port: m.port || 0 },
@@ -657,7 +708,7 @@
           // serverAddr object cannot ride one field — the controller reads
           // these flat fields instead, so the peer address survives the trip.
           host: m.host || '', port: m.port || 0,
-          forwardedPorts: this.portsToRow(m.ports),
+          forwardedPorts,
           token: m.token, tlsFingerprint: m.fingerprint, proxyProtoV2: m.proxyV2,
         };
         const url = m.id ? `/panel/api/tunnels/update/${m.id}` : '/panel/api/tunnels/add';
@@ -809,6 +860,17 @@
         this.loadRows();
         this.loadRequests();
       }, 15000);
+      // A background tab has its timers throttled hard (Chrome clamps
+      // them to minutes): the load watchdog above then fires far too
+      // late when the operator comes back, leaving the spinner — and
+      // its click-blocking overlay — up over perfectly good data.
+      // Returning to the tab always lifts it and refreshes instead.
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && this.spinning) {
+          this.spinning = false;
+          this.loadRows();
+        }
+      });
       await this.load();
     },
   });

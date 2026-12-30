@@ -21,14 +21,22 @@ axios.interceptors.request.use(
     (error) => Promise.reject(error),
 );
 
+let last401Reload = 0;
 axios.interceptors.response.use(
     (response) => response,
     (error) => {
-        if (error.response) {
-            const statusCode = error.response.status;
-            // Check the status code
-            if (statusCode === 401) { // Unauthorized
-                return window.location.reload();
+        if (error.response && error.response.status === 401) {
+            // Session expired: reload into the login page — at most once
+            // per 10s. Reloading on EVERY 401 turned any endpoint that
+            // legitimately answers 401 (a permission edge, a race with
+            // logout mid-refresh) into an endless reload loop: spinner
+            // forever, every button dead, no error ever painted. The
+            // rejection still propagates, so callers settle with a real
+            // error message instead of a promise resolving to undefined.
+            const now = Date.now();
+            if (now - last401Reload > 10000) {
+                last401Reload = now;
+                window.location.reload();
             }
         }
         return Promise.reject(error);

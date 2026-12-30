@@ -2942,6 +2942,7 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   display:grid; gap:var(--gap-md);
   grid-template-columns:repeat(auto-fill, minmax(300px, 1fr));
 }
+.bo-node-grid > * { min-width: 0; }
 
 .bo-node-card {
   display:flex; flex-direction:column; gap:10px; min-width:0;
@@ -2978,7 +2979,11 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
 
 .bo-node-url {
   font-family:var(--font-mono); font-size:var(--fs-xs); color:var(--text-3);
-  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  /* Long panel URLs / host:port lines WRAP inside the card instead of
+     clipping or spilling past its edge: the operator needs the full
+     peer address, and one unbreakable token must never blow out the
+     grid column. */
+  overflow-wrap:anywhere;
 }
 
 .bo-node-kv {
@@ -3000,6 +3005,12 @@ html[data-theme-animations='off'] .log-live-dot { animation:none; }
   margin-top:auto; padding-top:2px;
 }
 .bo-node-foot .bo-row-actions { margin-left:auto; }
+
+/* The tunnels page spinner is a progress hint, not a modal block: card
+   actions stay clickable while a load is in flight. (The covering
+   overlay used to read as "all the tunnel buttons are dead" whenever a
+   slow load spun.) */
+.tunnels-page .ant-spin-spinning { pointer-events: none; }
 
 @media (max-width:479px) {
   .bo-node-grid { grid-template-columns:1fr; }

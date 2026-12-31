@@ -6,6 +6,7 @@ import (
 	crand "crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/binary"
 
 	"errors"
 	"fmt"
@@ -87,7 +88,19 @@ const (
 	// connection for sync — it dialed us, and the delta rides its own
 	// connection back. Stream id is unused (0).
 	frameControl byte = 0x06
+	// framePing / framePong are the control channel's real-ping probe
+	// (BackPack's RTT measurement): 8-byte UnixNano timestamp out, the same
+	// bytes echoed back, and the difference is the round trip the card
+	// shows. An older peer ignores both types, so mixed builds stay
+	// interoperable — it just shows no ping until both ends speak them.
+	framePing byte = 0x07
+	framePong byte = 0x08
 )
+
+// pingInterval is the ping cadence. Five seconds is short enough that the
+// dashboard's number follows a route change, and cheap enough (16 bytes per
+// beat) to leave the data plane alone.
+const pingInterval = 5 * time.Second
 
 // tokenLen is the byte length of the shared secret. The panel's token field is
 // a 64-CHARACTER hex string (32 bytes of entropy); the wire carries the raw
@@ -277,7 +290,7 @@ func openTransport(ctx context.Context, t *model.TunnelPair, isServer bool) (net
 		if err != nil {
 			return nil, err
 		}
-		mc, err := muxClientConn(raw)
+		mc, err := muxClientConn(raw, t.Tuning)
 		if err != nil {
 			raw.Close()
 			return nil, err
@@ -289,7 +302,7 @@ func openTransport(ctx context.Context, t *model.TunnelPair, isServer bool) (net
 		if err != nil {
 			return nil, err
 		}
-		mc, err := muxClientConn(&wsConn{ws: ws})
+		mc, err := muxClientConn(&wsConn{ws: ws}, t.Tuning)
 		if err != nil {
 			ws.Close()
 			return nil, err
@@ -302,7 +315,7 @@ func openTransport(ctx context.Context, t *model.TunnelPair, isServer bool) (net
 		if err != nil {
 			return nil, err
 		}
-		mc, err := muxClientConn(&wsConn{ws: ws})
+		mc, err := muxClientConn(&wsConn{ws: ws}, t.Tuning)
 		if err != nil {
 			ws.Close()
 			return nil, err
@@ -461,10 +474,18 @@ func (c *lockedConn) Write(p []byte) (int, error) {
 func (c *lockedConn) WriteFrame(hdr []byte, payload []byte) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	frame := make([]byte, 0, len(hdr)+len(payload))
-	frame = append(frame, hdr...)
-	frame = append(frame, payload...)
-	_, err := c.Conn.Write(frame)
+	// Vectored write: on a TCP socket net.Buffers uses writev (one syscall,
+	// no copy of the payload into a fresh frame buffer); on other carriers
+	// it writes header then payload while this mutex holds, so the frame
+	// stays atomic for the peer. A tunnel carrying an inbound's traffic
+	// writes one of these per read batch, so the saved copy is per-byte.
+	// A wrapped WebSocket conn must receive the frame as ONE websocket
+	// message: two writes would split the header from the payload.
+	if fw, ok := c.Conn.(frameWriter); ok {
+		return fw.WriteFrame(hdr, payload)
+	}
+	bufs := net.Buffers{hdr, payload}
+	_, err := bufs.WriteTo(c.Conn)
 	return err
 }
 
@@ -545,10 +566,10 @@ func listenTransport(ln net.Listener, t *model.TunnelPair, files TLSFiles) (net.
 		}}}, func() {}, nil
 
 	case model.TunnelTransportTCPMux:
-		return &lockedListener{listener: &upgradeListener{inner: ln, upgrade: muxServerUpgrade}}, func() {}, nil
+		return &lockedListener{listener: &upgradeListener{inner: ln, upgrade: func(raw net.Conn) (net.Conn, error) { return muxServerUpgrade(raw, t.Tuning) }}}, func() {}, nil
 
 	case model.TunnelTransportWSMux:
-		return &lockedListener{listener: &upgradeListener{inner: newWSListener(ln), upgrade: muxServerUpgrade}}, func() {}, nil
+		return &lockedListener{listener: &upgradeListener{inner: newWSListener(ln), upgrade: func(raw net.Conn) (net.Conn, error) { return muxServerUpgrade(raw, t.Tuning) }}}, func() {}, nil
 
 	case model.TunnelTransportWSSMux:
 		cert, err := tls.LoadX509KeyPair(files.CertFile, files.KeyFile)
@@ -558,7 +579,7 @@ func listenTransport(ln net.Listener, t *model.TunnelPair, files TLSFiles) (net.
 		cfg := tlsServerConfig(cert)
 		cfg.NextProtos = []string{"http/1.1"}
 		wsLn := newWSListener(tls.NewListener(ln, cfg))
-		return &lockedListener{listener: &upgradeListener{inner: wsLn, upgrade: muxServerUpgrade}}, func() {}, nil
+		return &lockedListener{listener: &upgradeListener{inner: wsLn, upgrade: func(raw net.Conn) (net.Conn, error) { return muxServerUpgrade(raw, t.Tuning) }}}, func() {}, nil
 
 	case model.TunnelTransportKCP:
 		return &lockedListener{listener: &upgradeListener{inner: ln, upgrade: kcpSessionUpgrade(t.Tuning)}}, func() {}, nil
@@ -766,6 +787,8 @@ func sha256sum(b []byte) string {
 func keepalivePump(ctx context.Context, c net.Conn) {
 	tick := time.NewTicker(keepaliveInterval)
 	defer tick.Stop()
+	ping := time.NewTicker(pingInterval)
+	defer ping.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -774,6 +797,12 @@ func keepalivePump(ctx context.Context, c net.Conn) {
 			// A keepalive is a normal framed message. Writing a bare type
 			// byte bypassed the frame header and desynchronised the peer.
 			_ = writeFrame(c, frameKeepalive, 0, nil)
+		case <-ping.C:
+			// One timestamp out, echoed by the peer's pump. Both ends run
+			// this pump, so both measure the same link independently.
+			var ts [8]byte
+			binary.BigEndian.PutUint64(ts[:], uint64(time.Now().UnixNano()))
+			_ = writeFrame(c, framePing, 0, ts[:])
 		}
 	}
 }

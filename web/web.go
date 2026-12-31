@@ -558,10 +558,12 @@ func (s *Server) startTask() {
 	if err := tunnel.DefaultManager().StartAll(); err != nil {
 		logger.Warning("tunnel engine start:", err)
 	}
-	// Approval handshakes whose poll goroutine died with a previous
-	// process get re-asked now, so a row cannot sit on "pending" forever.
-	(&service.TunnelService{}).ReaskPendingApprovals(false)
+	// Pairing is the wizard's setup link (BackPack's flow): there is no
+	// approval handshake to re-ask at boot, and no peer panel to detect.
+	// The watchdog only heals the engine of tunnels already configured;
+	// the gauges job carries the real ping and traffic to the dashboard.
 	s.schedule.AddJob("@every 30s", job.NewTunnelWatchdogJob())
+	s.schedule.AddJob("@every 5s", job.NewTunnelGaugesJob())
 
 	// Node heartbeat: the PUSH side of the same telemetry. This panel, when
 	// configured as a node of a hub, reports its gauges every 30s instead of

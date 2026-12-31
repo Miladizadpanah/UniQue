@@ -234,9 +234,22 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 		if err != nil {
 			return // control channel ended: tear the tunnel down
 		}
+		// Any frame — keepalive, ping, data — is proof of life. Stamping
+		// here (rather than only on keepalive) is what makes an idle-but-
+		// healthy link read as alive even while the pool sits quiet.
+		atomic.StoreInt64(&h.lastByte, time.Now().UnixNano())
 		switch typ {
+		case framePing:
+			// Echo the timestamp verbatim: the peer measures the round trip.
+			_ = writeFrame(c, framePong, id, payload)
+		case framePong:
+			if len(payload) == 8 {
+				sent := int64(binary.BigEndian.Uint64(payload))
+				if ms := (time.Now().UnixNano() - sent) / int64(time.Millisecond); ms >= 0 && ms < 60000 {
+					atomic.StoreInt64(&h.rttMs, ms)
+				}
+			}
 		case frameKeepalive:
-			atomic.StoreInt64(&h.lastByte, time.Now().UnixNano())
 		case frameControl:
 			// A management delta from the peer (today: forwarded-port
 			// changes). Applied in a goroutine: the handler writes the
@@ -285,7 +298,7 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 				defer reg.drop(id)
 				// Each backend owns its read buffer. The old shared buffer
 				// let two concurrent streams overwrite each other's bytes.
-				buf := make([]byte, 32*1024)
+				buf := make([]byte, relayParamsFor(t.Tuning).bufferSize)
 				for {
 					if ctx.Err() != nil {
 						return
@@ -376,6 +389,9 @@ func startLocalListeners(ctx context.Context, t *model.TunnelPair, c net.Conn, r
 				if err != nil {
 					return // listener closed: the tunnel is down
 				}
+				// The inbound's traffic crosses THIS socket into the tunnel:
+				// give it the preset's TCP buffers before the first byte.
+				applySocketBuffers(conn, t.Tuning)
 				// Each accepted connection relays in its OWN goroutine. The
 				// old synchronous call served one connection at a time per
 				// port: while the first client sat in its read loop (a
@@ -429,7 +445,7 @@ func relayLocalTCP(ctx context.Context, t *model.TunnelPair, c net.Conn, reg *st
 	// The receive direction (peer's answers into `local`) is the pump's job:
 	// its data frames for id write into the parked connection. This side
 	// only pushes local bytes out and blocks until the stream ends.
-	buf := make([]byte, 32*1024)
+	buf := make([]byte, relayParamsFor(t.Tuning).bufferSize)
 	for {
 		if ctx.Err() != nil {
 			return

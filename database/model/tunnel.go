@@ -435,8 +435,10 @@ type TunnelPair struct {
 	// CDN-fronted WSS tunnel is what makes the traffic look like ordinary
 	// HTTPS browsing.
 	TLSFingerprint string `json:"tlsFingerprint" form:"tlsFingerprint" gorm:"default:''"`
-	// Tuning: "balance" | "turbo" | "throughput" — queue sizes and read
-	// batching. balance is the default; the preset map is in the service.
+	// Tuning: BackPack's presets — "balance" | "turbo" | "aggressive" |
+	// "throughput" — socket buffers, relay batch sizes and the KCP/smux
+	// windows. The preset travels in the setup link so both ends derive
+	// the same wire settings.
 	Tuning string `json:"tuning" form:"tuning" gorm:"default:'turbo'"`
 
 	// ProxyProtoV2 stamps the tunnel's PROXY-protocol v2 header on accepted
@@ -457,6 +459,10 @@ type TunnelPair struct {
 	UpSince   int64 `json:"upSince" gorm:"default:0"`
 	BytesUp   int64 `json:"bytesUp" gorm:"default:0"`
 	BytesDown int64 `json:"bytesDown" gorm:"default:0"`
+	// RTTMs is the real round trip measured on the tunnel's control channel
+	// (BackPack's "real ping"): a ping/pong frame on the native wire, the
+	// SG_RTT echo on the BackHaul wire. Zero means "no measurement yet".
+	RTTMs int64 `json:"rttMs" gorm:"default:0"`
 	// CreatedAt/UpdatedAt in UnixMilli, the panel's own convention.
 	CreatedAt int64 `json:"createdAt" gorm:"default:0"`
 	UpdatedAt int64 `json:"updatedAt" gorm:"default:0"`

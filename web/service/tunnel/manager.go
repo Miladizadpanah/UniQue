@@ -137,6 +137,9 @@ type handle struct {
 	// (it is a control beat, not user traffic).
 	bytesUp   int64
 	bytesDown int64
+	// rttMs is the control channel's measured round trip (BackPack's real
+	// ping). The gauges job reads it onto the row; a dead link resets it.
+	rttMs int64
 	// settledOn is the carrier the control link actually settled on when it
 	// came up. It is the row's active transport when the active carrier
 	// answered, or one of the row's fallback carriers when the active one
@@ -397,6 +400,17 @@ func (m *Manager) BytesDown(id int) int64 {
 // non-empty answer is a fallback carrier, and it is what the watchdog's
 // "settled on <carrier>" health event reports: the dashboard's answer to
 // "why is this tunnel up when its own carrier is down?".
+// RTTMs returns one running tunnel's control-channel round trip in
+// milliseconds, the "real ping" the dashboard shows. A stopped tunnel or
+// one whose peer does not speak the ping frames reads 0.
+func (m *Manager) RTTMs(id int) int64 {
+	h, ok := m.isRunning(id)
+	if !ok {
+		return 0
+	}
+	return atomic.LoadInt64(&h.rttMs)
+}
+
 func (m *Manager) SettledOnCarrier(id int) string {
 	h, ok := m.isRunning(id)
 	if !ok {
@@ -581,6 +595,7 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 				continue
 			}
 		}
+		applySocketBuffers(c, t.Tuning)
 		if err := performControl(c, false, token, roleClient); err != nil {
 			// A failed handshake leaves this end idle and retrying, and the
 			// running handle must stay observable (the watchdog and UI report
@@ -615,6 +630,7 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 		go startLocalListeners(ctx, t, c, reg, h)
 		pumpFrames(ctx, c, t, reg, h)
 		h.clearConn(c)
+		atomic.StoreInt64(&h.rttMs, 0)
 		return nil
 	}
 }
@@ -704,6 +720,9 @@ func (m *Manager) runServerOne(ctx context.Context, t *model.TunnelPair, h *hand
 		if err != nil {
 			return err
 		}
+		// The preset's socket buffers belong on the control carrier too:
+		// every forwarded byte crosses it on the way to the peer.
+		applySocketBuffers(c, t.Tuning)
 		if err := performControl(c, true, token, roleServer); err != nil {
 			c.Close()
 			continue
@@ -716,6 +735,7 @@ func (m *Manager) runServerOne(ctx context.Context, t *model.TunnelPair, h *hand
 		go startLocalListeners(ctx, t, c, reg, h)
 		pumpFrames(ctx, c, t, reg, h)
 		h.clearConn(c)
+		atomic.StoreInt64(&h.rttMs, 0)
 		return nil
 	}
 }

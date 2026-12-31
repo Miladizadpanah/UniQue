@@ -68,6 +68,10 @@ func (a *TunnelController) initRouter(g *gin.RouterGroup) {
 	// request takes. The approval handshake stays as the automatic
 	// convenience; neither half's data plane ever waits on either path.
 	api.GET("/:id/setup-link", a.setupLink)
+	// Review first, build second: the operator pastes a link, sees what it
+	// would create, then confirms. BackPack's "Setup Link → Create This
+	// Tunnel" step, with no state change on the first call.
+	api.POST("/import-setup-link/preview", a.previewSetupLink)
 	api.POST("/import-setup-link", a.importSetupLink)
 }
 
@@ -264,22 +268,40 @@ func (a *TunnelController) health(c *gin.Context) {
 	jsonObj(c, out, err)
 }
 
-// setupLink renders one tunnel as a paste-anywhere setup link (its full
-// spec, shared token included — the same secret the operator already
-// copies between panels by hand).
+// setupLink renders one tunnel as a BackPack-compatible paste-anywhere
+// setup link, plus the install/apply lines the wizard shows (its full spec,
+// shared token included — the same secret the link carries).
 func (a *TunnelController) setupLink(c *gin.Context) {
 	id, perr := strconv.Atoi(c.Param("id"))
 	if perr != nil || id <= 0 {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("tunnel id must be a positive integer"))
 		return
 	}
-	link, err := a.tunnelService.ExportTunnelSetupLink(id)
-	jsonObj(c, gin.H{"link": link}, err)
+	info, err := a.tunnelService.ExportTunnelSetupLinkInfo(id, c.Request.Host)
+	if err != nil {
+		jsonObj(c, nil, err)
+		return
+	}
+	jsonObj(c, info, nil)
+}
+
+// previewSetupLink decodes a pasted link WITHOUT changing anything: the
+// operator reviews the settings (token hidden) before confirming.
+func (a *TunnelController) previewSetupLink(c *gin.Context) {
+	var body struct {
+		Link string `json:"link" form:"link"`
+	}
+	if err := c.ShouldBind(&body); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	info, err := a.tunnelService.SetupLinkPreview(body.Link)
+	jsonObj(c, info, err)
 }
 
 // importSetupLink builds this panel's mirror half from a peer panel's
-// setup link: same token, ports and transport, opposite wire role, born
-// approved and started — no panel-to-panel HTTP involved.
+// setup link: same token, ports and transport, opposite wire role, started
+// at once — no panel-to-panel HTTP, no approval inbox involved.
 func (a *TunnelController) importSetupLink(c *gin.Context) {
 	var body struct {
 		Link string `json:"link" form:"link"`

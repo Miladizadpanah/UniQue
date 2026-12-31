@@ -51,6 +51,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/logger"
 )
@@ -66,6 +67,59 @@ const maxFramePayload = 1 << 20
 // ErrFrameTooLarge is returned by readFrame for a peer that announced a
 // payload above maxFramePayload. A data channel this wide is not our protocol.
 var ErrFrameTooLarge = errors.New("tunnel frame is too large")
+
+// streamErrorThrottle bounds how often a broken backend is written onto the
+// row. A phone retrying a dead VLESS config can open dozens of connections a
+// second; one WARNING + one DB write a minute per tunnel is plenty, and the
+// row's last_error is exactly where the operator (and the Tunnels page) looks
+// for "why is my client timing out while the panel says up".
+var (
+	streamErrorMu   sync.Mutex
+	streamErrorLast = make(map[int]time.Time)
+	streamClearLast = make(map[int]time.Time)
+)
+
+func reportStreamError(tunnelId int, format string, args ...any) {
+	if tunnelId <= 0 {
+		return
+	}
+	msg := fmt.Sprintf(format, args...)
+	logger.Warning("tunnel", msg)
+	streamErrorMu.Lock()
+	if last, ok := streamErrorLast[tunnelId]; ok && time.Since(last) < time.Minute {
+		streamErrorMu.Unlock()
+		return
+	}
+	streamErrorLast[tunnelId] = time.Now()
+	streamErrorMu.Unlock()
+	if db := database.GetDB(); db != nil {
+		_ = db.Model(&model.TunnelPair{}).Where("id = ?", tunnelId).
+			Updates(map[string]any{
+				"last_error":  msg,
+				"updated_at":  time.Now().UnixMilli(),
+			}).Error
+	}
+}
+
+// clearStreamError clears a stale "backend unreachable" once a stream really
+// reached its backend, again at most once a minute per tunnel.
+func clearStreamError(tunnelId int) {
+	if tunnelId <= 0 {
+		return
+	}
+	streamErrorMu.Lock()
+	if last, ok := streamClearLast[tunnelId]; ok && time.Since(last) < time.Minute {
+		streamErrorMu.Unlock()
+		return
+	}
+	streamClearLast[tunnelId] = time.Now()
+	streamErrorMu.Unlock()
+	if db := database.GetDB(); db != nil {
+		_ = db.Model(&model.TunnelPair{}).Where("id = ?", tunnelId).
+			Where("last_error LIKE ?", "%backend%").
+			Updates(map[string]any{"last_error": ""}).Error
+	}
+}
 
 // RemoteMapsHandler applies a PortDelta received over the control channel
 // (forwarded-port changes, a whole spec, or a delete). It is set by the
@@ -482,17 +536,19 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 					// app would wait for a response that never arrives. Log it —
 					// this used to be a silent close, and a port that maps to
 					// nothing on this end looked exactly like a dead tunnel.
-					logger.Warning("tunnel", t.Name, "stream", id, "no backend mapped for port", port)
+					reportStreamError(t.Id, "tunnel %s: no backend mapped for forwarded port %d on this half (stream %d)", t.Name, port, id)
 					_ = writeFrame(c, frameTCPClose, id, nil)
 					return
 				}
 				backendConn, derr := net.DialTimeout("tcp", backend, 5*time.Second)
 				if derr != nil {
-					logger.Warning("tunnel", t.Name, "stream", id, "backend dial failed:", derr)
+					reportStreamError(t.Id, "tunnel %s: backend %s (forwarded port %d) is not reachable: %v — the forwarded connection was refused", t.Name, backend, port, derr)
 					_ = writeFrame(c, frameTCPClose, id, nil)
 					return
 				}
-				if ctx.Err() != nil || !reg.putRemoteIfLive(id, backendConn) {
+				if ctx.Err() == nil && reg.putRemoteIfLive(id, backendConn) {
+					clearStreamError(t.Id)
+				} else {
 					backendConn.Close()
 					return
 				}

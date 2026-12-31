@@ -575,7 +575,16 @@ func (c *lockedConn) fail(err error) {
 		c.err = err
 	}
 	c.errMu.Unlock()
-	c.closeCh.Do(func() { close(c.done) })
+	// A failed carrier must DIE, not merely go quiet. Closing `done` alone
+	// left the underlying smux/TCP stream open: pumpFrames stayed blocked in
+	// readFrame, keepalivePump kept writing into a closed queue, and the row
+	// sat "up" with a stale RTT until the watchdog's 45s/2m restarts. Tearing
+	// the socket down makes the engine's own reconnect path take over
+	// immediately (client redials in 2s, server accepts the next link).
+	c.closeCh.Do(func() {
+		close(c.done)
+		_ = c.Conn.Close()
+	})
 }
 
 // laneWriter drains ONE lane. The two lanes share writeMu only for the

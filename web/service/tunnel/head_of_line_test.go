@@ -128,6 +128,13 @@ func TestWedgedDataWriteCannotFreezeTheCarrier(t *testing.T) {
 		t.Fatal("the data write finished although it was supposed to stay wedged")
 	default:
 	}
+	// The carrier is dead for real: pumpFrames must see an EOF and the
+	// engine must reconnect instead of sitting "up" with a stale RTT.
+	peer.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var buf [1]byte
+	if _, err := peer.Read(buf[:]); err == nil {
+		t.Fatal("the failed carrier was left open (no reconnect, watchdog stall)")
+	}
 }
 
 // slowFrameConn makes each DATA frame expensive. Control frames must not

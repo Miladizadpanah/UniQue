@@ -24,6 +24,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/config"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/util/crypto"
+	"github.com/mhsanaei/3x-ui/v2/util/secure"
 	"github.com/mhsanaei/3x-ui/v2/xray"
 
 	"gorm.io/driver/postgres"
@@ -87,6 +88,16 @@ func allModels() []any {
 		// The native tunnel engine's table: the operator's point-to-point tunnels
 		// between two panel instances. Purely additive; an old binary ignores it.
 		&model.TunnelPair{},
+		// BackPack tunnel records (3.3.6, the Zefira model replacing the
+		// native engine as the Tunnels section). Purely additive; an old
+		// binary ignores the table.
+		&model.BackpackTunnel{},
+		// 3.4.0 feature wave (Zefira + new 3x-ui parity): audit log,
+		// client templates, Telegram shop plans. Purely additive.
+		&model.AuditLog{},
+		&model.ClientTemplate{},
+		&model.ShopPlan{},
+		&model.ShopOrder{},
 		// Incoming tunnel requests from peer panels, awaiting this operator's
 		// approval (the tunnel half of the node pairing handshake). Purely
 		// additive; an old binary ignores the table.
@@ -922,6 +933,9 @@ func InitDB(dbPath string) error {
 	if err != nil {
 		return err
 	}
+	// Encryption-at-rest master key (3.4.0): beside the database, 0600.
+	// A failure here must not block boot; sealed values simply degrade.
+	_ = secure.Init(dir)
 
 	currentDBPath = dbPath
 	engineKind = engineSQLite

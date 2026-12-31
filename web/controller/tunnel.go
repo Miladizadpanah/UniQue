@@ -1,84 +1,61 @@
 package controller
 
 import (
-	"crypto/rand"
-	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
 	"strconv"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/util/common"
-	"github.com/mhsanaei/3x-ui/v2/web/job"
 	"github.com/mhsanaei/3x-ui/v2/web/service"
 )
 
-// TunnelController owns the native tunnel engine's UI surface: the session-gated
-// /panel/api/tunnels routes (list / add / update / del / enable / link-test /
-// token-gen) and the /panel/tunnels page. The engine's live state (up/down/
-// stalled, byte gauges) is the watchdog's job to write onto the rows; this
-// controller only mutates the CONFIG and reads the table back.
+// TunnelController owns the Tunnels page. Since 3.3.6 that page is the
+// Zefira BackPack model, exactly: a tunnel is a RECORD (name, transport,
+// iran_ip ⇄ kharej_ip, tunnel port, forwarded ports in "iran:kharej"
+// form, UDP flag, preset, traffic cap, restart schedule, backup hosts)
+// plus a minted token, a downloadable BackPack setup guide, a reveal /
+// regenerate token pair of actions and a "Check now" probe of the Iran
+// side. The tunnel itself is run by the external BackPack binary on both
+// servers; the retired native engine's routes are gone from this surface.
 type TunnelController struct {
-	tunnelService service.TunnelService
+	backpackService service.BackpackService
 }
 
 // NewTunnelController wires the routes.
 func NewTunnelController(g *gin.RouterGroup) *TunnelController {
-	a := &TunnelController{tunnelService: service.TunnelService{}}
+	a := &TunnelController{backpackService: service.BackpackService{}}
 	a.initRouter(g)
 	return a
 }
 
 func (a *TunnelController) initRouter(g *gin.RouterGroup) {
-	// The page: the operator's tunnel list + wizard. It carries the Xray
-	// settings bit, the same class as node management (fleet-wide config).
 	g.GET("/panel/tunnels", requirePerm(model.PermXraySettings), a.page)
 
-	// The management API.
 	api := g.Group("/panel/api/tunnels")
 	api.Use(requirePerm(model.PermXraySettings))
 	api.GET("/list", a.list)
 	api.POST("/add", a.save)
 	api.POST("/update/:id", a.save)
 	api.POST("/del/:id", a.del)
-	api.POST("/enable/:id", a.enable)
-	api.POST("/linkTest", a.linkTest)
-	api.POST("/token/generate", a.generateToken)
-	// Tunnel health: one tunnel's recent state transitions (up / stalled /
-	// error, with the engine's reason), pruned to the most recent N by the
-	// retention job. The operator's "when did this tunnel last stall" view.
-	api.GET("/:id/health", a.health)
-
-	// Incoming tunnel requests: the approval inbox for the DESTINATION half.
-	// A peer panel asked (through the node API) to open a tunnel to this
-	// panel; the operator lists them and approves or denies each one.
-	// Approving creates the server-role half here and starts it.
-	api.GET("/requests", a.listRequests)
-	api.POST("/requests/:id/decide", a.decideRequest)
-	// Manual re-ask: the Refresh button retries approvals that never
-	// settled (peer down at save time, poll lost on restart). Deduped
-	// server-side per row, so hammering Refresh cannot pile up polls.
-	api.POST("/reask", a.reask)
-
-	// Setup links: pairing without panel-to-panel HTTP (the BackPack
-	// flow). Export renders one tunnel's full spec — token included — as
-	// a single paste-anywhere string; import builds this panel's mirror
-	// half from a peer's link through the same approval path an HTTP
-	// request takes. The approval handshake stays as the automatic
-	// convenience; neither half's data plane ever waits on either path.
-	api.GET("/:id/setup-link", a.setupLink)
-	api.POST("/import-setup-link", a.importSetupLink)
+	api.POST("/:id/check", a.check)
+	api.POST("/:id/reveal-token", a.revealToken)
+	api.POST("/:id/regen-token", a.regenToken)
+	api.GET("/:id/guide", a.guide)
 }
 
-// page renders the tunnel dashboard.
+// page renders the BackPack tunnel dashboard.
 func (a *TunnelController) page(c *gin.Context) {
 	html(c, "tunnels.html", "pages.tunnels.title", nil)
 }
 
-// list returns the whole table with each row's last engine status.
+// list returns every BackPack tunnel, newest first, tokens scrubbed.
 func (a *TunnelController) list(c *gin.Context) {
-	rows, err := a.tunnelService.List()
+	rows, err := a.backpackService.List()
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
@@ -86,39 +63,62 @@ func (a *TunnelController) list(c *gin.Context) {
 	jsonObj(c, rows, nil)
 }
 
-// save creates (on /add) or updates (on /update/:id) one tunnel.
+// bpBind binds one tunnel from the browser's url-encoded form (or JSON).
 //
-// The bind is ShouldBind, not ShouldBindJSON: the browser posts every form
-// url-encoded (axios-init.js), and a JSON-only bind read the body "name=..."
-// as a JSON literal — the scanner takes the leading 'n' for a null and reports
-// "invalid character 'a' in literal null (expecting 'u')", which is what the
-// wizard's Save button answered on every click.
-func (a *TunnelController) save(c *gin.Context) {
-	var t model.TunnelPair
+// Zefira's field names ride along as aliases (iran_ip / tunnel_port /
+// forwarded_ports / ...) so a caller speaking that panel's API shape
+// lands in the same row.
+func bpBind(c *gin.Context) (*model.BackpackTunnel, error) {
+	var t model.BackpackTunnel
 	if err := c.ShouldBind(&t); err != nil {
+		return nil, err
+	}
+	alias := func(dst *string, keys ...string) {
+		if *dst != "" {
+			return
+		}
+		for _, k := range keys {
+			if v := c.PostForm(k); v != "" {
+				*dst = v
+				return
+			}
+		}
+	}
+	alias(&t.IranIp, "iran_ip", "iran")
+	alias(&t.KharejIp, "kharej_ip", "kharej")
+	alias(&t.ForwardedPorts, "forwarded_ports")
+	alias(&t.BackupHosts, "backup_hosts")
+	if t.TunnelPort == 0 {
+		if v, err := strconv.Atoi(c.PostForm("tunnel_port")); err == nil {
+			t.TunnelPort = v
+		}
+	}
+	if !t.UdpForward {
+		if v := c.PostForm("udp_forward"); v == "true" || v == "1" {
+			t.UdpForward = true
+		}
+	}
+	if t.TrafficLimitGb == 0 {
+		if v, err := strconv.Atoi(c.PostForm("traffic_limit_gb")); err == nil {
+			t.TrafficLimitGb = v
+		}
+	}
+	if t.RestartHours == 0 {
+		if v, err := strconv.Atoi(c.PostForm("restart_hours")); err == nil {
+			t.RestartHours = v
+		}
+	}
+	return &t, nil
+}
+
+// save creates (on /add) or updates (on /update/:id) one tunnel. On
+// create the answer carries the token exactly once (tokenOnce), the way
+// Zefira hands it to the operator at creation time.
+func (a *TunnelController) save(c *gin.Context) {
+	t, err := bpBind(c)
+	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
-	}
-	// An url-encoded body cannot carry the nested serverAddr object (the form
-	// binder does not read the serverAddr[host] bracket keys), so the wizard
-	// also sends the peer address as the two flat fields it edits. A JSON
-	// caller keeps sending the object; the flat fields only fill in what the
-	// object left empty.
-	if t.ServerAddr == (model.TunnelAddr{}) {
-		if h := strings.TrimSpace(c.PostForm("host")); h != "" {
-			p, _ := strconv.Atoi(c.PostForm("port"))
-			t.ServerAddr = model.TunnelAddr{Host: h, Port: p}
-		}
-	}
-	// The source/local endpoint is a separate flat field for the same reason:
-	// url-encoded forms cannot carry the nested localAddr object. A zero
-	// LocalAddr means "legacy/wildcard" and the engine falls back to
-	// ServerAddr's host.
-	if t.LocalAddr == (model.TunnelAddr{}) {
-		if h := strings.TrimSpace(c.PostForm("localHost")); h != "" {
-			p, _ := strconv.Atoi(c.PostForm("localPort"))
-			t.LocalAddr = model.TunnelAddr{Host: h, Port: p}
-		}
 	}
 	if idText := c.Param("id"); idText != "" {
 		id, perr := strconv.Atoi(idText)
@@ -126,168 +126,125 @@ func (a *TunnelController) save(c *gin.Context) {
 			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("tunnel id must be a positive integer"))
 			return
 		}
-		t.Id = id
-	}
-	saved, err := a.tunnelService.Save(&t)
-	if err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		saved, uerr := a.backpackService.Update(&model.BackpackTunnel{
+			Id: id, Name: t.Name, Transport: t.Transport, IranIp: t.IranIp,
+			KharejIp: t.KharejIp, TunnelPort: t.TunnelPort,
+			ForwardedPorts: t.ForwardedPorts, UdpForward: t.UdpForward,
+			Preset: t.Preset, TrafficLimitGb: t.TrafficLimitGb,
+			RestartHours: t.RestartHours, BackupHosts: t.BackupHosts,
+		})
+		if uerr != nil {
+			bpErr(c, uerr)
+			return
+		}
+		jsonObj(c, saved, nil)
 		return
 	}
-	jsonObj(c, saved, nil)
+	saved, tokenOnce, cerr := a.backpackService.Create(t)
+	if cerr != nil {
+		bpErr(c, cerr)
+		return
+	}
+	saved.Token = ""
+	jsonObj(c, gin.H{"tunnel": saved, "tokenOnce": tokenOnce}, nil)
 }
 
-// del removes one tunnel and stops its engine handle.
-func (a *TunnelController) del(c *gin.Context) {
+// bpErr maps service errors onto the panel's message shape, keeping
+// Zefira's distinctions (duplicate name reads as its own message).
+func bpErr(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, service.ErrBackpackExists):
+		jsonMsg(c, "A tunnel with this name already exists", err)
+	case errors.Is(err, service.ErrBackpackNotFound):
+		jsonMsg(c, "Tunnel not found", err)
+	default:
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+	}
+}
+
+func bpId(c *gin.Context) (int, bool) {
 	id, perr := strconv.Atoi(c.Param("id"))
-	if perr != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), perr)
+	if perr != nil || id <= 0 {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("tunnel id must be a positive integer"))
+		return 0, false
+	}
+	return id, true
+}
+
+// del removes one tunnel.
+func (a *TunnelController) del(c *gin.Context) {
+	id, ok := bpId(c)
+	if !ok {
 		return
 	}
-	if err := a.tunnelService.Delete(id); err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+	if err := a.backpackService.Delete(id); err != nil {
+		bpErr(c, err)
 		return
 	}
 	jsonMsg(c, I18nWeb(c, "pages.tunnels.deleted"), nil)
 }
 
-// enable flips one row's enable flag; the engine follows suit.
-func (a *TunnelController) enable(c *gin.Context) {
-	id, perr := strconv.Atoi(c.Param("id"))
-	if perr != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), perr)
+// check probes the Iran side now and stamps the row.
+func (a *TunnelController) check(c *gin.Context) {
+	id, ok := bpId(c)
+	if !ok {
 		return
 	}
-	var body struct {
-		Enable bool `json:"enable" form:"enable"`
-	}
-	if err := c.ShouldBind(&body); err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+	res, err := a.backpackService.Check(id)
+	if err != nil {
+		bpErr(c, err)
 		return
 	}
-	if err := a.tunnelService.SetEnable(id, body.Enable); err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
-		return
-	}
-	jsonMsg(c, I18nWeb(c, "pages.tunnels.enabled"), nil)
-}
-
-// linkTest is the wizard's "which carrier for this route?" probe: one bounded
-// dial against the named target, reporting latency, reachability, and the
-// recommended transport. It is a READ of the path, not a tunnel mutation.
-func (a *TunnelController) linkTest(c *gin.Context) {
-	var body struct {
-		Host string `json:"host" form:"host"`
-		Port int    `json:"port" form:"port"`
-	}
-	// ShouldBind, not ShouldBindJSON: the wizard posts this url-encoded too
-	// (same axios-init.js default as every other form on the panel).
-	if err := c.ShouldBind(&body); err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
-		return
-	}
-	res := a.tunnelService.LinkTest(body.Host, body.Port)
 	jsonObj(c, res, nil)
 }
 
-// generateToken mints a fresh 64-hex-char secret, the same shape a tunnel's
-// token field holds. The operator copies it to BOTH ends.
-func (a *TunnelController) generateToken(c *gin.Context) {
-	buf := make([]byte, 32)
-	if _, err := rand.Read(buf); err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+// revealToken returns the stored token (copy-token action).
+func (a *TunnelController) revealToken(c *gin.Context) {
+	id, ok := bpId(c)
+	if !ok {
 		return
 	}
-	token := hex.EncodeToString(buf)
+	token, err := a.backpackService.RevealToken(id)
+	if err != nil {
+		bpErr(c, err)
+		return
+	}
 	jsonObj(c, gin.H{"token": token}, nil)
 }
 
-// listRequests is the approval inbox: every incoming tunnel request the peer
-// panels have filed with THIS panel. The Tunnels page renders it above the
-// tunnel table; the operator decides each one.
-func (a *TunnelController) listRequests(c *gin.Context) {
-	rows, err := a.tunnelService.ListTunnelRequests()
+// regenToken mints a fresh token; the old one dies immediately.
+func (a *TunnelController) regenToken(c *gin.Context) {
+	id, ok := bpId(c)
+	if !ok {
+		return
+	}
+	token, err := a.backpackService.RegenToken(id)
 	if err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		bpErr(c, err)
 		return
 	}
-	jsonObj(c, rows, nil)
+	jsonObj(c, gin.H{"token": token}, nil)
 }
 
-// decideRequest is the operator's call on one incoming tunnel request.
-// Approving creates the server-role half here (same token, same transport,
-// same forwarded ports, listening on the port the requester dials) and starts
-// it, so the tunnel comes up the moment the requester's next dial lands.
-func (a *TunnelController) decideRequest(c *gin.Context) {
-	id, perr := strconv.Atoi(c.Param("id"))
-	if perr != nil || id <= 0 {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("tunnel request id must be a positive integer"))
+var bpGuideNameRe = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
+
+// guide downloads the BackPack setup guide as a plain-text attachment,
+// exactly Zefira's filename shape: backpack-setup-<name>.txt.
+func (a *TunnelController) guide(c *gin.Context) {
+	id, ok := bpId(c)
+	if !ok {
 		return
 	}
-	var body struct {
-		Approve bool   `json:"approve" form:"approve"`
-		Note    string `json:"note" form:"note"`
-	}
-	if err := c.ShouldBind(&body); err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
-		return
-	}
-	req, err := a.tunnelService.DecideTunnelRequest(id, body.Approve, body.Note)
+	text, name, err := a.backpackService.Guide(id)
 	if err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		bpErr(c, err)
 		return
 	}
-	jsonObj(c, req, nil)
-}
-
-// reask re-runs the approval handshake for every enabled tunnel whose last
-// attempt never settled. The polls themselves run in background goroutines
-// (deduped per row in the service), so this answers immediately and the
-// page reload that follows shows the fresh states as they land.
-func (a *TunnelController) reask(c *gin.Context) {
-	a.tunnelService.ReaskPendingApprovals(true)
-	jsonObj(c, gin.H{"reasked": true}, nil)
-}
-
-// health returns one tunnel's recent state transitions, newest first: the
-// "when did this tunnel last stall" view the operator opens without the log.
-// The limit is in the query (?limit=, default the retention window's cap);
-// an empty list is a valid answer (a tunnel that has never transitioned
-// since boot has no events to show).
-func (a *TunnelController) health(c *gin.Context) {
-	id, perr := strconv.Atoi(c.Param("id"))
-	if perr != nil || id <= 0 {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("tunnel id must be a positive integer"))
-		return
+	safe := bpGuideNameRe.ReplaceAllString(name, "")
+	if safe == "" {
+		safe = "tunnel"
 	}
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "0"))
-	out, err := job.ListTunnelHealthEvents(id, limit)
-	jsonObj(c, out, err)
-}
-
-// setupLink renders one tunnel as a paste-anywhere setup link (its full
-// spec, shared token included — the same secret the operator already
-// copies between panels by hand).
-func (a *TunnelController) setupLink(c *gin.Context) {
-	id, perr := strconv.Atoi(c.Param("id"))
-	if perr != nil || id <= 0 {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("tunnel id must be a positive integer"))
-		return
-	}
-	link, err := a.tunnelService.ExportTunnelSetupLink(id)
-	jsonObj(c, gin.H{"link": link}, err)
-}
-
-// importSetupLink builds this panel's mirror half from a peer panel's
-// setup link: same token, ports and transport, opposite wire role, born
-// approved and started — no panel-to-panel HTTP involved.
-func (a *TunnelController) importSetupLink(c *gin.Context) {
-	var body struct {
-		Link string `json:"link" form:"link"`
-	}
-	if err := c.ShouldBind(&body); err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
-		return
-	}
-	row, err := a.tunnelService.ImportTunnelSetupLink(body.Link)
-	jsonObj(c, row, err)
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"backpack-setup-%s.txt\"", safe))
+	c.Header("Cache-Control", "no-store")
+	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(text))
 }

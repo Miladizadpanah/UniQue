@@ -495,7 +495,21 @@ func (t *Tgbot) OnReceive() {
 			return nil
 		}, th.AnyCallbackQueryWithMessage())
 
+		// Telegram shop (3.4.0): approve Stars checkouts and deliver on
+		// the successful-payment message, before the state machine sees it.
+		h.HandlePreCheckoutQuery(func(ctx *th.Context, query telego.PreCheckoutQuery) error {
+			ok := shopEnabled() && strings.HasPrefix(query.InvoicePayload, "shop:")
+			_ = bot.AnswerPreCheckoutQuery(ctx, &telego.AnswerPreCheckoutQueryParams{
+				PreCheckoutQueryID: query.ID, Ok: ok,
+			})
+			return nil
+		})
+
 		h.HandleMessage(func(ctx *th.Context, message telego.Message) error {
+			if message.SuccessfulPayment != nil {
+				t.HandleShopPayment(message.Chat.ID, message.SuccessfulPayment.InvoicePayload, int64(message.From.ID))
+				return nil
+			}
 			if userState, exists := userStates[message.Chat.ID]; exists {
 				switch userState {
 				case "awaiting_id":
@@ -673,6 +687,23 @@ func (t *Tgbot) answerCommand(message *telego.Message, chatId int64, isAdmin boo
 	case "id":
 		onlyMessage = true
 		msg += t.I18nBot("tgbot.commands.getID", "ID=="+strconv.FormatInt(message.From.ID, 10))
+	case "shop":
+		onlyMessage = true
+		t.HandleShopCommand(chatId)
+	case "buy":
+		onlyMessage = true
+		arg := ""
+		if len(commandArgs) > 0 {
+			arg = commandArgs[0]
+		}
+		t.HandleBuyCommand(chatId, int64(message.From.ID), arg)
+	case "buy_tetra":
+		onlyMessage = true
+		arg := ""
+		if len(commandArgs) > 0 {
+			arg = commandArgs[0]
+		}
+		t.HandleBuyTetraCommand(chatId, int64(message.From.ID), arg)
 	case "usage":
 		onlyMessage = true
 		if len(commandArgs) > 0 {

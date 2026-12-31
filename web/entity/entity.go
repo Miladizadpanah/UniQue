@@ -36,6 +36,52 @@ type AllSetting struct {
 	RemarkModel string `json:"remarkModel" form:"remarkModel"` // Remark model pattern for inbounds
 	Datepicker  string `json:"datepicker" form:"datepicker"`   // Date picker format
 
+	// Discord notifications (3.4.0, new-3x-ui parity)
+	DiscordEnable     bool   `json:"discordEnable" form:"discordEnable"`
+	DiscordWebhookUrl string `json:"discordWebhookUrl" form:"discordWebhookUrl"`
+	DiscordEvents     string `json:"discordEvents" form:"discordEvents"` // comma list, "" = all
+
+	// Email (SMTP) notifications (3.4.0, new-3x-ui parity)
+	SmtpEnable   bool   `json:"smtpEnable" form:"smtpEnable"`
+	SmtpHost     string `json:"smtpHost" form:"smtpHost"`
+	SmtpPort     int    `json:"smtpPort" form:"smtpPort"`
+	SmtpUsername string `json:"smtpUsername" form:"smtpUsername"`
+	SmtpPassword string `json:"smtpPassword" form:"smtpPassword"`
+	SmtpFrom     string `json:"smtpFrom" form:"smtpFrom"`
+	SmtpTo       string `json:"smtpTo" form:"smtpTo"`
+	SmtpEvents   string `json:"smtpEvents" form:"smtpEvents"`
+
+	// AI assistant (3.4.0, Zefira parity)
+	AiEnable  bool   `json:"aiEnable" form:"aiEnable"`
+	AiProvider string `json:"aiProvider" form:"aiProvider"` // groq|openai|anthropic|gemini|ollama
+	AiBaseUrl string `json:"aiBaseUrl" form:"aiBaseUrl"`
+	AiModel   string `json:"aiModel" form:"aiModel"`
+	AiApiKey  string `json:"aiApiKey" form:"aiApiKey"`
+
+	// Personalisation (3.4.0, Zefira customize)
+	BrandName        string `json:"brandName" form:"brandName"`
+	DashboardMessage string `json:"dashboardMessage" form:"dashboardMessage"`
+	AccentColor      string `json:"accentColor" form:"accentColor"`
+	HiddenMenus      string `json:"hiddenMenus" form:"hiddenMenus"` // comma list of menu keys to hide
+
+	// Site blocker (3.4.0, Zefira blocker)
+	PornBlockEnable bool   `json:"pornBlockEnable" form:"pornBlockEnable"`
+	BlockedSites    string `json:"blockedSites" form:"blockedSites"` // one domain per line
+
+	// Subscription balancer + Happ (3.4.0, new-3x-ui parity)
+	SubBalancerEnable bool   `json:"subBalancerEnable" form:"subBalancerEnable"`
+	SubBalancerUrls   string `json:"subBalancerUrls" form:"subBalancerUrls"` // comma list of mirror sub base URLs
+	HappLinkEnable    bool   `json:"happLinkEnable" form:"happLinkEnable"`
+	SubHappProviderId string `json:"subHappProviderId" form:"subHappProviderId"`
+
+	// Telegram shop (3.4.0, Zefira telegram shop)
+	TgShopEnable    bool   `json:"tgShopEnable" form:"tgShopEnable"`
+	TetraPayApiKey  string `json:"tetraPayApiKey" form:"tetraPayApiKey"`
+	TetraPayBaseUrl string `json:"tetraPayBaseUrl" form:"tetraPayBaseUrl"`
+
+	// MCP server (3.4.0, Zefira parity)
+	McpEnable bool `json:"mcpEnable" form:"mcpEnable"`
+
 	// Telegram bot settings
 	TgBotEnable      bool   `json:"tgBotEnable" form:"tgBotEnable"`           // Enable Telegram bot notifications
 	TgBotToken       string `json:"tgBotToken" form:"tgBotToken"`             // Telegram bot token

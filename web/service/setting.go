@@ -40,6 +40,36 @@ var defaultValueMap = map[string]string{
 	"remarkModel":                 "-ieo",
 	"serverName":                  "",
 	"timeLocation":                "Local",
+	"discordEnable":               "false",
+	"discordWebhookUrl":           "",
+	"discordEvents":               "",
+	"smtpEnable":                  "false",
+	"smtpHost":                    "",
+	"smtpPort":                    "587",
+	"smtpUsername":                "",
+	"smtpPassword":                "",
+	"smtpFrom":                    "",
+	"smtpTo":                      "",
+	"smtpEvents":                  "",
+	"aiEnable":                    "false",
+	"aiProvider":                  "groq",
+	"aiBaseUrl":                   "",
+	"aiModel":                     "",
+	"aiApiKey":                    "",
+	"brandName":                   "",
+	"dashboardMessage":            "",
+	"accentColor":                 "",
+	"hiddenMenus":                 "",
+	"pornBlockEnable":             "false",
+	"blockedSites":                "",
+	"subBalancerEnable":           "false",
+	"subBalancerUrls":             "",
+	"happLinkEnable":              "false",
+	"subHappProviderId":           "",
+	"tgShopEnable":                "false",
+	"tetraPayApiKey":              "",
+	"tetraPayBaseUrl":             "",
+	"mcpEnable":                   "false",
 	"tgBotEnable":                 "false",
 	"tgBotToken":                  "",
 	"tgBotProxy":                  "",
@@ -1220,4 +1250,58 @@ func (s *SettingService) GetDefaultSettings(host string, full bool) (map[string]
 	}
 
 	return result, nil
+}
+
+// FeatureSettingKeys are the settings the 3.4.0 feature wave owns; the
+// Features page saves exactly these (and only these) through
+// SaveFeatureSettings so a partial post can never zero the panel's
+// main settings the way a whole-AllSetting post would.
+var FeatureSettingKeys = map[string]bool{
+	"discordEnable": true, "discordWebhookUrl": true, "discordEvents": true,
+	"smtpEnable": true, "smtpHost": true, "smtpPort": true, "smtpUsername": true,
+	"smtpPassword": true, "smtpFrom": true, "smtpTo": true, "smtpEvents": true,
+	"aiEnable": true, "aiProvider": true, "aiBaseUrl": true, "aiModel": true, "aiApiKey": true,
+	"brandName": true, "dashboardMessage": true, "accentColor": true, "hiddenMenus": true,
+	"pornBlockEnable": true, "blockedSites": true,
+	"subBalancerEnable": true, "subBalancerUrls": true,
+	"happLinkEnable": true, "subHappProviderId": true,
+	"tgShopEnable": true, "tetraPayApiKey": true, "tetraPayBaseUrl": true,
+	"mcpEnable": true,
+}
+
+// SaveFeatureSettings persists whitelisted feature settings.
+func (s *SettingService) SaveFeatureSettings(values map[string]string) error {
+	for key, value := range values {
+		if !FeatureSettingKeys[key] {
+			return common.NewErrorf("unknown feature setting %q", key)
+		}
+		if err := s.saveSetting(key, value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// FeatureSettings returns the current feature settings as a string map
+// (secrets included: this is the admin's own settings form).
+func (s *SettingService) FeatureSettings() (map[string]string, error) {
+	all, err := s.GetAllSetting()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	raw, err := json.Marshal(all)
+	if err != nil {
+		return nil, err
+	}
+	var flat map[string]any
+	if err := json.Unmarshal(raw, &flat); err != nil {
+		return nil, err
+	}
+	for key := range FeatureSettingKeys {
+		if v, ok := flat[key]; ok {
+			out[key] = fmt.Sprint(v)
+		}
+	}
+	return out, nil
 }

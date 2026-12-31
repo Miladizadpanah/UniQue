@@ -413,29 +413,27 @@ func (s *store) defaultSettings() map[string]any {
 }
 
 func (s *store) tunnelList() []map[string]any {
-	// Shaped like model.TunnelPair's JSON: transport, serverAddr, the
-	// forwardedPorts blob as a JSON STRING, status and the byte gauges. The
-	// tunnels page renders these fields directly, so a fixture in the old
-	// hub/spoke shape drew empty cards and hid real binding mistakes.
+	// Shaped like model.BackpackTunnel's JSON (3.3.6, the Zefira model):
+	// iranIp ⇄ kharejIp:tunnelPort, forwardedPorts as "iran:kharej" text,
+	// the probe status and the v2.0.0 options. The tunnels page renders
+	// these fields directly, so a fixture in the old native shape drew
+	// empty cards and hid real binding mistakes.
 	return []map[string]any{
 		{
-			"id": 1, "name": "tehran-hub", "role": "client", "transport": "wss",
-			"serverAddr":     map[string]any{"host": "de1.example.com", "port": 443},
-			"forwardedPorts": `[{"local":443,"backend":"127.0.0.1:2096"},{"local":53,"udp":true}]`,
-			"enable":         true, "status": "up", "remark": "Iran → Germany",
-			"bytesUp": 734003200, "bytesDown": 12884901888, "connections": 12,
-			"upSince": 1794700000000, "tuning": "balance",
-			"tlsFingerprint": "www.microsoft.com", "token": "abcd", "proxyProtoV2": true,
-			"fallbackTransports": `["tcp-tls","ws"]`,
+			"id": 1, "name": "tehran-hub", "transport": "wss",
+			"iranIp": "5.6.7.8", "kharejIp": "de1.example.com", "tunnelPort": 443,
+			"forwardedPorts": "443:8000, 80:8080", "udpForward": false,
+			"status": "online", "preset": "aggressive",
+			"trafficLimitGb": 500, "restartHours": 24, "backupHosts": "9.9.9.9",
+			"lastCheck": 1794700000000,
 		},
 		{
-			"id": 2, "name": "backup-spoke", "role": "server", "transport": "tcp",
-			"serverAddr":     map[string]any{"host": "nl1.example.com", "port": 8443},
-			"forwardedPorts": `[]`,
-			"enable":         false, "status": "down", "remark": "",
-			"bytesUp": 0, "bytesDown": 0, "connections": 0,
-			"upSince": 0, "tuning": "turbo",
-			"fallbackTransports": `[]`,
+			"id": 2, "name": "backup-link", "transport": "tcp",
+			"iranIp": "5.6.7.9", "kharejIp": "nl1.example.com", "tunnelPort": 8443,
+			"forwardedPorts": "", "udpForward": true,
+			"status": "unknown", "preset": "turbo",
+			"trafficLimitGb": 0, "restartHours": 0, "backupHosts": "",
+			"lastCheck": 0,
 		},
 	}
 }

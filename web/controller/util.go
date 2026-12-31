@@ -156,6 +156,23 @@ func html(c *gin.Context, name string, title string, data gin.H) {
 	// never shipped: the settings blob used to carry it, which handed every
 	// logged-in admin the shared factor.
 	data["two_factor"] = currentTwoFactorEnabled(c)
+	// Personalisation (3.4.0, Zefira customize): brand name, accent
+	// color, hidden menu slugs and the customer dashboard message ride
+	// every page so the shell can apply them without a round trip.
+	if st, serr := (&service.SettingService{}).GetAllSetting(); serr == nil {
+		data["brandName"] = st.BrandName
+		data["accentColor"] = st.AccentColor
+		data["dashboardMessage"] = st.DashboardMessage
+		hidden := []string{}
+		for _, m := range strings.Split(st.HiddenMenus, ",") {
+			if m = strings.TrimSpace(m); m != "" {
+				hidden = append(hidden, m)
+			}
+		}
+		if hiddenJSON, jerr := json.Marshal(hidden); jerr == nil {
+			data["hiddenMenusJSON"] = template.JS(hiddenJSON)
+		}
+	}
 	c.HTML(http.StatusOK, name, getContext(data))
 }
 

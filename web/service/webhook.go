@@ -158,11 +158,14 @@ const (
 // configured. Safe to call from any goroutine; never blocks the caller on
 // network I/O.
 func (s *WebhookService) FireEvent(eventType, source string, data map[string]any) {
+	event := NewWebhookEvent(eventType, source, data)
+	// Discord + email channels (3.4.0) ride the same fan-out and are
+	// independent of webhook URLs being configured at all.
+	FanOutNotifyChannels(event)
 	urls, err := s.GetConfiguredWebhookUrls()
 	if err != nil || len(urls) == 0 {
 		return
 	}
-	event := NewWebhookEvent(eventType, source, data)
 	go func() {
 		if errs := s.PostToMultipleWebhooks(urls, event); len(errs) > 0 {
 			for _, e := range errs {

@@ -1427,14 +1427,24 @@ func (s *TunnelService) pushTunnelPortDelta(t *model.TunnelPair, upserts, remove
 // no-ops when the maps are unchanged, so a delta that arrives twice (once
 // over the channel, once over HTTP) converges instead of flapping.
 func applyRemotePortDelta(tunnelID int, d tunnel.PortDelta) {
+	db := database.GetDB()
 	var t model.TunnelPair
-	if err := database.GetDB().First(&t, tunnelID).Error; err != nil {
+	// The sender's row ID is local to ITS panel. A delta that arrives over
+	// the authenticated channel carries the shared token, which is the
+	// only identity both panels agree on (BackPack keys tunnels by token).
+	// Falling back to the id keeps a 3.3 peer's older frames readable.
+	if tok := strings.TrimSpace(d.Token); tok != "" {
+		if err := db.Where("token = ?", tok).First(&t).Error; err != nil {
+			logger.Warning("tunnel: control-channel delta for unknown token:", err)
+			return
+		}
+	} else if err := db.First(&t, tunnelID).Error; err != nil {
 		logger.Warning("tunnel: control-channel delta for unknown tunnel", tunnelID, ":", err)
 		return
 	}
 	svc := &TunnelService{}
 	if d.Delete {
-		if _, err := svc.deleteLocal(tunnelID); err != nil {
+		if _, err := svc.deleteLocal(t.Id); err != nil {
 			logger.Warning("tunnel", t.Name, ": peer delete failed:", err)
 		}
 		return
@@ -1443,6 +1453,9 @@ func applyRemotePortDelta(tunnelID int, d tunnel.PortDelta) {
 		if _, err := svc.ApplySpec(t.Token, *d.Spec); err != nil {
 			logger.Warning("tunnel", t.Name, ": applying peer spec failed:", err)
 		}
+		// ApplySpec may have rewritten the port map and restarted the
+		// engine. Reload before merging, or a stale row would undo it.
+		_ = db.First(&t, t.Id).Error
 	}
 	if len(d.Upserts) == 0 && len(d.Removes) == 0 {
 		return

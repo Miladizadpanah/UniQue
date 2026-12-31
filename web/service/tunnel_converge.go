@@ -100,6 +100,16 @@ func (s *TunnelService) ApplySpec(token string, spec tunnel.TunnelSpec) (bool, e
 	if name == "" {
 		name = row.Name
 	}
+	// Compare the WIRE, not the revision: the first pull after a boot has
+	// an empty PeerSpecRev, and a name-only edit also moves the rev.
+	// Restarting the engine on either of those drops the control link
+	// for nothing — on a 5s beat that reads as "no ping, not connected".
+	// Canonicalise the port maps so JSON whitespace/key order is not a
+	// phantom "change" either.
+	existingMaps, _ := row.ForwardedPortsJSON()
+	wireChanged := row.Transport != tr || row.Tuning != spec.Tuning ||
+		row.ServerAddr.Port != addr.Port || row.ServerAddr.Host != addr.Host ||
+		model.ForwardedPortsSet(existingMaps) != ports || row.Enable != spec.Enable
 	updates := map[string]any{
 		"name":            name,
 		"transport":       string(tr),
@@ -113,12 +123,18 @@ func (s *TunnelService) ApplySpec(token string, spec tunnel.TunnelSpec) (bool, e
 	if err := database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", row.Id).Updates(updates).Error; err != nil {
 		return false, err
 	}
-	// A changed spec changes the wire: stop the old engine and start the new
-	// one. StopOne waits for every listener to close before returning, so
-	// the restart cannot race a port the old engine still held.
-	tunnel.DefaultManager().StopOne(row.Id)
 	row.Name, row.Transport, row.Tuning = name, tr, spec.Tuning
 	row.ForwardedPorts, row.ServerAddr, row.Enable, row.PeerSpecRev = ports, addr, spec.Enable, spec.Rev
+	if !wireChanged {
+		// Already in step: stamp the revision and go on serving the live
+		// link. No StopOne, no handshake gap, no ping loss.
+		logger.Info("tunnel", row.Name, ": in step with peer spec", spec.Rev)
+		return true, nil
+	}
+	// A changed WIRE needs a new engine. StopOne waits for every listener
+	// to close before returning, so the restart cannot race a port the old
+	// engine still held.
+	tunnel.DefaultManager().StopOne(row.Id)
 	if row.Enable {
 		if err := startOne(row); err != nil {
 			logger.Warning("tunnel", row.Name, ": restart after peer convergence failed:", err)

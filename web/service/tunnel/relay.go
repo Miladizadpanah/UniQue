@@ -367,16 +367,38 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 // connection, and push its bytes into the tunnel as data frames.
 // ---------------------------------------------------------------------------
 
-// startLocalListeners binds the SERVER half's forwarded-port listeners and, for each
-// accepted connection, opens the matching stream on the control channel and
-// pipes the connection's bytes into it. A bind failure (the port is taken)
-// logs and skips that row; it does not take the whole tunnel down.
+// serverLink is one settled control connection on a SERVER half. A generation
+// (the forwarded-port listeners) outlives any single control connection:
+// BackPack's docs/architecture.md calls this out explicitly ("generation
+// outlives kharej, no port re-bound"). currentLink is therefore a lookup, not
+// a captured conn: a listener accepts user traffic against WHICHEVER control
+// link is live at that instant, and never re-binds its ports on reconnect.
+type serverLink struct {
+	ctx  context.Context
+	conn net.Conn
+	reg  *streamReg
+}
+
+// linkLookup answers the server listeners' "who is the peer right now?"
+// question. Nil means no settled control link yet.
+type linkLookup func() *serverLink
+
+// startLocalListeners is the fixed-link form (tests and one-shot callers).
+func startLocalListeners(ctx context.Context, t *model.TunnelPair, c net.Conn, reg *streamReg, h *handle) {
+	link := &serverLink{ctx: ctx, conn: c, reg: reg}
+	startServerListeners(ctx, t, h, func() *serverLink { return link })
+}
+
+// startServerListeners binds the SERVER half's forwarded-port listeners ONCE
+// for the engine's lifetime, and for each accepted connection opens the
+// matching stream on the CURRENT control channel. A bind failure (the port
+// is taken) logs and skips that row; it does not take the whole tunnel down.
 //
 // The send half of one stream: relayLocalTCP opens the stream (writeFrame
 // open), pushes the local connection's bytes as data frames, and parks the
 // connection in the reg so the pump's receive half can write the PEER'S
 // answers back into it when the peer's data frames for this id arrive.
-func startLocalListeners(ctx context.Context, t *model.TunnelPair, c net.Conn, reg *streamReg, h *handle) {
+func startServerListeners(ctx context.Context, t *model.TunnelPair, h *handle, current linkLookup) {
 	// BackPack's portForwarder is SERVER-side only. The client half has no
 	// user-facing listeners: it dials whatever backend the server's open
 	// frame names. Binding here too is what closed the loop on itself.
@@ -406,20 +428,30 @@ func startLocalListeners(ctx context.Context, t *model.TunnelPair, c net.Conn, r
 				if err != nil {
 					return // listener closed: the tunnel is down
 				}
+				link := current()
+				if link == nil || link.conn == nil || link.reg == nil {
+					// The peer has not settled (or is between links). A
+					// connection cannot be relayed anywhere: fail it fast
+					// instead of parking it on a dead control channel.
+					conn.Close()
+					continue
+				}
 				// The inbound's traffic crosses THIS socket into the tunnel:
-				// give it the preset's TCP buffers before the first byte.
-				applySocketBuffers(conn, t.Tuning)
+				// NoDelay only, leaving socket-buffer autotuning to the
+				// kernel (BackPack's so_pin_tcp=false).
+				setTCPNoDelay(conn)
 				// Each accepted connection relays in its OWN goroutine. The
 				// old synchronous call served one connection at a time per
 				// port: while the first client sat in its read loop (a
 				// half-open SSH session is enough), every later connection
 				// queued in the kernel and starved — the port looked up but
-				// nothing flowed.
+				// nothing flowed. The link's own context ends the relay when
+				// THAT control connection dies, not only at engine teardown.
 				if m.UDP {
-					go relayLocalUDP(ctx, t, c, reg, h, conn, uint32(m.Local))
+					go relayLocalUDP(link.ctx, t, link.conn, link.reg, h, conn, uint32(m.Local))
 					continue
 				}
-				go relayLocalTCP(ctx, t, c, reg, h, conn, uint32(m.Local))
+				go relayLocalTCP(link.ctx, t, link.conn, link.reg, h, conn, uint32(m.Local))
 			}
 		}(m, listener)
 	}

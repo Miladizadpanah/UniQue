@@ -64,3 +64,28 @@ func applySocketBuffers(c net.Conn, tuning string) {
 		}
 	}
 }
+
+// setTCPNoDelay is the user-facing socket's ONLY tuning. BackPack's
+// performance docs keep so_pin_tcp=false: pinning SO_RCVBUF/SO_SNDBUF
+// switches off the kernel's receive-buffer auto-tuning, which costs a
+// large multiple of throughput on a fast uplink. The relay's copy buffer
+// (relayParamsFor) is where the preset's size actually helps; the socket
+// buffers are left to the kernel. Control carriers still use
+// applySocketBuffers (they are tunnel-owned, not user-facing sockets).
+func setTCPNoDelay(c net.Conn) {
+	for i := 0; i < 4; i++ {
+		switch v := c.(type) {
+		case *net.TCPConn:
+			_ = v.SetNoDelay(true)
+			return
+		case *lockedConn:
+			c = v.Conn
+		case interface{ NetConn() net.Conn }:
+			c = v.NetConn()
+		case interface{ UnderlyingConn() net.Conn }:
+			c = v.UnderlyingConn()
+		default:
+			return
+		}
+	}
+}

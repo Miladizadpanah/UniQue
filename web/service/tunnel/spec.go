@@ -43,6 +43,12 @@ type TunnelSpec struct {
 // the "this tunnel was deleted" signal. Older fields keep their names so a
 // 3.3 peer reads the port half of a newer delta unchanged.
 type PortDelta struct {
+	// Token identifies the tunnel on the RECEIVING panel. The two halves
+	// have independent row IDs, so a delta keyed by the sender's id could
+	// restart (or delete!) an unrelated tunnel on the peer. The manager
+	// stamps it from the authenticated handle; HTTP deltas carry the same
+	// value in their own envelope.
+	Token   string                `json:"token,omitempty"`
 	Upserts []model.TunnelPortMap `json:"upserts,omitempty"`
 	Removes []model.TunnelPortMap `json:"removes,omitempty"`
 	Spec    *TunnelSpec           `json:"spec,omitempty"`

@@ -954,9 +954,11 @@ func (m *Manager) runBackhaulServer(ctx context.Context, t *model.TunnelPair, h 
 				if err != nil {
 					return
 				}
-				// User traffic crosses THIS socket into the tunnel: give it
-				// the preset's TCP buffers before the first byte.
-				applySocketBuffers(c, t.Tuning)
+				// User traffic crosses THIS socket into the tunnel. Do not
+				// pin SO_RCVBUF/SO_SNDBUF here: that disables kernel
+				// auto-tuning and costs throughput on a fast uplink
+				// (BackPack's so_pin_tcp=false). NoDelay only.
+				setTCPNoDelay(c)
 				go core.handleUserTCP(ctx, c, target)
 			}
 		}(uln, target)

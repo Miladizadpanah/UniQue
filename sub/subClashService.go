@@ -115,14 +115,27 @@ func (s *SubClashService) GetClash(subId string, host string) (string, string, e
 	}
 	proxyNames = append(proxyNames, "DIRECT")
 
+	// Site blocker (3.4.0): REJECT rules precede the catch-all so a
+	// blocked domain never reaches the proxy group.
+	rules := append(service.ClashBlockRules(), "MATCH,PROXY")
+	groups := []map[string]any{{
+		"name":    "PROXY",
+		"type":    "select",
+		"proxies": proxyNames,
+	}}
+	// Subscription balancer (3.4.0, new-3x-ui parity): a load-balance
+	// group over every proxy, offered next to the manual PROXY group.
+	if st, err := (&service.SettingService{}).GetAllSetting(); err == nil && st.SubBalancerEnable && len(proxyNames) > 1 {
+		balanceNames := append([]string{}, proxyNames[:len(proxyNames)-1]...)
+		groups = append(groups, map[string]any{
+			"name": "BALANCE", "type": "load-balance", "strategy": "round-robin",
+			"proxies": balanceNames,
+		})
+	}
 	config := ClashConfig{
-		Proxies: proxies,
-		ProxyGroups: []map[string]any{{
-			"name":    "PROXY",
-			"type":    "select",
-			"proxies": proxyNames,
-		}},
-		Rules: []string{"MATCH,PROXY"},
+		Proxies:     proxies,
+		ProxyGroups: groups,
+		Rules:       rules,
 	}
 
 	finalYAML, err := yaml.Marshal(config)

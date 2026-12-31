@@ -80,6 +80,7 @@
 
 {{ define "page/head_end" }}
 {{ template "page/body_scripts" . }}
+{{ if .accentColor }}<style>:root{--accent:{{ .accentColor }} !important}</style>{{ end }}
 </head>
 {{ end }}
 

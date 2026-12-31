@@ -14,6 +14,7 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
+	"github.com/mhsanaei/3x-ui/v2/util/secure"
 )
 
 // ---------------------------------------------------------------------------
@@ -229,6 +230,9 @@ func (s *BackpackService) get(id int) (*model.BackpackTunnel, error) {
 	if err := database.GetDB().First(&t, id).Error; err != nil {
 		return nil, ErrBackpackNotFound
 	}
+	// Encryption at rest (3.4.0): the stored form is sealed; callers
+	// always see the plaintext. Legacy plaintext rows read as-is.
+	t.Token = secure.Decrypt(t.Token)
 	return &t, nil
 }
 
@@ -248,8 +252,12 @@ func (s *BackpackService) Create(t *model.BackpackTunnel) (*model.BackpackTunnel
 	if err != nil {
 		return nil, "", err
 	}
+	sealed, serr := secure.Encrypt(token)
+	if serr != nil {
+		return nil, "", serr
+	}
 	t.Id = 0
-	t.Token = token
+	t.Token = sealed
 	t.Status = "unknown"
 	t.LastCheck = 0
 	t.CreatedAt = time.Now().UnixMilli()
@@ -278,7 +286,11 @@ func (s *BackpackService) Update(t *model.BackpackTunnel) (*model.BackpackTunnel
 	if count > 0 {
 		return nil, ErrBackpackExists
 	}
-	t.Token = old.Token
+	sealed, serr := secure.Encrypt(old.Token)
+	if serr != nil {
+		return nil, serr
+	}
+	t.Token = sealed
 	t.Status = old.Status
 	t.LastCheck = old.LastCheck
 	t.CreatedAt = old.CreatedAt
@@ -320,8 +332,12 @@ func (s *BackpackService) RegenToken(id int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	sealed, serr := secure.Encrypt(token)
+	if serr != nil {
+		return "", serr
+	}
 	err = database.GetDB().Model(&model.BackpackTunnel{}).Where("id = ?", id).
-		Updates(map[string]any{"token": token, "status": "unknown", "last_check": 0}).Error
+		Updates(map[string]any{"token": sealed, "status": "unknown", "last_check": 0}).Error
 	return token, err
 }
 

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mhsanaei/3x-ui/v2/config"
+	"github.com/mhsanaei/3x-ui/v2/web/service"
 
 	"github.com/gin-gonic/gin"
 )
@@ -47,6 +48,25 @@ func expandSubPagePlaceholders(tmpl string, page PageData, subs []string) string
 		linksBlock += s + "\n"
 	}
 	out = strings.ReplaceAll(out, "{LINKS}", linksBlock)
+	// Subscription balancer mirrors + Happ import link (3.4.0): the
+	// operator's mirror sub bases, rendered as extra subscription URLs
+	// for the same sub id, and a happ:// import link when enabled.
+	balancers, happ := "", ""
+	if st, err := (&service.SettingService{}).GetAllSetting(); err == nil {
+		if st.SubBalancerEnable && strings.TrimSpace(st.SubBalancerUrls) != "" {
+			for _, m := range strings.Split(st.SubBalancerUrls, ",") {
+				m = strings.TrimSuffix(strings.TrimSpace(m), "/")
+				if m != "" {
+					balancers += m + "/" + page.SId + "\n"
+				}
+			}
+		}
+		if st.HappLinkEnable && page.SubUrl != "" {
+			happ = "happ://add/" + page.SubUrl
+		}
+	}
+	out = strings.ReplaceAll(out, "{SUB_BALANCERS}", balancers)
+	out = strings.ReplaceAll(out, "{HAPP_LINK}", happ)
 	// A bare fragment (no <html>) is wrapped in the panel's own skeleton so
 	// the design tokens and the subpage's asset bootstrapping still load. A
 	// full document the operator wrote is served as-is.

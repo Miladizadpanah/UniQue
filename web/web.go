@@ -357,6 +357,9 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	engine.Use(middleware.RedirectMiddleware(basePath))
 
 	g := engine.Group(basePath)
+	// Audit log (3.4.0): record every mutating panel action. Registered
+	// on the group before any controller so it wraps all of them.
+	g.Use(controller.AuditMiddleware())
 
 	s.index = controller.NewIndexController(g)
 	s.panel = controller.NewXUIController(g)
@@ -383,6 +386,10 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	// The native tunnel engine's UI: the wizard page + the /panel/api/tunnels
 	// routes. Mounted on the same basePath group as the rest of the panel.
 	s.tunnel = controller.NewTunnelController(g)
+	// 3.4.0 feature wave: audit/templates/shop/AI/API-docs page and the
+	// token-gated MCP endpoint.
+	controller.NewFeaturesController(g)
+	controller.NewMcpController(g)
 	// Node-side federation API: the public token-gated surface a hub calls to
 	// list inbounds and provision accounts on THIS panel (off by default).
 	s.nodeAPI = controller.NewNodeAPIController(g)

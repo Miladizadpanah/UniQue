@@ -1,0 +1,273 @@
+{{ template "page/head_start" .}}
+{{ template "page/head_end" .}}
+{{ template "page/body_start" .}}
+{{ template "page/shell_start" . }}
+<!-- Features (3.4.0): the Zefira + new-3x-ui feature wave in one page —
+     settings for Discord/email/AI/customize/blocker/sub-balancer/Happ/
+     shop/MCP, client templates, shop plans, the audit log, the AI chat
+     and the API reference. -->
+<transition name="list" appear>
+  <a-row :gutter="[16, 16]" :style="{ margin: 0 }">
+    <a-col :span="24">
+      <a-card hoverable>
+        <h2 :style="{ margin: 0 }">{{ i18n "pages.features.title" }}</h2>
+        <span :style="{ opacity: 0.65 }">{{ i18n "pages.features.subtitle" }}</span>
+      </a-card>
+    </a-col>
+    <a-col :span="24">
+      <div class="bo-tile" :style="{ padding: 'var(--sp-4)' }">
+        <a-tabs v-model="tab">
+          <a-tab-pane key="settings" tab='{{ i18n "pages.features.tabSettings" }}'>
+            <a-form layout="vertical">
+              <h3>{{ i18n "pages.features.discordTitle" }}</h3>
+              <a-row :gutter="[16,8]">
+                <a-col :xs="24" :md="6"><a-checkbox v-model="fs.discordEnable">{{ i18n "pages.features.enable" }}</a-checkbox></a-col>
+                <a-col :xs="24" :md="10"><a-form-item label="Webhook URL"><a-input v-model="fs.discordWebhookUrl" placeholder="https://discord.com/api/webhooks/..."></a-input></a-form-item></a-col>
+                <a-col :xs="24" :md="5"><a-form-item label='{{ i18n "pages.features.events" }}'><a-input v-model="fs.discordEvents" placeholder="node,client"></a-input></a-form-item></a-col>
+                <a-col :xs="24" :md="3"><a-button @click="testDiscord" :style="{ marginTop: '30px' }">{{ i18n "pages.features.test" }}</a-button></a-col>
+              </a-row>
+              <h3>{{ i18n "pages.features.emailTitle" }}</h3>
+              <a-row :gutter="[16,8]">
+                <a-col :xs="24" :md="4"><a-checkbox v-model="fs.smtpEnable">{{ i18n "pages.features.enable" }}</a-checkbox></a-col>
+                <a-col :xs="24" :md="6"><a-form-item label="SMTP host"><a-input v-model="fs.smtpHost"></a-input></a-form-item></a-col>
+                <a-col :xs="24" :md="3"><a-form-item label="Port"><a-input-number v-model="fs.smtpPort" style="width:100%"></a-input-number></a-form-item></a-col>
+                <a-col :xs="24" :md="5"><a-form-item label="Username"><a-input v-model="fs.smtpUsername"></a-input></a-form-item></a-col>
+                <a-col :xs="24" :md="6"><a-form-item label="Password"><a-input-password v-model="fs.smtpPassword"></a-input-password></a-form-item></a-col>
+                <a-col :xs="24" :md="8"><a-form-item label="From"><a-input v-model="fs.smtpFrom"></a-input></a-form-item></a-col>
+                <a-col :xs="24" :md="8"><a-form-item label="To"><a-input v-model="fs.smtpTo" placeholder="admin@example.com"></a-input></a-form-item></a-col>
+                <a-col :xs="24" :md="5"><a-form-item label='{{ i18n "pages.features.events" }}'><a-input v-model="fs.smtpEvents"></a-input></a-form-item></a-col>
+                <a-col :xs="24" :md="3"><a-button @click="testEmail" :style="{ marginTop: '30px' }">{{ i18n "pages.features.test" }}</a-button></a-col>
+              </a-row>
+              <h3>{{ i18n "pages.features.aiTitle" }}</h3>
+              <a-row :gutter="[16,8]">
+                <a-col :xs="24" :md="4"><a-checkbox v-model="fs.aiEnable">{{ i18n "pages.features.enable" }}</a-checkbox></a-col>
+                <a-col :xs="24" :md="5"><a-form-item label="Provider"><a-select v-model="fs.aiProvider"><a-select-option value="groq">Groq</a-select-option><a-select-option value="openai">OpenAI</a-select-option><a-select-option value="anthropic">Anthropic</a-select-option><a-select-option value="gemini">Gemini</a-select-option><a-select-option value="ollama">Ollama (local)</a-select-option></a-select></a-form-item></a-col>
+                <a-col :xs="24" :md="5"><a-form-item label="Model"><a-input v-model="fs.aiModel"></a-input></a-form-item></a-col>
+                <a-col :xs="24" :md="5"><a-form-item label="Base URL"><a-input v-model="fs.aiBaseUrl"></a-input></a-form-item></a-col>
+                <a-col :xs="24" :md="5"><a-form-item label="API key"><a-input-password v-model="fs.aiApiKey"></a-input-password></a-form-item></a-col>
+              </a-row>
+              <h3>{{ i18n "pages.features.customizeTitle" }}</h3>
+              <a-row :gutter="[16,8]">
+                <a-col :xs="24" :md="6"><a-form-item label='{{ i18n "pages.features.brandName" }}'><a-input v-model="fs.brandName"></a-input></a-form-item></a-col>
+                <a-col :xs="24" :md="4"><a-form-item label='{{ i18n "pages.features.accentColor" }}'><a-input v-model="fs.accentColor" placeholder="#4f8cff"></a-input></a-form-item></a-col>
+                <a-col :xs="24" :md="7"><a-form-item label='{{ i18n "pages.features.hiddenMenus" }}'><a-input v-model="fs.hiddenMenus" placeholder="core,xray,resellers"></a-input></a-form-item></a-col>
+                <a-col :xs="24" :md="7"><a-form-item label='{{ i18n "pages.features.dashboardMessage" }}'><a-input v-model="fs.dashboardMessage"></a-input></a-form-item></a-col>
+              </a-row>
+              <h3>{{ i18n "pages.features.blockerTitle" }}</h3>
+              <a-row :gutter="[16,8]">
+                <a-col :xs="24" :md="6"><a-checkbox v-model="fs.pornBlockEnable">{{ i18n "pages.features.pornBlock" }}</a-checkbox></a-col>
+                <a-col :xs="24" :md="18"><a-form-item label='{{ i18n "pages.features.blockedSites" }}'><a-textarea v-model="fs.blockedSites" :rows="2" placeholder="example.com"></a-textarea></a-form-item></a-col>
+              </a-row>
+              <h3>{{ i18n "pages.features.subTitle2" }}</h3>
+              <a-row :gutter="[16,8]">
+                <a-col :xs="24" :md="5"><a-checkbox v-model="fs.subBalancerEnable">{{ i18n "pages.features.subBalancer" }}</a-checkbox></a-col>
+                <a-col :xs="24" :md="7"><a-form-item label='{{ i18n "pages.features.subBalancerUrls" }}'><a-input v-model="fs.subBalancerUrls" placeholder="https://mirror.example.com/sub"></a-input></a-form-item></a-col>
+                <a-col :xs="24" :md="5"><a-checkbox v-model="fs.happLinkEnable">Happ link</a-checkbox></a-col>
+                <a-col :xs="24" :md="7"><a-form-item label="Happ provider id"><a-input v-model="fs.subHappProviderId"></a-input></a-form-item></a-col>
+              </a-row>
+              <h3>{{ i18n "pages.features.shopTitle" }}</h3>
+              <a-row :gutter="[16,8]">
+                <a-col :xs="24" :md="5"><a-checkbox v-model="fs.tgShopEnable">{{ i18n "pages.features.tgShop" }}</a-checkbox></a-col>
+                <a-col :xs="24" :md="6"><a-form-item label="TetraPay base URL"><a-input v-model="fs.tetraPayBaseUrl"></a-input></a-form-item></a-col>
+                <a-col :xs="24" :md="6"><a-form-item label="TetraPay API key"><a-input-password v-model="fs.tetraPayApiKey"></a-input-password></a-form-item></a-col>
+                <a-col :xs="24" :md="4"><a-checkbox v-model="fs.mcpEnable">MCP (/mcp)</a-checkbox></a-col>
+              </a-row>
+              <a-button type="primary" :loading="saving" @click="saveSettings">{{ i18n "save" }}</a-button>
+            </a-form>
+          </a-tab-pane>
+
+          <a-tab-pane key="templates" tab='{{ i18n "pages.features.tabTemplates" }}'>
+            <a-form layout="inline" :style="{ marginBottom: '12px' }">
+              <a-form-item><a-input v-model="tpl.name" placeholder='{{ i18n "pages.features.name" }}'></a-input></a-form-item>
+              <a-form-item><a-input-number v-model="tpl.gb" :min="0" placeholder="GB"></a-input-number></a-form-item>
+              <a-form-item><a-input-number v-model="tpl.expiryDays" :min="0" placeholder='{{ i18n "pages.features.days" }}'></a-input-number></a-form-item>
+              <a-form-item><a-input-number v-model="tpl.limitIp" :min="0" placeholder="IP limit"></a-input-number></a-form-item>
+              <a-form-item><a-input v-model="tpl.comment" placeholder='{{ i18n "pages.features.comment" }}'></a-input></a-form-item>
+              <a-form-item><a-button type="primary" @click="saveTemplate">{{ i18n "pages.features.add" }}</a-button></a-form-item>
+            </a-form>
+            <a-table :columns="tplCols" :dataSource="templates" :pagination="false" rowKey="id" size="small">
+              <span slot="action" slot-scope="text, row">
+                <a-popconfirm title='{{ i18n "pages.features.confirmDelete" }}' @confirm="delTemplate(row)"><a style="color: var(--error)">{{ i18n "delete" }}</a></a-popconfirm>
+              </span>
+            </a-table>
+          </a-tab-pane>
+
+          <a-tab-pane key="shop" tab='{{ i18n "pages.features.tabShop" }}'>
+            <a-form layout="inline" :style="{ marginBottom: '12px' }">
+              <a-form-item><a-input v-model="plan.name" placeholder='{{ i18n "pages.features.name" }}'></a-input></a-form-item>
+              <a-form-item><a-input-number v-model="plan.gb" :min="0" placeholder="GB"></a-input-number></a-form-item>
+              <a-form-item><a-input-number v-model="plan.days" :min="1" placeholder='{{ i18n "pages.features.days" }}'></a-input-number></a-form-item>
+              <a-form-item><a-input-number v-model="plan.priceStars" :min="0" placeholder="Stars"></a-input-number></a-form-item>
+              <a-form-item><a-input-number v-model="plan.priceTetra" :min="0" placeholder="TetraPay"></a-input-number></a-form-item>
+              <a-form-item><a-input-number v-model="plan.inboundId" :min="1" placeholder="Inbound ID"></a-input-number></a-form-item>
+              <a-form-item><a-button type="primary" @click="savePlan">{{ i18n "pages.features.add" }}</a-button></a-form-item>
+            </a-form>
+            <a-table :columns="planCols" :dataSource="plans" :pagination="false" rowKey="id" size="small">
+              <span slot="action" slot-scope="text, row">
+                <a-popconfirm title='{{ i18n "pages.features.confirmDelete" }}' @confirm="delPlan(row)"><a style="color: var(--error)">{{ i18n "delete" }}</a></a-popconfirm>
+              </span>
+            </a-table>
+            <p :style="{ color: 'var(--text-3)', marginTop: '8px' }">{{ i18n "pages.features.shopHint" }}</p>
+          </a-tab-pane>
+
+          <a-tab-pane key="audit" tab='{{ i18n "pages.features.tabAudit" }}'>
+            <a-button icon="sync" @click="loadAudit" :style="{ marginBottom: '12px' }">{{ i18n "pages.features.refresh" }}</a-button>
+            <a-table :columns="auditCols" :dataSource="audit" :pagination="{ pageSize: 20 }" rowKey="id" size="small"></a-table>
+          </a-tab-pane>
+
+          <a-tab-pane key="ai" tab='{{ i18n "pages.features.tabAi" }}'>
+            <div :style="{ maxHeight: '420px', overflowY: 'auto', marginBottom: '12px' }">
+              <div v-for="(m, i) in chat" :key="i" :style="{ marginBottom: '10px', textAlign: m.role === 'user' ? 'right' : 'left' }">
+                <span :style="{ display: 'inline-block', padding: '8px 12px', borderRadius: '10px', maxWidth: '85%', whiteSpace: 'pre-wrap', background: m.role === 'user' ? 'var(--accent-weak)' : 'var(--surface-2)' }">[[ m.content ]]</span>
+              </div>
+            </div>
+            <a-input v-model="chatInput" @pressEnter="sendChat" :placeholder='{{ i18n "pages.features.aiPlaceholder" }}'>
+              <a-button slot="suffix" type="primary" :loading="chatBusy" @click="sendChat">{{ i18n "pages.features.send" }}</a-button>
+            </a-input>
+          </a-tab-pane>
+
+          <a-tab-pane key="api" tab='{{ i18n "pages.features.tabApi" }}'>
+            <p :style="{ color: 'var(--text-2)' }">[[ docs.auth ]]</p>
+            <div v-for="grp in docs.groups" :key="grp.name">
+              <h3>[[ grp.name ]]</h3>
+              <div v-for="r in grp.routes" :key="r"><code>[[ r ]]</code></div>
+            </div>
+          </a-tab-pane>
+        </a-tabs>
+      </div>
+    </a-col>
+  </a-row>
+</transition>
+{{ template "page/shell_end" . }}
+{{template "component/aSidebar" .}}
+{{template "component/aThemeSwitch" .}}
+<script>
+  const app = new Vue({
+    delimiters: ['[[', ']]'],
+    mixins: [MediaQueryMixin],
+    el: '#app',
+    data() {
+      return {
+        themeSwitcher,
+        pageTitle: '{{ i18n "pages.features.title" }}',
+        pageClass: 'features-page',
+        tab: 'settings',
+        saving: false,
+        fs: {},
+        templates: [],
+        tpl: { name: '', gb: 0, expiryDays: 30, limitIp: 0, comment: '' },
+        tplCols: [
+          { title: 'Name', dataIndex: 'name' },
+          { title: 'GB', customRender: (t, r) => r.totalGb ? (r.totalGb / 1073741824) + ' GB' : '∞' },
+          { title: 'Days', dataIndex: 'expiryDays' },
+          { title: 'IP', dataIndex: 'limitIp' },
+          { title: '', scopedSlots: { customRender: 'action' } },
+        ],
+        plans: [],
+        plan: { name: '', gb: 50, days: 30, priceStars: 0, priceTetra: 0, inboundId: null },
+        planCols: [
+          { title: 'Name', dataIndex: 'name' },
+          { title: 'GB', customRender: (t, r) => r.totalGb ? (r.totalGb / 1073741824) + ' GB' : '∞' },
+          { title: 'Days', dataIndex: 'days' },
+          { title: 'Stars', dataIndex: 'priceStars' },
+          { title: 'Inbound', dataIndex: 'inboundId' },
+          { title: '', scopedSlots: { customRender: 'action' } },
+        ],
+        audit: [],
+        auditCols: [
+          { title: 'Time', customRender: (t, r) => new Date(r.ts).toLocaleString() },
+          { title: 'Admin', dataIndex: 'admin' },
+          { title: 'Action', dataIndex: 'action' },
+          { title: 'IP', dataIndex: 'ip' },
+          { title: 'OK', customRender: (t, r) => r.ok ? '✓' : '✗' },
+        ],
+        chat: [],
+        chatInput: '',
+        chatBusy: false,
+        docs: { auth: '', groups: [] },
+      };
+    },
+    methods: {
+      async loadSettings() {
+        const msg = await HttpUtil.get('/panel/api/features/settings', null, { timeout: 15000 });
+        if (msg && msg.success) {
+          const v = msg.obj || {};
+          const b = k => v[k] === 'true';
+          const n = k => parseInt(v[k] || '0', 10) || 0;
+          this.fs = Object.assign({}, v, {
+            discordEnable: b('discordEnable'), smtpEnable: b('smtpEnable'),
+            smtpPort: n('smtpPort') || 587,
+            aiEnable: b('aiEnable'), pornBlockEnable: b('pornBlockEnable'),
+            subBalancerEnable: b('subBalancerEnable'), happLinkEnable: b('happLinkEnable'),
+            tgShopEnable: b('tgShopEnable'), mcpEnable: b('mcpEnable'),
+          });
+        }
+      },
+      async saveSettings() {
+        this.saving = true;
+        const msg = await HttpUtil.post('/panel/api/features/settings', Object.assign({}, this.fs), { timeout: 20000 });
+        this.saving = false;
+        if (msg && msg.success) this.$message.success('✓');
+      },
+      async testDiscord() { await HttpUtil.post('/panel/api/features/notify/test-discord', {}, { timeout: 20000 }); },
+      async testEmail() { await HttpUtil.post('/panel/api/features/notify/test-email', {}, { timeout: 20000 }); },
+      async loadTemplates() {
+        const msg = await HttpUtil.get('/panel/api/features/templates', null, { timeout: 15000 });
+        if (msg && msg.success) this.templates = msg.obj || [];
+      },
+      async saveTemplate() {
+        const t = this.tpl;
+        if (!t.name.trim()) return;
+        const msg = await HttpUtil.post('/panel/api/features/templates/add', {
+          name: t.name, totalGb: (t.gb || 0) * 1073741824, expiryDays: t.expiryDays || 0,
+          limitIp: t.limitIp || 0, comment: t.comment, enable: true,
+        }, { timeout: 15000 });
+        if (msg && msg.success) { this.tpl = { name: '', gb: 0, expiryDays: 30, limitIp: 0, comment: '' }; await this.loadTemplates(); }
+      },
+      async delTemplate(row) {
+        const msg = await HttpUtil.post('/panel/api/features/templates/del/' + row.id, {}, { timeout: 15000 });
+        if (msg && msg.success) await this.loadTemplates();
+      },
+      async loadPlans() {
+        const msg = await HttpUtil.get('/panel/api/features/shop/plans', null, { timeout: 15000 });
+        if (msg && msg.success) this.plans = msg.obj || [];
+      },
+      async savePlan() {
+        const p = this.plan;
+        if (!p.name.trim() || !p.inboundId) return;
+        const msg = await HttpUtil.post('/panel/api/features/shop/plans/add', {
+          name: p.name, totalGb: (p.gb || 0) * 1073741824, days: p.days || 30,
+          priceStars: p.priceStars || 0, priceTetra: p.priceTetra || 0, inboundId: p.inboundId, enable: true,
+        }, { timeout: 15000 });
+        if (msg && msg.success) { this.plan = { name: '', gb: 50, days: 30, priceStars: 0, priceTetra: 0, inboundId: null }; await this.loadPlans(); }
+      },
+      async delPlan(row) {
+        const msg = await HttpUtil.post('/panel/api/features/shop/plans/del/' + row.id, {}, { timeout: 15000 });
+        if (msg && msg.success) await this.loadPlans();
+      },
+      async loadAudit() {
+        const msg = await HttpUtil.get('/panel/api/features/audit?limit=200', null, { timeout: 15000 });
+        if (msg && msg.success) this.audit = msg.obj || [];
+      },
+      async loadDocs() {
+        const msg = await HttpUtil.get('/panel/api/features/api-docs', null, { timeout: 15000 });
+        if (msg && msg.success) this.docs = msg.obj || { auth: '', groups: [] };
+      },
+      async sendChat() {
+        const text = this.chatInput.trim();
+        if (!text || this.chatBusy) return;
+        this.chat.push({ role: 'user', content: text });
+        this.chatInput = '';
+        this.chatBusy = true;
+        const msg = await HttpUtil.post('/panel/api/features/ai/chat', { messages: this.chat }, { timeout: 90000 });
+        this.chatBusy = false;
+        if (msg && msg.success && msg.obj) this.chat.push({ role: 'assistant', content: msg.obj.reply });
+        else this.chat.push({ role: 'assistant', content: (msg && msg.msg) || 'Error' });
+      },
+    },
+    async mounted() {
+      await Promise.all([this.loadSettings(), this.loadTemplates(), this.loadPlans(), this.loadAudit(), this.loadDocs()]);
+    },
+  });
+</script>
+{{ template "page/body_end" .}}

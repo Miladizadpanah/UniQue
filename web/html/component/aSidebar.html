@@ -5,12 +5,12 @@
         <div class="bo-rail-brand">
                     <a href="{{ .base_path }}panel/" aria-label="UniQue UI">
                         <img src="{{ .base_path }}assets/img/logo.png" alt="UniQue UI" class="brand-logo" />
-                        <span class="brand-text">UniQue UI<span class="vpn-ui-sub">UQ-ui</span></span>
+                        <span class="brand-text">{{ if .brandName }}{{ .brandName }}{{ else }}UniQue UI{{ end }}<span class="vpn-ui-sub">UQ-ui</span></span>
                     </a>
                 </div>
 
         <div class="bo-rail-nav">
-            <a v-for="tab in tabs" :key="tab.key" class="bo-rail-item"
+            <a v-for="tab in visibleTabs" :key="tab.key" class="bo-rail-item"
                 :class="{ 'is-active': isActive(tab.key) }" :href="tab.key"
                 :aria-current="isActive(tab.key) ? 'page' : false"
                 :title="collapsed ? tab.title : false"
@@ -89,6 +89,7 @@
                     {{ if .perms.accessOverview }}
                     {
                         key: '{{ .base_path }}panel/',
+                        slug: 'dashboard',
                         icon: 'dashboard',
                         title: '{{ i18n "menu.dashboard"}}'
                     },
@@ -96,6 +97,7 @@
                     {{ if .perms.accessInbounds }}
                     {
                         key: '{{ .base_path }}panel/inbounds',
+                        slug: 'inbounds',
                         icon: 'user',
                         title: '{{ i18n "menu.inbounds"}}'
                     },
@@ -103,6 +105,7 @@
                     {{ if .perms.accessInbounds }}
                     {
                         key: '{{ .base_path }}panel/clients',
+                        slug: 'clients',
                         icon: 'idcard',
                         title: '{{ i18n "menu.clients"}}'
                     },
@@ -110,6 +113,7 @@
                     {{ if .perms.accessPanelSettings }}
                     {
                         key: '{{ .base_path }}panel/settings',
+                        slug: 'settings',
                         icon: 'setting',
                         title: '{{ i18n "menu.settings"}}'
                     },
@@ -117,6 +121,7 @@
                     {{ if .perms.accessXraySettings }}
                     {
                         key: '{{ .base_path }}panel/xray',
+                        slug: 'xray',
                         icon: 'tool',
                         title: '{{ i18n "menu.xray"}}'
                     },
@@ -124,6 +129,7 @@
                     {{ if .perms.accessCoreSettings }}
                     {
                         key: '{{ .base_path }}panel/core',
+                        slug: 'core',
                         icon: 'cluster',
                         title: '{{ i18n "menu.core"}}'
                     },
@@ -131,6 +137,7 @@
                     {{ if .perms.accessXraySettings }}
                     {
                         key: '{{ .base_path }}panel/nodes',
+                        slug: 'nodes',
                         icon: 'apartment',
                         title: '{{ i18n "menu.nodes"}}'
                     },
@@ -138,13 +145,22 @@
                     {{ if .perms.accessXraySettings }}
                     {
                         key: '{{ .base_path }}panel/tunnels',
+                        slug: 'tunnels',
                         icon: 'fork',
                         title: '{{ i18n "menu.tunnels"}}'
+                    },
+                    {{ end }}
+                    {{ if .perms.accessXraySettings }}
+                    {
+                        key: '{{ .base_path }}panel/features',
+                        slug: 'features', icon: 'appstore',
+                        title: '{{ i18n "menu.features"}}'
                     },
                     {{ end }}
                     {{ if .perms.superAdmin }}
                     {
                         key: '{{ .base_path }}panel/admins',
+                        slug: 'admins',
                         icon: 'team',
                         title: '{{ i18n "menu.admins"}}'
                     },
@@ -152,12 +168,14 @@
                     {{ if .perms.manageResellers }}
                     {
                         key: '{{ .base_path }}panel/resellers',
+                        slug: 'resellers',
                         icon: 'shop',
                         title: '{{ i18n "menu.resellers"}}'
                     },
                     {{ end }}
                     {
                         key: '{{ .base_path }}logout/',
+                        slug: 'logout',
                         icon: 'logout',
                         title: '{{ i18n "menu.logout"}}'
                     },
@@ -245,13 +263,21 @@
             },
         },
         computed: {
+            // Personalisation (3.4.0): menu slugs the operator hid in
+            // Features -> Customize never render (dashboard/settings/
+            // logout always stay, so the panel can't hide its own exits).
+            visibleTabs() {
+                const hidden = {{ .hiddenMenusJSON }};
+                const keep = { dashboard: 1, settings: 1, logout: 1 };
+                return this.tabs.filter(t => keep[t.slug] || !hidden.includes(t.slug));
+            },
             // The palette's entry list: the admin's permission-gated tabs (the
             // same list the rail shows, so the palette and the rail can never
             // disagree about what is available) plus the quick actions the
             // palette adds on top (refresh, logout). Each entry carries its
             // own icon and a title the search box filters against.
             paletteEntries() {
-                const entries = this.tabs.map(t => ({ key: t.key, icon: t.icon, title: t.title }));
+                const entries = this.visibleTabs.map(t => ({ key: t.key, icon: t.icon, title: t.title }));
                 // The refresh action: a no-op key (the palette's jumpTo is a
                 // navigation, and "refresh" is not one), so the entry is
                 // handled in jumpTo before the navigation.

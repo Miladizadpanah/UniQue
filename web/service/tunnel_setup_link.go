@@ -429,7 +429,19 @@ func decodeBackpackV2(payload string) (*backpackSetupLink, error) {
 				nameSet = true
 			}
 		case kindInt, kindUint32:
-			_, k := binary.Varint(b)
+			// BackPack writes an Int as AppendVarint and a Uint32 (the GRE
+			// key) as AppendUvarint. They are NOT the same on the wire for
+			// values with the high bit set, so consume by the field's kind.
+			k := 0
+			if kind == kindUint32 {
+				var n uint64
+				n, k = binary.Uvarint(b)
+				if k <= 0 || n > 1<<32-1 {
+					return nil, damaged
+				}
+			} else {
+				_, k = binary.Varint(b)
+			}
 			if k <= 0 {
 				return nil, damaged
 			}

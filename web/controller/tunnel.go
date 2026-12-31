@@ -50,23 +50,11 @@ func (a *TunnelController) initRouter(g *gin.RouterGroup) {
 	// retention job. The operator's "when did this tunnel last stall" view.
 	api.GET("/:id/health", a.health)
 
-	// Incoming tunnel requests: the approval inbox for the DESTINATION half.
-	// A peer panel asked (through the node API) to open a tunnel to this
-	// panel; the operator lists them and approves or denies each one.
-	// Approving creates the server-role half here and starts it.
-	api.GET("/requests", a.listRequests)
-	api.POST("/requests/:id/decide", a.decideRequest)
-	// Manual re-ask: the Refresh button retries approvals that never
-	// settled (peer down at save time, poll lost on restart). Deduped
-	// server-side per row, so hammering Refresh cannot pile up polls.
-	api.POST("/reask", a.reask)
-
-	// Setup links: pairing without panel-to-panel HTTP (the BackPack
-	// flow). Export renders one tunnel's full spec — token included — as
-	// a single paste-anywhere string; import builds this panel's mirror
-	// half from a peer's link through the same approval path an HTTP
-	// request takes. The approval handshake stays as the automatic
-	// convenience; neither half's data plane ever waits on either path.
+	// Setup links: the whole of pairing, like BackPack. Export renders one
+	// tunnel's full spec — token included — as a single paste-anywhere
+	// string; import builds this panel's mirror half from that string.
+	// There is no approval inbox, no peer panel API and no second secret:
+	// the operator's "Create This Tunnel" click IS the confirmation.
 	api.GET("/:id/setup-link", a.setupLink)
 	// Review first, build second: the operator pastes a link, sees what it
 	// would create, then confirms. BackPack's "Setup Link → Create This
@@ -203,53 +191,6 @@ func (a *TunnelController) generateToken(c *gin.Context) {
 	}
 	token := hex.EncodeToString(buf)
 	jsonObj(c, gin.H{"token": token}, nil)
-}
-
-// listRequests is the approval inbox: every incoming tunnel request the peer
-// panels have filed with THIS panel. The Tunnels page renders it above the
-// tunnel table; the operator decides each one.
-func (a *TunnelController) listRequests(c *gin.Context) {
-	rows, err := a.tunnelService.ListTunnelRequests()
-	if err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
-		return
-	}
-	jsonObj(c, rows, nil)
-}
-
-// decideRequest is the operator's call on one incoming tunnel request.
-// Approving creates the server-role half here (same token, same transport,
-// same forwarded ports, listening on the port the requester dials) and starts
-// it, so the tunnel comes up the moment the requester's next dial lands.
-func (a *TunnelController) decideRequest(c *gin.Context) {
-	id, perr := strconv.Atoi(c.Param("id"))
-	if perr != nil || id <= 0 {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("tunnel request id must be a positive integer"))
-		return
-	}
-	var body struct {
-		Approve bool   `json:"approve" form:"approve"`
-		Note    string `json:"note" form:"note"`
-	}
-	if err := c.ShouldBind(&body); err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
-		return
-	}
-	req, err := a.tunnelService.DecideTunnelRequest(id, body.Approve, body.Note)
-	if err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
-		return
-	}
-	jsonObj(c, req, nil)
-}
-
-// reask re-runs the approval handshake for every enabled tunnel whose last
-// attempt never settled. The polls themselves run in background goroutines
-// (deduped per row in the service), so this answers immediately and the
-// page reload that follows shows the fresh states as they land.
-func (a *TunnelController) reask(c *gin.Context) {
-	a.tunnelService.ReaskPendingApprovals(true)
-	jsonObj(c, gin.H{"reasked": true}, nil)
 }
 
 // health returns one tunnel's recent state transitions, newest first: the

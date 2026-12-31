@@ -68,6 +68,12 @@ func kcpParamsFor(tuning string) kcpParams {
 		// 10:2 repairs up to 2 lost packets in every 12 (~17% loss).
 		p.sndWnd, p.rcvWnd = 512, 512
 		p.dataShards, p.parityShards = 10, 2
+	case "aggressive":
+		// BackPack's Aggressive: a deeper KCP window (2048) with congestion
+		// control off, and 10:4 FEC so a burst of loss is repaired instead
+		// of retransmitted. The latency-first tick and immediate ACKs stay.
+		p.sndWnd, p.rcvWnd = 2048, 2048
+		p.dataShards, p.parityShards = 10, 4
 	case "throughput":
 		// BackPack's throughput preset undoes the latency-first defaults
 		// that cost bandwidth: a 20 ms tick, batched ACKs, a 4096 window
@@ -168,7 +174,7 @@ func kcpDial(target, token, tuning string) (net.Conn, error) {
 		return nil, err
 	}
 	applyKCPSettings(sess, p)
-	return &lockedConn{Conn: sess}, nil
+	return newLockedConn(sess), nil
 }
 
 // kcpListen opens the KCP listener on bindAddr. The FEC shard counts are
@@ -413,9 +419,21 @@ func quicListen(bindAddr string) (net.Listener, error) {
 // compatible with older builds speaking version 1; UniQue's mux transports
 // are new, both ends are this binary, and one deterministic choice cannot
 // disagree with itself — so version 2 everywhere, no negotiation.
-func muxConfig() *smux.Config {
+func muxConfig(tuning string) *smux.Config {
 	cfg := smux.DefaultConfig()
 	cfg.Version = 2
+	// BackPack's preset moves the session and per-stream windows: Turbo is
+	// smux's own default (4 MiB session / 64 KiB stream), Balance the light
+	// one, Aggressive the low-first-byte one, Throughput the transfer one.
+	// Both ends derive the same values from the same preset in the link.
+	switch tuning {
+	case "balance":
+		cfg.MaxReceiveBuffer, cfg.MaxStreamBuffer = 2<<20, 256<<10
+	case "aggressive":
+		cfg.MaxReceiveBuffer, cfg.MaxStreamBuffer = 8<<20, 4<<20
+	case "throughput":
+		cfg.MaxReceiveBuffer, cfg.MaxStreamBuffer = 8<<20, 8<<20
+	}
 	// Lossy-route tuning. smux defaults (10s ping / 30s timeout) drop
 	// the session after ~30s without a ping answer — on a throttled or
 	// jittery Iran<->abroad path that reads as constant flap/reconnect
@@ -432,8 +450,8 @@ func muxConfig() *smux.Config {
 // muxClientConn opens a smux client session over raw and returns its first
 // stream as the tunnel's connection. The frame protocol rides inside the
 // stream (smux is the carrier, frames are the tunnel's own stream language).
-func muxClientConn(raw io.ReadWriteCloser) (net.Conn, error) {
-	sess, err := smux.Client(raw, muxConfig())
+func muxClientConn(raw io.ReadWriteCloser, tuning string) (net.Conn, error) {
+	sess, err := smux.Client(raw, muxConfig(tuning))
 	if err != nil {
 		return nil, err
 	}
@@ -448,8 +466,8 @@ func muxClientConn(raw io.ReadWriteCloser) (net.Conn, error) {
 // muxServerUpgrade is the server half of muxClientConn: wrap an accepted raw
 // connection in a smux server session and return the first stream the client
 // opens on it.
-func muxServerUpgrade(raw net.Conn) (net.Conn, error) {
-	sess, err := smux.Server(raw, muxConfig())
+func muxServerUpgrade(raw net.Conn, tuning string) (net.Conn, error) {
+	sess, err := smux.Server(raw, muxConfig(tuning))
 	if err != nil {
 		return nil, err
 	}

@@ -6,6 +6,7 @@ import (
 	crand "crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/binary"
 
 	"errors"
 	"fmt"
@@ -87,7 +88,26 @@ const (
 	// connection for sync — it dialed us, and the delta rides its own
 	// connection back. Stream id is unused (0).
 	frameControl byte = 0x06
+	// framePing / framePong are the control channel's real-ping probe
+	// (BackPack's RTT measurement): 8-byte UnixNano timestamp out, the same
+	// bytes echoed back, and the difference is the round trip the card
+	// shows. An older peer ignores both types, so mixed builds stay
+	// interoperable — it just shows no ping until both ends speak them.
+	framePing byte = 0x07
+	framePong byte = 0x08
+	// frameTCPHalfClose is a directional EOF: the sender's read side of the
+	// stream ended, but it can still receive the other side's answer.
+	// BackPack issue #58 ("TCP half-close discards the remaining response
+	// direction") is the upstream report of exactly what a bare close
+	// costs: the client gets an empty response and times out. An older peer
+	// ignores this type and keeps its all-or-nothing close behaviour.
+	frameTCPHalfClose byte = 0x09
 )
+
+// pingInterval is the ping cadence. Five seconds is short enough that the
+// dashboard's number follows a route change, and cheap enough (16 bytes per
+// beat) to leave the data plane alone.
+const pingInterval = 5 * time.Second
 
 // tokenLen is the byte length of the shared secret. The panel's token field is
 // a 64-CHARACTER hex string (32 bytes of entropy); the wire carries the raw
@@ -238,14 +258,14 @@ func openTransport(ctx context.Context, t *model.TunnelPair, isServer bool) (net
 		if err != nil {
 			return nil, err
 		}
-		return &lockedConn{Conn: conn}, nil
+		return newLockedConn(conn), nil
 	case model.TunnelTransportTCPTLS:
 		cfg := tlsClientConfig(t.TLSFingerprint)
 		conn, err := tls.Dial("tcp", target, cfg)
 		if err != nil {
 			return nil, err
 		}
-		return &lockedConn{Conn: conn}, nil
+		return newLockedConn(conn), nil
 	case model.TunnelTransportWS:
 		u := "ws://" + target + "/tunnel"
 		ws, _, err := websocket.DefaultDialer.DialContext(ctx, u, nil)
@@ -271,30 +291,30 @@ func openTransport(ctx context.Context, t *model.TunnelPair, isServer bool) (net
 			raw.Close()
 			return nil, err
 		}
-		return &lockedConn{Conn: nc}, nil
+		return newLockedConn(nc), nil
 	case model.TunnelTransportTCPMux:
 		raw, err := net.Dial("tcp", target)
 		if err != nil {
 			return nil, err
 		}
-		mc, err := muxClientConn(raw)
+		mc, err := muxClientConn(raw, t.Tuning)
 		if err != nil {
 			raw.Close()
 			return nil, err
 		}
-		return &lockedConn{Conn: mc}, nil
+		return newLockedConn(mc), nil
 	case model.TunnelTransportWSMux:
 		u := "ws://" + target + "/tunnel"
 		ws, _, err := websocket.DefaultDialer.DialContext(ctx, u, nil)
 		if err != nil {
 			return nil, err
 		}
-		mc, err := muxClientConn(&wsConn{ws: ws})
+		mc, err := muxClientConn(&wsConn{ws: ws}, t.Tuning)
 		if err != nil {
 			ws.Close()
 			return nil, err
 		}
-		return &lockedConn{Conn: mc}, nil
+		return newLockedConn(mc), nil
 	case model.TunnelTransportWSSMux:
 		u := "wss://" + target + "/tunnel"
 		dialer := websocket.Dialer{TLSClientConfig: tlsClientConfig(t.TLSFingerprint)}
@@ -302,12 +322,12 @@ func openTransport(ctx context.Context, t *model.TunnelPair, isServer bool) (net
 		if err != nil {
 			return nil, err
 		}
-		mc, err := muxClientConn(&wsConn{ws: ws})
+		mc, err := muxClientConn(&wsConn{ws: ws}, t.Tuning)
 		if err != nil {
 			ws.Close()
 			return nil, err
 		}
-		return &lockedConn{Conn: mc}, nil
+		return newLockedConn(mc), nil
 	case model.TunnelTransportKCP:
 		return kcpDial(target, t.Token, t.Tuning)
 	case model.TunnelTransportQUIC:
@@ -315,7 +335,7 @@ func openTransport(ctx context.Context, t *model.TunnelPair, isServer bool) (net
 		if err != nil {
 			return nil, err
 		}
-		return &lockedConn{Conn: qc}, nil
+		return newLockedConn(qc), nil
 	case model.TunnelTransportUDP:
 		// UDP is a DATA transport, not a control transport. The stream
 		// relay already supports UDP map rows over the framed TCP/WS
@@ -442,13 +462,69 @@ func (c *wsConn) SetWriteDeadline(t time.Time) error {
 	return c.ws.UnderlyingConn().SetWriteDeadline(t)
 }
 
-// lockedConn wraps a TCP/TLS connection so the relay can deliver a complete
-// frame with one stream write. A stream socket's writes are ordered, so this
-// also keeps the keepalive and stream pipes from interleaving bytes.
+// lockedConn wraps a carrier so the relay can deliver a complete frame with
+// one stream write. Frames are NOT written by their caller: every forwarded
+// connection, the keepalive pump and the ping/pong exchange share this one
+// carrier (on tcpmux it is a single smux stream), so a synchronous Write that
+// waits on a full peer window used to hold the SAME mutex as the 15s keepalive
+// and the 5s RTT probe. One wedged stream then froze the whole tunnel: the
+// panel said up, the phone timed out, and the 45s watchdog recorded
+// "no byte movement" (BackPack issue #58 / muxsession.go's announce comment
+// describe the same head-of-line trap).
+//
+// Instead there are two bounded lanes and ONE writer goroutine:
+//   - control lane: keepalive, ping, pong, open, close, half-close, deltas
+//   - data lane:    user payload frames
+// The writer always drains the control lane first, so liveness and RTT can
+// never sit behind a bulk transfer. A full data lane returns an error to THAT
+// stream's goroutine instead of blocking every other connection; a full
+// control lane means the carrier itself is wedged and the engine reconnects.
+//
+// BackPack avoids this at the transport level by opening one smux STREAM PER
+// user connection (internal/server/transport/muxsession.go, OpenStream) with
+// two relay goroutines each (internal/plain/core/relay.go); here the frame
+// protocol keeps all streams on the token-authenticated control channel, so
+// the isolation has to live in this writer and in the pump's read loop.
+const (
+	frameDataQueueSize    = 512
+	frameControlQueueSize = 128
+	frameQueueWait        = 2 * time.Second
+)
+
+// frameWriteTimeout bounds ONE data frame's write on the carrier. A carrier
+// whose peer stopped reading (smux window full, TCP send buffer full) must not
+// hold the frame mutex — and with it the keepalive/pong lane — forever. At
+// the deadline the lane fails and the engine reconnects; the control lane's
+// next frame is then at most one bounded write away. A var (not a const) so
+// the queue tests can shorten it.
+var frameWriteTimeout = 5 * time.Second
+
+type queuedFrame struct {
+	hdr     []byte
+	payload []byte
+}
+
 type lockedConn struct {
 	net.Conn
 
-	writeMu sync.Mutex
+	writeMu sync.Mutex // also guards the handshake's raw c.Write
+	dataQ   chan queuedFrame
+	ctlQ    chan queuedFrame
+	done    chan struct{}
+
+	errMu   sync.Mutex
+	err     error
+	once    sync.Once
+	closeCh sync.Once
+}
+
+func newLockedConn(c net.Conn) *lockedConn {
+	return &lockedConn{
+		Conn:  c,
+		dataQ: make(chan queuedFrame, frameDataQueueSize),
+		ctlQ:  make(chan queuedFrame, frameControlQueueSize),
+		done:  make(chan struct{}),
+	}
 }
 
 func (c *lockedConn) Write(p []byte) (int, error) {
@@ -457,15 +533,107 @@ func (c *lockedConn) Write(p []byte) (int, error) {
 	return c.Conn.Write(p)
 }
 
-// WriteFrame sends the relay header and payload in one Write call.
+// WriteFrame queues one whole frame. The payload must be copied: relay loops
+// reuse their read buffer as soon as this returns.
 func (c *lockedConn) WriteFrame(hdr []byte, payload []byte) error {
+	c.once.Do(func() {
+		go c.laneWriter(c.ctlQ, false)
+		go c.laneWriter(c.dataQ, true)
+	})
+	f := queuedFrame{
+		hdr:     append([]byte(nil), hdr...),
+		payload: append([]byte(nil), payload...),
+	}
+	q := c.ctlQ
+	if len(hdr) > 0 && (hdr[0] == frameTCPData || hdr[0] == frameUDPPayload) {
+		q = c.dataQ
+	}
+	timer := time.NewTimer(frameQueueWait)
+	defer timer.Stop()
+	select {
+	case q <- f:
+		return nil
+	case <-c.done:
+		return c.frameErr()
+	case <-timer.C:
+		return fmt.Errorf("tunnel frame queue is wedged (frame type %d)", hdr[0])
+	}
+}
+
+func (c *lockedConn) frameErr() error {
+	c.errMu.Lock()
+	defer c.errMu.Unlock()
+	if c.err != nil {
+		return c.err
+	}
+	return net.ErrClosed
+}
+
+func (c *lockedConn) fail(err error) {
+	c.errMu.Lock()
+	if c.err == nil {
+		c.err = err
+	}
+	c.errMu.Unlock()
+	// A failed carrier must DIE, not merely go quiet. Closing `done` alone
+	// left the underlying smux/TCP stream open: pumpFrames stayed blocked in
+	// readFrame, keepalivePump kept writing into a closed queue, and the row
+	// sat "up" with a stale RTT until the watchdog's 45s/2m restarts. Tearing
+	// the socket down makes the engine's own reconnect path take over
+	// immediately (client redials in 2s, server accepts the next link).
+	c.closeCh.Do(func() {
+		close(c.done)
+		_ = c.Conn.Close()
+	})
+}
+
+// laneWriter drains ONE lane. The two lanes share writeMu only for the
+// actual carrier write; control frames never wait in the data queue. A data
+// write is bounded by frameWriteTimeout so it cannot hold writeMu — and thus
+// the whole tunnel's liveness — indefinitely.
+func (c *lockedConn) laneWriter(q chan queuedFrame, data bool) {
+	for {
+		var f queuedFrame
+		select {
+		case <-c.done:
+			return
+		case f = <-q:
+		}
+		if err := c.writeFrameNow(f.hdr, f.payload, data); err != nil {
+			c.fail(err)
+			return
+		}
+	}
+}
+
+func (c *lockedConn) writeFrameNow(hdr []byte, payload []byte, data bool) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	frame := make([]byte, 0, len(hdr)+len(payload))
-	frame = append(frame, hdr...)
-	frame = append(frame, payload...)
-	_, err := c.Conn.Write(frame)
+	if data {
+		if d, ok := c.Conn.(interface{ SetWriteDeadline(time.Time) error }); ok {
+			if err := d.SetWriteDeadline(time.Now().Add(frameWriteTimeout)); err != nil {
+				return err
+			}
+			defer d.SetWriteDeadline(time.Time{})
+		}
+	}
+	// Vectored write: on a TCP socket net.Buffers uses writev (one syscall,
+	// no copy of the payload into a fresh frame buffer); on other carriers
+	// it writes header then payload while this mutex holds, so the frame
+	// stays atomic for the peer. A wrapped WebSocket conn must receive the
+	// frame as ONE websocket message: two writes would split the header
+	// from the payload.
+	if fw, ok := c.Conn.(frameWriter); ok {
+		return fw.WriteFrame(hdr, payload)
+	}
+	bufs := net.Buffers{hdr, payload}
+	_, err := bufs.WriteTo(c.Conn)
 	return err
+}
+
+func (c *lockedConn) Close() error {
+	c.closeCh.Do(func() { close(c.done) })
+	return c.Conn.Close()
 }
 
 // lockedListener hands back lockedConn from every Accept.
@@ -478,7 +646,7 @@ func (l *lockedListener) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &lockedConn{Conn: conn}, nil
+	return newLockedConn(conn), nil
 }
 
 func (l *lockedListener) Close() error   { return l.listener.Close() }
@@ -545,10 +713,10 @@ func listenTransport(ln net.Listener, t *model.TunnelPair, files TLSFiles) (net.
 		}}}, func() {}, nil
 
 	case model.TunnelTransportTCPMux:
-		return &lockedListener{listener: &upgradeListener{inner: ln, upgrade: muxServerUpgrade}}, func() {}, nil
+		return &lockedListener{listener: &upgradeListener{inner: ln, upgrade: func(raw net.Conn) (net.Conn, error) { return muxServerUpgrade(raw, t.Tuning) }}}, func() {}, nil
 
 	case model.TunnelTransportWSMux:
-		return &lockedListener{listener: &upgradeListener{inner: newWSListener(ln), upgrade: muxServerUpgrade}}, func() {}, nil
+		return &lockedListener{listener: &upgradeListener{inner: newWSListener(ln), upgrade: func(raw net.Conn) (net.Conn, error) { return muxServerUpgrade(raw, t.Tuning) }}}, func() {}, nil
 
 	case model.TunnelTransportWSSMux:
 		cert, err := tls.LoadX509KeyPair(files.CertFile, files.KeyFile)
@@ -558,7 +726,7 @@ func listenTransport(ln net.Listener, t *model.TunnelPair, files TLSFiles) (net.
 		cfg := tlsServerConfig(cert)
 		cfg.NextProtos = []string{"http/1.1"}
 		wsLn := newWSListener(tls.NewListener(ln, cfg))
-		return &lockedListener{listener: &upgradeListener{inner: wsLn, upgrade: muxServerUpgrade}}, func() {}, nil
+		return &lockedListener{listener: &upgradeListener{inner: wsLn, upgrade: func(raw net.Conn) (net.Conn, error) { return muxServerUpgrade(raw, t.Tuning) }}}, func() {}, nil
 
 	case model.TunnelTransportKCP:
 		return &lockedListener{listener: &upgradeListener{inner: ln, upgrade: kcpSessionUpgrade(t.Tuning)}}, func() {}, nil
@@ -766,6 +934,8 @@ func sha256sum(b []byte) string {
 func keepalivePump(ctx context.Context, c net.Conn) {
 	tick := time.NewTicker(keepaliveInterval)
 	defer tick.Stop()
+	ping := time.NewTicker(pingInterval)
+	defer ping.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -774,6 +944,12 @@ func keepalivePump(ctx context.Context, c net.Conn) {
 			// A keepalive is a normal framed message. Writing a bare type
 			// byte bypassed the frame header and desynchronised the peer.
 			_ = writeFrame(c, frameKeepalive, 0, nil)
+		case <-ping.C:
+			// One timestamp out, echoed by the peer's pump. Both ends run
+			// this pump, so both measure the same link independently.
+			var ts [8]byte
+			binary.BigEndian.PutUint64(ts[:], uint64(time.Now().UnixNano()))
+			_ = writeFrame(c, framePing, 0, ts[:])
 		}
 	}
 }

@@ -108,6 +108,10 @@ type Manager struct {
 // the dashboard and the watchdog read without a restart.
 type handle struct {
 	cancel context.CancelFunc
+	// token is this half's 64-hex shared secret. Control-channel deltas
+	// carry it so the peer resolves the tunnel by token, never by the
+	// sender's local row id.
+	token string
 
 	// ready reports the listener's bind outcome for a server-role start.
 	// start() waits for it so "address already in use", a bad certificate
@@ -115,6 +119,12 @@ type handle struct {
 	// discovered only in the background after the row was already marked
 	// "up".
 	ready chan error
+	// done is closed when the engine goroutine has fully exited: every
+	// listener, pool and relay goroutine under its context has been torn
+	// down. StopOne waits on it so a delete/disable/edit can never race a
+	// listener that is still closing — the "port 8444 is already in use"
+	// error the operator got right after deleting a tunnel.
+	done chan struct{}
 	// clientHandshook is closed once the client's first control handshake
 	// completes, so start() can stop reporting a false "up" while the
 	// peer is still unreachable.
@@ -137,6 +147,9 @@ type handle struct {
 	// (it is a control beat, not user traffic).
 	bytesUp   int64
 	bytesDown int64
+	// rttMs is the control channel's measured round trip (BackPack's real
+	// ping). The gauges job reads it onto the row; a dead link resets it.
+	rttMs int64
 	// settledOn is the carrier the control link actually settled on when it
 	// came up. It is the row's active transport when the active carrier
 	// answered, or one of the row's fallback carriers when the active one
@@ -281,13 +294,27 @@ func (m *Manager) StopAll() {
 
 // StopOne tears down one tunnel by id: the UI's disable/delete path. A second
 // call for an already-stopped id is a no-op, not an error.
+//
+// It WAITS for the engine goroutine to exit before returning. Cancelling the
+// context only STARTS the teardown: the server's user-port listeners and the
+// bh-* pools close in goroutines woken by ctx.Done, so a create/edit that
+// validated its forwarded ports immediately after a delete found the old
+// listener still holding 8444 and answered "address already in use" even
+// though the row was gone. The wait is bounded so a wedged goroutine can
+// never wedge the panel's HTTP handler.
 func (m *Manager) StopOne(id int) {
 	m.mu.Lock()
 	h := m.running[id]
 	delete(m.running, id)
 	m.mu.Unlock()
-	if h != nil {
-		h.cancel()
+	if h == nil {
+		return
+	}
+	h.cancel()
+	select {
+	case <-h.done:
+	case <-time.After(3 * time.Second):
+		logger.Warning("tunnel", id, ": engine did not finish stopping within 3s")
 	}
 }
 
@@ -348,6 +375,13 @@ func (m *Manager) Connections(id int) int {
 // writeFrame's lock, so it is safe alongside the pump's and keepalive's
 // writers.
 func (m *Manager) SendPortDelta(id int, upserts, removes []model.TunnelPortMap) bool {
+	return m.SendTunnelDelta(id, PortDelta{Upserts: upserts, Removes: removes})
+}
+
+// SendTunnelDelta writes one convergence delta over the live authenticated
+// control channel. It reports whether the peer has the frame; the caller
+// owns the retries and the HTTP fallback.
+func (m *Manager) SendTunnelDelta(id int, d PortDelta) bool {
 	h, ok := m.isRunning(id)
 	if !ok {
 		return false
@@ -356,7 +390,10 @@ func (m *Manager) SendPortDelta(id int, upserts, removes []model.TunnelPortMap) 
 	if c == nil {
 		return false
 	}
-	payload, err := json.Marshal(portDeltaFrame{Upserts: upserts, Removes: removes})
+	if d.Token == "" {
+		d.Token = h.token
+	}
+	payload, err := json.Marshal(d)
 	if err != nil {
 		return false
 	}
@@ -397,6 +434,17 @@ func (m *Manager) BytesDown(id int) int64 {
 // non-empty answer is a fallback carrier, and it is what the watchdog's
 // "settled on <carrier>" health event reports: the dashboard's answer to
 // "why is this tunnel up when its own carrier is down?".
+// RTTMs returns one running tunnel's control-channel round trip in
+// milliseconds, the "real ping" the dashboard shows. A stopped tunnel or
+// one whose peer does not speak the ping frames reads 0.
+func (m *Manager) RTTMs(id int) int64 {
+	h, ok := m.isRunning(id)
+	if !ok {
+		return 0
+	}
+	return atomic.LoadInt64(&h.rttMs)
+}
+
 func (m *Manager) SettledOnCarrier(id int) string {
 	h, ok := m.isRunning(id)
 	if !ok {
@@ -426,7 +474,9 @@ func (m *Manager) start(t *model.TunnelPair) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &handle{
 		cancel:          cancel,
+		token:           t.Token,
 		ready:           make(chan error, 1),
+		done:            make(chan struct{}),
 		clientHandshook: make(chan struct{}),
 	}
 	m.mu.Lock()
@@ -444,6 +494,9 @@ func (m *Manager) start(t *model.TunnelPair) error {
 		// entry from being cleared by the old goroutine.
 		reported := false
 		defer func() {
+			// Closed LAST (the defers below it have already run): only now
+			// is the engine really gone and its ports free again.
+			defer close(h.done)
 			m.mu.Lock()
 			if h2, ok := m.running[t.Id]; ok && h2 == h {
 				delete(m.running, t.Id)
@@ -464,6 +517,12 @@ func (m *Manager) start(t *model.TunnelPair) error {
 				logger.Warning("tunnel", t.Name, "engine panic recovered:", r)
 			}
 		}()
+		// Registered LAST among the defers, so it runs FIRST: if an engine
+		// ever returns on its own (a carrier died, a peer went away), its
+		// context is cancelled BEFORE h.done closes. That releases every
+		// ctx.Done watcher holding a forwarded-port listener, so a tunnel
+		// cannot die while still squatting on 8444.
+		defer cancel()
 		if err := m.runRole(ctx, t, h, token); err != nil {
 			if ctx.Err() == nil {
 				// A real error, not a shutdown: surface it.
@@ -482,6 +541,8 @@ func (m *Manager) start(t *model.TunnelPair) error {
 	// model, and a row edited through the Direct/Reverse UI updates Direction
 	// only. Deriving here is what makes a Direct tunnel actually dial.
 	t.Normalize()
+	// Asynchronous so a slow loopback probe never delays the listener/handshake.
+	go preflightBackends(t)
 	if t.Role == model.TunnelRoleServer {
 		select {
 		case err := <-h.ready:
@@ -552,7 +613,6 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 	if t.Transport == model.TunnelTransportUDP {
 		return errors.New("udp is a forwarded-port mode, not a standalone tunnel transport; use tcp, tcp-tls, stealth, tcpmux, ws, wss, wsmux, wssmux, kcp, quic, or a bh-* backhaul transport")
 	}
-	reg := newStreamReg()
 	// Same derivation as start(): Direction decides, Role is the mirror.
 	t.Normalize()
 	// Backhaul-wire transports run their own control/pool engine; the
@@ -561,7 +621,7 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 		return m.runBackhaul(ctx, t, h)
 	}
 	if t.Role == model.TunnelRoleServer {
-		return m.runServerChain(ctx, t, h, token, reg)
+		return m.runServerChain(ctx, t, h, token)
 	}
 	// Client role: dial the server, then the same pump + listeners. A dial
 	// failure is retried every 2s until the peer comes up or the context
@@ -569,6 +629,7 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 	// deliberately short: the usual wait is a peer whose operator is still
 	// approving the request, and once that lands the tunnel must come up in
 	// seconds, not after another 10s silence. A dial costs nothing.
+	var handshookOnce sync.Once
 	for {
 		c, err := openTransport(ctx, t, false)
 		settled := t.Transport
@@ -581,6 +642,7 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 				continue
 			}
 		}
+		applySocketBuffers(c, t.Tuning)
 		if err := performControl(c, false, token, roleClient); err != nil {
 			// A failed handshake leaves this end idle and retrying, and the
 			// running handle must stay observable (the watchdog and UI report
@@ -609,13 +671,41 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 		// the row say "up".
 		m.reportStatus(t.Id, model.TunnelUp, "")
 		m.stampUpSince(t.Id)
-		close(h.clientHandshook)
-		go keepalivePump(ctx, c)
+		handshookOnce.Do(func() { close(h.clientHandshook) })
+		// One context per control link: when this link dies its pumps and
+		// relay goroutines die with it, while the ENGINE stays alive to
+		// re-dial. Returning here (the old behaviour) removed the handle
+		// and left the tunnel dark until the 2-minute watchdog restart.
+		linkCtx, linkCancel := context.WithCancel(ctx)
+		go keepalivePump(linkCtx, c)
 		h.setConn(c)
-		go startLocalListeners(ctx, t, c, reg, h)
-		pumpFrames(ctx, c, t, reg, h)
+		// On teardown close the control connection too: pumpFrames is
+		// blocked in readFrame(c), and leaving it parked kept the engine
+		// goroutine (and h.done) alive after StopOne. The attempt-done
+		// channel releases this watcher when a link ends normally, so a
+		// client that re-dials every 2s cannot accumulate goroutines.
+		attemptDone := make(chan struct{})
+		go func() {
+			select {
+			case <-linkCtx.Done():
+				c.Close()
+			case <-attemptDone:
+			}
+		}()
+		link := newStreamReg()
+		pumpFrames(linkCtx, c, t, link, h)
+		close(attemptDone)
+		linkCancel()
 		h.clearConn(c)
-		return nil
+		atomic.StoreInt64(&h.rttMs, 0)
+		m.reportStatus(t.Id, model.TunnelDown, "")
+		// Re-dial immediately, like the bh-* client loop: a peer that
+		// restarted its engine is back within seconds, not minutes.
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
 	}
 }
 
@@ -624,14 +714,14 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 // once (a tcp handshake's first bytes are not a wss upgrade, and vice
 // versa), and there is no fallback carrier list — the row's transport IS
 // the carrier, on both ends.
-func (m *Manager) runServerChain(ctx context.Context, t *model.TunnelPair, h *handle, token [tokenLen]byte, reg *streamReg) error {
-	return m.runServerOne(ctx, t, h, token, reg)
+func (m *Manager) runServerChain(ctx context.Context, t *model.TunnelPair, h *handle, token [tokenLen]byte) error {
+	return m.runServerOne(ctx, t, h, token)
 }
 
 // runServerOne is the server role's single-carrier path: listen on the
 // row's active carrier, accept, and let the FIRST valid control
 // connection become the stream channel.
-func (m *Manager) runServerOne(ctx context.Context, t *model.TunnelPair, h *handle, token [tokenLen]byte, reg *streamReg) error {
+func (m *Manager) runServerOne(ctx context.Context, t *model.TunnelPair, h *handle, token [tokenLen]byte) error {
 	// A TLS/WSS server needs the panel's own certificate pair. Resolve it
 	// here rather than accepting a half-configured listener that would fail
 	// every handshake (or, worse, silently answer with no certificate).
@@ -696,14 +786,25 @@ func (m *Manager) runServerOne(ctx context.Context, t *model.TunnelPair, h *hand
 	}()
 	// The port is now bound and ready; the caller may finish its start.
 	h.ready <- nil
-	// The server accepts until a control connection completes the
-	// handshake; the FIRST valid one becomes the stream channel, the
-	// rest are closed. The local listeners start on that one.
+	// BackPack's "generation outlives kharej" rule: the forwarded-port
+	// listeners are bound ONCE, for the engine's whole life, and each
+	// accepted user connection uses WHICHEVER control link is settled at
+	// that instant. Returning from the accept loop after the first link
+	// died (the old behaviour) closed the control listener AND leaked
+	// the forwarded listeners on an un-cancelled context — no ping, no
+	// way to accept the peer's re-dial, and 8444 still bound forever.
+	var current atomic.Pointer[serverLink]
+	go startServerListeners(ctx, t, h, func() *serverLink { return current.Load() })
+	// The server accepts a control connection, serves it until it dies,
+	// then accepts the NEXT one on the same listener and the same ports.
 	for {
 		c, err := ln.Accept()
 		if err != nil {
 			return err
 		}
+		// The preset's socket buffers belong on the control carrier too:
+		// every forwarded byte crosses it on the way to the peer.
+		applySocketBuffers(c, t.Tuning)
 		if err := performControl(c, true, token, roleServer); err != nil {
 			c.Close()
 			continue
@@ -711,11 +812,31 @@ func (m *Manager) runServerOne(ctx context.Context, t *model.TunnelPair, h *hand
 		// The peer completed the handshake: now the control link is up.
 		m.reportStatus(t.Id, model.TunnelUp, "")
 		m.stampUpSince(t.Id)
-		go keepalivePump(ctx, c)
+		linkCtx, linkCancel := context.WithCancel(ctx)
+		link := &serverLink{ctx: linkCtx, conn: c, reg: newStreamReg()}
+		current.Store(link)
+		go keepalivePump(linkCtx, c)
 		h.setConn(c)
-		go startLocalListeners(ctx, t, c, reg, h)
-		pumpFrames(ctx, c, t, reg, h)
+		// On teardown close the control connection too: pumpFrames is
+		// blocked in readFrame(c), and leaving it parked kept the engine
+		// goroutine (and h.done) alive after StopOne. The attempt-done
+		// channel releases this watcher when a link ends normally.
+		attemptDone := make(chan struct{})
+		go func() {
+			select {
+			case <-linkCtx.Done():
+				c.Close()
+			case <-attemptDone:
+			}
+		}()
+		pumpFrames(linkCtx, c, t, link.reg, h)
+		close(attemptDone)
+		linkCancel()
+		current.CompareAndSwap(link, nil)
 		h.clearConn(c)
-		return nil
+		atomic.StoreInt64(&h.rttMs, 0)
+		// The listener is STILL up: only the peer's link went away. The
+		// row is not "up" until the next handshake completes.
+		m.reportStatus(t.Id, model.TunnelDown, "")
 	}
 }

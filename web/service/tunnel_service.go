@@ -176,18 +176,17 @@ func (s *TunnelService) saveInternal(t *model.TunnelPair, startNow bool) (*model
 		if maps, merr := t.ForwardedPortsJSON(); merr == nil && len(maps) > 0 {
 			go s.pushTunnelPortDeltaAsync(t, maps, nil)
 		}
-		// A client half is only complete when the peer panel accepts it: ask
-		// for that approval in the background (the save must not block on the
-		// peer), and keep the row's peer_request_state current so the
-		// dashboard shows where the handshake stands.
-		// Either direction needs the peer's operator to build their half:
-		// a Direct tunnel's peer LISTENS, a Reverse tunnel's peer DIALS, and
-		// in both cases the peer owns half of the pair. Ask for it — unless
-		// this row was BORN approved by DecideTunnelRequest, which already
-		// is the peer's answer incarnate.
-		if t.PeerRequestState != TunnelReqApproved {
-			go s.requestPeerApproval(t)
+		// A new authoritative half announces its spec as soon as its
+		// control channel exists; the peer's own 5s pull is the backstop.
+		if t.Role == model.TunnelRoleServer {
+			go s.publishAfterSave(t)
 		}
+		// BackPack's flow has no approval handshake: the wizard's setup link
+		// is the ONLY thing that builds the other half, and the operator
+		// confirms it there. Saving a row never files a request at a peer
+		// panel and never auto-detects one, so pairing cannot fail on a
+		// panel port, TLS or node registration. The HTTP approval endpoints
+		// remain readable for older peers, but nothing here calls them.
 	} else {
 		// Load the stored row first. An edit must preserve the enable flag
 		// (the UI does not send it) and must not rotate the token unless the
@@ -262,32 +261,89 @@ func (s *TunnelService) saveInternal(t *model.TunnelPair, startNow bool) (*model
 				go s.pushTunnelPortDeltaAsync(t, up, rm)
 			}
 		}
-		// An edit also re-opens the peer-approval handshake: the row may name
-		// a peer that only became a registered node later, or one whose
-		// request was denied before. The destination dedupes by
-		// (requester, name), so a repeat ask refreshes its row instead of
-		// stacking duplicates — and a stale decision (a tunnel deleted over
-		// there) reopens. The up-to-date answer lands back on this row.
-		if t.Enable {
-			go s.requestPeerApproval(t)
+		// The authoritative half publishes the WHOLE spec (transport,
+		// preset, port, port map, enable) after an edit, so a change that
+		// is not a port delta — a different carrier, a different preset —
+		// still reaches the peer. BackPack's "after a change on Iran,
+		// re-apply the link" rule, done automatically.
+		if t.Role == model.TunnelRoleServer {
+			spec := tunnel.SpecFromRow(t)
+			_ = tunnel.DefaultManager().SendTunnelDelta(t.Id, tunnel.PortDelta{Spec: &spec})
+			go s.pushPeerDelta(t, tunnel.PortDelta{Spec: &spec})
+			convergeMu.Lock()
+			lastPushedRev[t.Id] = spec.Rev
+			convergeMu.Unlock()
 		}
 	}
 	return t, nil
 }
 
-// Delete removes one row and tells the engine to stop it. A delete of a
-// running tunnel is the "tear down both ends" case: the LOCAL listener/dialer
-// stops here, and the PEER's end dies when its keepalive stops moving (the
-// watchdog on the other panel flips it to stalled). No remote call — the
-// tunnel is not federation; it is two panels that happen to hold the same
-// token, and deleting one half is just deleting one half.
+// publishAfterSave is a small wrapper so a create also announces its spec
+// once the engine is up (the control channel may need a few seconds).
+func (s *TunnelService) publishAfterSave(t *model.TunnelPair) {
+	if t == nil || t.Role != model.TunnelRoleServer {
+		return
+	}
+	spec := tunnel.SpecFromRow(t)
+	for i := 0; i < 10; i++ {
+		if tunnel.DefaultManager().SendTunnelDelta(t.Id, tunnel.PortDelta{Spec: &spec}) {
+			convergeMu.Lock()
+			lastPushedRev[t.Id] = spec.Rev
+			convergeMu.Unlock()
+			return
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+// Delete removes one row AND tears down the whole pair.
+//
+// StopOne waits for every listener/pool to close, so the forwarded ports are
+// free BEFORE this returns — a create right after a delete can no longer hit
+// "port 8444 is already in use" on a tunnel that no longer exists. Inbound
+// rows that pointed at this tunnel lose their dangling route, and the peer
+// panel is told to tear down its half too (control channel, then HTTP), so
+// the two sides never disagree about a tunnel the operator removed.
 func (s *TunnelService) Delete(id int) error {
-	var t model.TunnelPair
-	if err := database.GetDB().First(&t, id).Error; err != nil {
+	t, err := s.deleteLocal(id)
+	if err != nil {
 		return err
 	}
+	// Tell the peer to tear down its half too, so the two panels never
+	// disagree about a tunnel the operator removed.
+	go s.pushPeerDelta(t, tunnel.PortDelta{Delete: true})
+	return nil
+}
+
+// deleteLocal is the teardown itself. Peer notification is the CALLER's job,
+// so a delete triggered BY the peer cannot bounce straight back and start
+// an endless delete/delete exchange between the two panels.
+func (s *TunnelService) deleteLocal(id int) (*model.TunnelPair, error) {
+	var t model.TunnelPair
+	if err := database.GetDB().First(&t, id).Error; err != nil {
+		return nil, err
+	}
+	if t.Role == model.TunnelRoleServer {
+		// Publish the delete over the authenticated control channel while
+		// it still exists (the server half owns the listeners).
+		_ = tunnel.DefaultManager().SendTunnelDelta(id, tunnel.PortDelta{Delete: true})
+	}
 	tunnel.DefaultManager().StopOne(id)
-	return database.GetDB().Delete(&model.TunnelPair{}, "id = ?", id).Error
+	if err := database.GetDB().Delete(&model.TunnelPair{}, "id = ?", id).Error; err != nil {
+		return nil, err
+	}
+	// No inbound may keep pointing at a tunnel that is gone: the next save
+	// of such an inbound would re-create the port map and re-bind the port.
+	_ = database.GetDB().Model(&model.Inbound{}).Where("tunnel_route_id = ?", id).
+		Updates(map[string]any{"tunnel_route_id": 0, "tunnel_route_port": 0}).Error
+	convergeMu.Lock()
+	delete(lastPushedRev, id)
+	delete(lastSpecPull, id)
+	delete(lastPeerProbe, id)
+	delete(cachedPeerBase, id)
+	delete(missedSpec, id)
+	convergeMu.Unlock()
+	return &t, nil
 }
 
 // SetEnable flips one row's enable flag and starts or stops the engine
@@ -306,16 +362,20 @@ func (s *TunnelService) SetEnable(id int, enable bool) error {
 		if err := startOne(t); err != nil {
 			return err
 		}
-		// Re-enabling must re-ask the peer: a tunnel disabled for a while
-		// holds a stale request_state, and its destination half may have
-		// been deleted or denied meanwhile. The handshake is idempotent
-		// (the destination dedupes by requester+name), so asking again is
-		// always safe — and it is the only way the peer's state gets
-		// refreshed without an edit.
-		go s.requestPeerApproval(t)
-		return nil
 	}
-	tunnel.DefaultManager().StopOne(id)
+	// No approval round-trip: publish the new enable state so the peer half
+	// follows (BackPack's "Iran is authoritative" rule). A disabled tunnel
+	// has no control channel to publish on, so the HTTP push covers it.
+	if t.Role == model.TunnelRoleServer {
+		spec := tunnel.SpecFromRow(t)
+		if enable {
+			go s.publishAfterSave(t)
+		}
+		go s.pushPeerDelta(t, tunnel.PortDelta{Spec: &spec})
+	}
+	if !enable {
+		tunnel.DefaultManager().StopOne(id)
+	}
 	return nil
 }
 
@@ -408,10 +468,15 @@ func validateForwardedPorts(t *model.TunnelPair, ignorePorts map[int]struct{}) e
 	// Bind the whole set at once, then release it: checking one port at a time
 	// would let a map with two identical-but-distinct bindings slip through,
 	// and holding them all while checking proves they can coexist.
-	held := make([]net.Listener, 0, len(maps))
+	// TCP uses Listen and UDP uses ListenPacket: net.Listen("udp", …) is not
+	// a valid call (Go answers "unknown network udp"), which used to reject
+	// EVERY UDP forwarded port — including the ones an inbound-via-tunnel
+	// route syncs — with a misleading "already in use" error. Holding both
+	// kinds in one closers list proves the whole set can coexist.
+	closers := make([]io.Closer, 0, len(maps))
 	defer func() {
-		for _, ln := range held {
-			_ = ln.Close()
+		for _, c := range closers {
+			_ = c.Close()
 		}
 	}()
 	for _, m := range maps {
@@ -420,16 +485,22 @@ func validateForwardedPorts(t *model.TunnelPair, ignorePorts map[int]struct{}) e
 			// path stops it before binding the new config.
 			continue
 		}
-		network := "tcp"
+		addr := fmt.Sprintf("0.0.0.0:%d", m.Local)
 		if m.UDP {
-			network = "udp"
+			pc, perr := net.ListenPacket("udp", addr)
+			if perr != nil {
+				return fmt.Errorf("forwarded port %d (udp) is already in use on this panel (%v) — pick another port",
+					m.Local, perr)
+			}
+			closers = append(closers, pc)
+			continue
 		}
-		ln, lerr := net.Listen(network, fmt.Sprintf("0.0.0.0:%d", m.Local))
+		ln, lerr := net.Listen("tcp", addr)
 		if lerr != nil {
-			return fmt.Errorf("forwarded port %d (%s) is already in use on this panel (%v) — pick another port",
-				m.Local, network, lerr)
+			return fmt.Errorf("forwarded port %d (tcp) is already in use on this panel (%v) — pick another port",
+				m.Local, lerr)
 		}
-		held = append(held, ln)
+		closers = append(closers, ln)
 	}
 	return nil
 }
@@ -473,6 +544,16 @@ func (s *TunnelService) LinkTest(host string, port int) *LinkResult {
 // startOne is the enable path's engine call, isolated so the "re-read the
 // row then start" sequence has one owner.
 func startOne(t *model.TunnelPair) error {
+	// A background restart (port-map delta, approval converge) holds a COPY
+	// of the row captured before it was deleted. Without this check it can
+	// start an engine for a row that no longer exists and re-bind the very
+	// port the operator just freed by deleting the tunnel.
+	if db := database.GetDB(); db != nil && t.Id > 0 {
+		var exists int64
+		if err := db.Model(&model.TunnelPair{}).Where("id = ?", t.Id).Count(&exists).Error; err == nil && exists == 0 {
+			return common.NewError("tunnel row no longer exists; start skipped")
+		}
+	}
 	// A start that finds the row already running is a no-op, not an error:
 	// the UI's "enable" button can be clicked twice, and the second click
 	// must not read as a failure.
@@ -1345,15 +1426,42 @@ func (s *TunnelService) pushTunnelPortDelta(t *model.TunnelPair, upserts, remove
 // merge + apply is the same one the HTTP path runs; applyTunnelPortMaps
 // no-ops when the maps are unchanged, so a delta that arrives twice (once
 // over the channel, once over HTTP) converges instead of flapping.
-func applyRemotePortDelta(tunnelID int, upserts, removes []model.TunnelPortMap) {
+func applyRemotePortDelta(tunnelID int, d tunnel.PortDelta) {
+	db := database.GetDB()
 	var t model.TunnelPair
-	if err := database.GetDB().First(&t, tunnelID).Error; err != nil {
-		logger.Warning("tunnel: control-channel port delta for unknown tunnel", tunnelID, ":", err)
+	// The sender's row ID is local to ITS panel. A delta that arrives over
+	// the authenticated channel carries the shared token, which is the
+	// only identity both panels agree on (BackPack keys tunnels by token).
+	// Falling back to the id keeps a 3.3 peer's older frames readable.
+	if tok := strings.TrimSpace(d.Token); tok != "" {
+		if err := db.Where("token = ?", tok).First(&t).Error; err != nil {
+			logger.Warning("tunnel: control-channel delta for unknown token:", err)
+			return
+		}
+	} else if err := db.First(&t, tunnelID).Error; err != nil {
+		logger.Warning("tunnel: control-channel delta for unknown tunnel", tunnelID, ":", err)
+		return
+	}
+	svc := &TunnelService{}
+	if d.Delete {
+		if _, err := svc.deleteLocal(t.Id); err != nil {
+			logger.Warning("tunnel", t.Name, ": peer delete failed:", err)
+		}
+		return
+	}
+	if d.Spec != nil {
+		if _, err := svc.ApplySpec(t.Token, *d.Spec); err != nil {
+			logger.Warning("tunnel", t.Name, ": applying peer spec failed:", err)
+		}
+		// ApplySpec may have rewritten the port map and restarted the
+		// engine. Reload before merging, or a stale row would undo it.
+		_ = db.First(&t, t.Id).Error
+	}
+	if len(d.Upserts) == 0 && len(d.Removes) == 0 {
 		return
 	}
 	maps, _ := t.ForwardedPortsJSON()
-	svc := &TunnelService{}
-	if err := svc.applyTunnelPortMapsAsync(&t, mergeTunnelPortMaps(maps, upserts, removes)); err != nil {
+	if err := svc.applyTunnelPortMapsAsync(&t, mergeTunnelPortMaps(maps, d.Upserts, d.Removes)); err != nil {
 		logger.Warning("tunnel", t.Name, ": applying peer port delta failed:", err)
 		return
 	}
@@ -1368,15 +1476,30 @@ func init() {
 // node token gate. The shared tunnel token must match the row's: the node
 // token admits the caller to the panel, the tunnel token proves this delta
 // belongs to this tunnel pair.
-func (s *TunnelService) UpsertTunnelPorts(name, token string, upserts, removes []model.TunnelPortMap) error {
+func (s *TunnelService) UpsertTunnelPorts(name, token string, upserts, removes []model.TunnelPortMap,
+	spec *tunnel.TunnelSpec, deleted bool) error {
+	// Converge by TOKEN (BackPack's rule), not by name: the two halves may
+	// have different names after a local edit, and a name-based lookup used
+	// to answer "tunnel not found" on exactly the peer that needed the fix.
 	var t model.TunnelPair
-	err := database.GetDB().Where("LOWER(TRIM(name)) = ?",
-		strings.ToLower(strings.TrimSpace(name))).First(&t).Error
+	err := database.GetDB().Where("token = ?", strings.TrimSpace(token)).First(&t).Error
 	if err != nil {
-		return common.NewError("tunnel not found: ", name)
+		return common.NewError("tunnel not found for this token")
 	}
 	if subtle.ConstantTimeCompare([]byte(token), []byte(t.Token)) != 1 {
 		return common.NewError("the tunnel token does not match")
+	}
+	if deleted {
+		_, err := s.deleteLocal(t.Id)
+		return err
+	}
+	if spec != nil {
+		if _, err := s.ApplySpec(t.Token, *spec); err != nil {
+			return err
+		}
+	}
+	if len(upserts) == 0 && len(removes) == 0 {
+		return nil
 	}
 	maps, _ := t.ForwardedPortsJSON()
 	if err := s.applyTunnelPortMapsAsync(&t, mergeTunnelPortMaps(maps, upserts, removes)); err != nil {
@@ -1611,7 +1734,19 @@ func (s *TunnelService) discoverTunnelPeer(t *model.TunnelPair) *tunnelPeer {
 		database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", t.Id).Update("peer_api_url", "")
 		t.PeerApiUrl = ""
 	}
-	candidates := tunnelPeerCandidates(t.ServerAddr.Host)
+	// A server half's ServerAddr is its BIND address (0.0.0.0 in the
+	// wizard's normal case), not a peer to probe. Fall back to the local
+	// endpoint when it is concrete, otherwise there is genuinely no peer
+	// address to discover: the control channel (or the client's pull) owns
+	// convergence on this half instead.
+	host := strings.TrimSpace(t.ServerAddr.Host)
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = strings.TrimSpace(t.LocalAddr.Host)
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		return nil
+	}
+	candidates := tunnelPeerCandidates(host)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -1694,7 +1829,13 @@ func tunnelPeerRoundTrip(p *tunnelPeer, method, path string, body any, out any) 
 		req.Header.Set("X-Tunnel-Token", p.Token)
 	}
 	req.Header.Set("X-Hub-Name", NodeHubIdentity())
-	client := tunnelPeerHTTPClient(nodePollTimeout)
+	timeout := nodePollTimeout
+	if method == http.MethodGet && path == tunnelSpecPath {
+		// Spec pulls run on a 5s convergence beat; an 8s poll would pile
+		// overlapping requests onto a peer that is already unreachable.
+		timeout = 3 * time.Second
+	}
+	client := tunnelPeerHTTPClient(timeout)
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -1776,6 +1917,9 @@ var _ = context.Background
 // path — one code path builds every mirror half.
 // ---------------------------------------------------------------------------
 
+// Legacy prefix, read-only: a link minted by an older UniQue build still
+// pairs an upgraded panel with a not-yet-upgraded one. New links are minted
+// in BackPack's shape by ExportTunnelSetupLinkInfo.
 const tunnelSetupLinkPrefix = "unique://tunnel/"
 
 type tunnelSetupPayload struct {
@@ -1808,6 +1952,13 @@ func encodeTunnelSetupLink(p *tunnelSetupPayload) (string, error) {
 
 func decodeTunnelSetupLink(link string) (*tunnelSetupPayload, error) {
 	s := strings.TrimSpace(link)
+	// BackPack's own link shape (v1 and v2) is what the wizard mints now,
+	// and what a link pasted from a BackPack build looks like. Decode it
+	// into the same payload the legacy UniQue links produce, so the rest of
+	// the import path has exactly one shape to build from.
+	if strings.Contains(s, backpackLinkScheme) {
+		return backpackLinkToPayload(s)
+	}
 	s = strings.TrimPrefix(s, tunnelSetupLinkPrefix)
 	raw, err := base64.RawURLEncoding.DecodeString(s)
 	if err != nil {
@@ -1858,110 +2009,280 @@ func decodeTunnelSetupLink(link string) (*tunnelSetupPayload, error) {
 	return &p, nil
 }
 
-// ExportTunnelSetupLink renders one tunnel row as a paste-anywhere setup
-// link: the complete spec of THIS half, so the other panel can build its
-// mirror without any panel-to-panel call. The link carries the shared
-// token — it is a secret, like the token itself.
-func (s *TunnelService) ExportTunnelSetupLink(id int) (string, error) {
+// TunnelSetupLinkInfo is the wizard's "Done" pane: the one line the other
+// server needs, plus the two lines BackPack's own wizard prints next to it —
+// the command for a kharej that already runs the panel and the one that
+// installs it first.
+type TunnelSetupLinkInfo struct {
+	Link      string `json:"link"`
+	Apply     string `json:"apply"`
+	Install   string `json:"install"`
+	Name      string `json:"name"`
+	Transport string `json:"transport"`
+	Port      int    `json:"port"`
+	Host      string `json:"host"`
+	Side      string `json:"side"` // the side the OTHER panel will build
+}
+
+const uniqueInstallLine = "curl -fsSL https://raw.githubusercontent.com/Miladizadpanah/UniQue/main/install.sh | sudo bash"
+
+// ExportTunnelSetupLinkInfo renders one tunnel row as a BackPack setup link:
+// the paired half of the tunnel's settings in one paste-anywhere string.
+// host is the address THIS panel was reached on (the wizard's request host),
+// the same "Iran address" BackPack's wizard puts in the link: the other side
+// dials it, so nothing has to be typed twice.
+//
+// The link carries the shared token — it is compressed and encoded, NOT
+// encrypted, and the UI says so next to the copy button.
+func (s *TunnelService) ExportTunnelSetupLinkInfo(id int, host string) (*TunnelSetupLinkInfo, error) {
 	row, err := s.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	row.Normalize()
+	host = strings.TrimSpace(host)
+	if h, _, e := net.SplitHostPort(host); e == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if host == "" {
+		host = strings.TrimSpace(row.LocalAddr.Host)
+	}
+	if host == "" || host == "0.0.0.0" {
+		host = strings.TrimSpace(row.ServerAddr.Host)
+	}
+	from := "kharej"
+	if row.Role == model.TunnelRoleServer {
+		from = "iran"
+	}
+	maps, _ := row.ForwardedPortsJSON()
+	udp := false
+	for _, m := range maps {
+		if m.UDP {
+			udp = true
+			break
+		}
+	}
+	link, err := encodeBackpackSetupLink(&backpackSetupLink{
+		V:        1,
+		Kind:     "reverse",
+		From:     from,
+		Name:     row.Name,
+		Tok:      row.Token,
+		Tr:       string(row.Transport),
+		Port:     strconv.Itoa(row.ServerAddr.Port),
+		Host:     host,
+		Preset:   row.Tuning,
+		Ports:    setupLinkPortText(row.ForwardedPorts),
+		AcceptUDP: udp,
+	})
+	if err != nil {
+		return nil, err
+	}
+	side := "kharej"
+	if from == "kharej" {
+		side = "iran"
+	}
+	return &TunnelSetupLinkInfo{
+		Link:      link,
+		Apply:     "Tunnels → Import Setup Link → paste the link → Create This Tunnel",
+		Install:   uniqueInstallLine,
+		Name:      row.Name,
+		Transport: string(row.Transport),
+		Port:      row.ServerAddr.Port,
+		Host:      host,
+		Side:      side,
+	}, nil
+}
+
+// ExportTunnelSetupLink returns just the link, for callers that do not have
+// the request host in hand (tests, scripts, older callers).
+func (s *TunnelService) ExportTunnelSetupLink(id int) (string, error) {
+	info, err := s.ExportTunnelSetupLinkInfo(id, "")
 	if err != nil {
 		return "", err
 	}
-	row.Normalize()
-	return encodeTunnelSetupLink(&tunnelSetupPayload{
+	return info.Link, nil
+}
+
+// mapBackpackTransport maps a BackPack transport name onto the carrier this
+// engine runs. Names both projects share pass straight through; BackPack's
+// raw "udp"/"xdi"/"pck" L3 carriers are not reverse transports, so a link
+// naming one is refused rather than silently built as a different tunnel.
+func mapBackpackTransport(tr string) (model.TunnelTransport, error) {
+	switch model.TunnelTransport(tr) {
+	case model.TunnelTransportTCP, model.TunnelTransportTCPTLS,
+		model.TunnelTransportStealth, model.TunnelTransportTCPMux,
+		model.TunnelTransportWS, model.TunnelTransportWSS,
+		model.TunnelTransportWSMux, model.TunnelTransportWSSMux,
+		model.TunnelTransportKCP, model.TunnelTransportQUIC,
+		model.TunnelTransportBHTCP, model.TunnelTransportBHWS, model.TunnelTransportBHWSS,
+		model.TunnelTransportBHTCPMux, model.TunnelTransportBHWSMux, model.TunnelTransportBHWSSMux:
+		return model.TunnelTransport(tr), nil
+	}
+	return "", common.NewError("the setup link names a transport this panel does not run: " + tr)
+}
+
+// backpackLinkToPayload turns a decoded BackPack link into the one payload
+// shape the import path builds from. Every paired setting the mirror half
+// needs is in BackPack's own fields — token, transport, port, host, preset
+// and the forwarded-port text — so nothing UniQue-specific has to ride
+// along for the pair to match.
+func backpackLinkToPayload(link string) (*tunnelSetupPayload, error) {
+	l, err := decodeBackpackSetupLink(link)
+	if err != nil {
+		return nil, err
+	}
+	port, _ := strconv.Atoi(l.Port)
+	tr, err := mapBackpackTransport(l.Tr)
+	if err != nil {
+		return nil, err
+	}
+	producerRole := model.TunnelRoleClient
+	if strings.EqualFold(l.From, "iran") {
+		producerRole = model.TunnelRoleServer
+	}
+	ports, err := parseSetupLinkPorts(l.Ports)
+	if err != nil {
+		return nil, err
+	}
+	out := &tunnelSetupPayload{
 		V:              1,
-		Name:           row.Name,
-		Remark:         row.Remark,
-		Direction:      string(row.Direction),
-		Role:           string(row.Role),
-		Transport:      string(row.Transport),
-		Tuning:         row.Tuning,
-		ServerHost:     row.ServerAddr.Host,
-		ServerPort:     row.ServerAddr.Port,
-		LocalHost:      row.LocalAddr.Host,
-		LocalPort:      row.LocalAddr.Port,
-		ForwardedPorts: row.ForwardedPorts,
-		Token:          row.Token,
-		TLSFingerprint: row.TLSFingerprint,
-		ProxyV2:        row.ProxyProtoV2,
-		Requester:      NodeHubIdentity(),
-		RequesterUrl:   panelSelfBaseUrl(),
-	})
+		Name:           l.Name,
+		Direction:      string(directionForRole(producerRole)),
+		Role:           string(producerRole),
+		Transport:      string(tr),
+		Tuning:         l.Preset,
+		ServerHost:     strings.TrimSpace(l.Host),
+		ServerPort:     port,
+		ForwardedPorts: ports,
+		Token:          l.Tok,
+	}
+	if out.Tuning == "" {
+		out.Tuning = "turbo"
+	}
+	if out.Name == "" {
+		out.Name = defaultBackpackName(l)
+	}
+	return out, nil
+}
+
+// SetupLinkPreview is the confirmation the operator sees after pasting a
+// link: what it will build, with the token hidden. Nothing is written until
+// the second click ("Create This Tunnel").
+func (s *TunnelService) SetupLinkPreview(link string) (*SetupLinkPreview, error) {
+	p, err := decodeTunnelSetupLink(link)
+	if err != nil {
+		return nil, err
+	}
+	role := model.TunnelRole(p.Role)
+	if role != model.TunnelRoleClient && role != model.TunnelRoleServer {
+		role = model.RoleFor(model.TunnelDirection(p.Direction))
+	}
+	mirror := oppositeTunnelRole(role)
+	side := "kharej"
+	if mirror == model.TunnelRoleServer {
+		side = "iran"
+	}
+	ports := setupLinkPortText(p.ForwardedPorts)
+	existing, _ := s.tunnelByToken(p.Token)
+	return &SetupLinkPreview{
+		Name:        p.Name,
+		Side:        side,
+		Transport:   p.Transport,
+		Host:        p.ServerHost,
+		Port:        p.ServerPort,
+		Ports:       ports,
+		Preset:      p.Tuning,
+		UDP:         strings.Contains(ports, "/udp"),
+		TokenHint:   "••••••••••••••••",
+		Apply:       "Tunnels → Import Setup Link",
+		AlreadyHere: existing != nil,
+	}, nil
+}
+
+// tunnelByToken is BackPack's "same tunnel, set up again" rule: a link
+// re-applied after an edit on the other side converges the existing half
+// instead of creating a second one with the same token (which would steal
+// the first's connections).
+func (s *TunnelService) tunnelByToken(token string) (*model.TunnelPair, error) {
+	if database.GetDB() == nil || strings.TrimSpace(token) == "" {
+		return nil, common.NewError("no tunnel database")
+	}
+	var row model.TunnelPair
+	if err := database.GetDB().Where("token = ?", token).First(&row).Error; err != nil {
+		return nil, err
+	}
+	return &row, nil
 }
 
 // ImportTunnelSetupLink builds this panel's mirror half from a setup link
-// minted by the peer panel. It files the identical TunnelRequest the HTTP
-// handshake would have filed and approves it through DecideTunnelRequest,
-// so the half is built by the one tested path — opposite wire role, same
-// token/transport/ports, born approved, engine started in the background.
-// Re-importing the same link converges the existing half instead of
-// duplicating it (the request dedupes by (requester, name)).
+// minted by the peer panel — the "paste the link and confirm" step of the
+// BackPack flow. No panel-to-panel HTTP, no approval request, no operator
+// approval on the other side: the link IS the agreement, and the only thing
+// that happens after the confirm is writing this half and starting its engine.
+//
+// The link's producer role decides the mirror: an Iran (server) half produces
+// a kharej (client) half that dials the address the link names, and vice
+// versa. Re-applying the same link after the other side was edited converges
+// the half that already holds its token — BackPack's "tunnel with this token"
+// rule — instead of creating a second one that would steal its connections.
 func (s *TunnelService) ImportTunnelSetupLink(link string) (*model.TunnelPair, error) {
 	p, err := decodeTunnelSetupLink(link)
 	if err != nil {
 		return nil, err
 	}
-	requester := strings.TrimSpace(p.Requester)
-	if requester == "" {
-		requester = "setup-link"
+	producerRole := model.TunnelRole(p.Role)
+	if producerRole != model.TunnelRoleClient && producerRole != model.TunnelRoleServer {
+		producerRole = model.RoleFor(model.TunnelDirection(p.Direction))
 	}
-	created, err := s.RequestTunnel(&model.TunnelRequest{
-		Requester:      requester,
-		RequesterUrl:   strings.TrimSpace(p.RequesterUrl),
+	mirrorRole := oppositeTunnelRole(producerRole)
+	if mirrorRole == "" {
+		mirrorRole = model.TunnelRoleClient
+	}
+	addr := model.TunnelAddr{Host: "0.0.0.0", Port: p.ServerPort}
+	if mirrorRole == model.TunnelRoleClient {
+		addr.Host = strings.TrimSpace(p.ServerHost)
+		if addr.Host == "" {
+			return nil, common.NewError("the setup link does not say which address to dial")
+		}
+	}
+	row := &model.TunnelPair{
 		Name:           p.Name,
-		Token:          p.Token,
-		PeerHost:       strings.TrimSpace(p.ServerHost),
-		PeerPort:       p.ServerPort,
-		Transport:      p.Transport,
-		Tuning:         p.Tuning,
+		Remark:         p.Remark,
+		Direction:      directionForRole(mirrorRole),
+		Role:           mirrorRole,
+		Transport:      model.TunnelTransport(p.Transport),
+		ServerAddr:     addr,
 		ForwardedPorts: p.ForwardedPorts,
-		Direction:      p.Direction,
-		Role:           p.Role,
-		LocalHost:      strings.TrimSpace(p.LocalHost),
-		LocalPort:      p.LocalPort,
-	})
-	if err != nil {
-		return nil, err
+		Token:          p.Token,
+		Tuning:         p.Tuning,
+		TLSFingerprint: p.TLSFingerprint,
+		ProxyProtoV2:   p.ProxyV2,
+		// Born paired: this half exists because the link was applied, so no
+		// approval handshake is filed for it.
+		PeerRequestState: TunnelReqApproved,
 	}
-	decided, err := s.DecideTunnelRequest(created.Id, true, "setup link import")
-	if err != nil {
-		return nil, err
+	if strings.TrimSpace(row.Name) == "" {
+		row.Name = fmt.Sprintf("tunnel-%d", p.ServerPort)
 	}
-	if decided.TunnelId <= 0 {
-		return nil, common.NewError("the setup link did not produce a tunnel on this panel")
+	if strings.TrimSpace(row.Tuning) == "" {
+		row.Tuning = "turbo"
 	}
-	// Fields the request row does not carry (the HTTP handshake has the
-	// same gap): converge the created half onto the link's exact spec,
-	// then restart it once so the engine picks the converged values up.
-	row, err := s.Get(decided.TunnelId)
-	if err != nil {
-		return nil, err
-	}
-	updates := map[string]any{}
-	if row.Remark != p.Remark {
-		updates["remark"] = p.Remark
-	}
-	if row.TLSFingerprint != p.TLSFingerprint {
-		updates["tls_fingerprint"] = p.TLSFingerprint
-	}
-	if row.ProxyProtoV2 != p.ProxyV2 {
-		updates["proxy_proto_v2"] = p.ProxyV2
-	}
-	if len(updates) > 0 {
-		if err := database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", row.Id).Updates(updates).Error; err != nil {
-			return nil, err
-		}
-		row, err = s.Get(row.Id)
-		if err != nil {
-			return nil, err
-		}
-		if row.Enable {
-			tunnel.DefaultManager().StopOne(row.Id)
-			if err := startOne(row); err != nil {
-				logger.Warning("tunnel setup link import: converged half", row.Name, "could not restart:", err)
-			}
+	// Converge by token (BackPack's rule), keeping this panel's own name.
+	if existing, e := s.tunnelByToken(p.Token); e == nil && existing != nil {
+		row.Id = existing.Id
+		row.Name = existing.Name
+		if !existing.Enable {
+			_ = database.GetDB().Model(&model.TunnelPair{}).Where("id = ?", existing.Id).
+				Updates(map[string]any{"enable": true}).Error
 		}
 	}
-	return row, nil
+	saved, err := s.saveInternal(row, true)
+	if err != nil {
+		return nil, common.NewError("the setup link could not build a tunnel here: ", err)
+	}
+	logger.Info("tunnel setup link applied:", saved.Name, "role", saved.Role, "transport", saved.Transport, "port", saved.ServerAddr.Port)
+	return saved, nil
 }
 

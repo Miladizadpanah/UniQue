@@ -3,20 +3,23 @@ package tunnel
 // ---------------------------------------------------------------------------
 // Stream relay: the real user-traffic path over the control channel.
 //
-// Topology (the "Iran ⇄ abroad" reverse case), one direction:
+// Topology (BackPack/BackHaul's "Iran ⇄ abroad" reverse case):
 //
-//	CLIENT panel (abroad)                 SERVER panel (Iran)
-//	  local listener :443                    real service :443
+//	SERVER panel (Iran)                  CLIENT panel (abroad)
+//	  public listener :8444                  real service :23664
 //	        │  app                           │
 //	        ▼                                 ▼
-//	  tunnel stream  ──────────────────►  dial "127.0.0.1:443" (or the map's
-//	                                       backend "host:port")
+//	  tunnel stream  ──────────────────►  dial the map's Backend
+//	                                       (or "127.0.0.1:<port>")
 //
-// Each end binds a local listener on its map's forwarded ports. An accepted
-// connection becomes one stream on the control channel, keyed by its source
-// port; the PEER's pump resolves that port against ITS OWN map and dials the
-// backend. The same mechanism runs in the opposite direction with the roles
-// swapped, which is what makes a single tunnel bidirectional.
+// ONLY the SERVER (listening) role binds forwarded ports; the CLIENT
+// (dialing) role never binds one — it owns the control link and dials the
+// backend the server's stream-open names. That is BackPack's portForwarder
+// rule (`docs/architecture.md`: forward.go is server-side) and the bh-* wire
+// already does exactly this. Binding the same ports on both halves made each
+// half dial its OWN listener: an open frame produced another open frame,
+// forever, and no user byte ever moved — the tunnel said "up", the ping was
+// green, throughput stayed 0 B and the client timed out.
 //
 // Frame layout on the control channel (post-handshake):
 //
@@ -48,6 +51,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
 	"github.com/mhsanaei/3x-ui/v2/logger"
 )
@@ -64,22 +68,100 @@ const maxFramePayload = 1 << 20
 // payload above maxFramePayload. A data channel this wide is not our protocol.
 var ErrFrameTooLarge = errors.New("tunnel frame is too large")
 
-// portDeltaFrame is the payload of a frameControl frame: the forwarded-port
-// changes one end made, for the peer end to apply to its half. It rides the
-// control channel in whichever direction the tunnel was dialed, so sync
-// never needs a fresh inbound connection to the far panel.
-type portDeltaFrame struct {
-	Upserts []model.TunnelPortMap `json:"upserts"`
-	Removes []model.TunnelPortMap `json:"removes"`
+// streamErrorThrottle bounds how often a broken backend is written onto the
+// row. A phone retrying a dead VLESS config can open dozens of connections a
+// second; one WARNING + one DB write a minute per tunnel is plenty, and the
+// row's last_error is exactly where the operator (and the Tunnels page) looks
+// for "why is my client timing out while the panel says up".
+var (
+	streamErrorMu   sync.Mutex
+	streamErrorLast = make(map[int]time.Time)
+	streamClearLast = make(map[int]time.Time)
+)
+
+func reportStreamError(tunnelId int, format string, args ...any) {
+	if tunnelId <= 0 {
+		return
+	}
+	msg := fmt.Sprintf(format, args...)
+	logger.Warning("tunnel", msg)
+	streamErrorMu.Lock()
+	if last, ok := streamErrorLast[tunnelId]; ok && time.Since(last) < time.Minute {
+		streamErrorMu.Unlock()
+		return
+	}
+	streamErrorLast[tunnelId] = time.Now()
+	streamErrorMu.Unlock()
+	if db := database.GetDB(); db != nil {
+		_ = db.Model(&model.TunnelPair{}).Where("id = ?", tunnelId).
+			Updates(map[string]any{
+				"last_error":  msg,
+				"updated_at":  time.Now().UnixMilli(),
+			}).Error
+	}
 }
 
-// RemoteMapsHandler applies a port-map delta received over the control
-// channel. It is set by the service layer (which owns the database writes);
-// the tunnel package only moves bytes. Nil means "drop the delta": the peer
-// still converges on its next approval re-ask, which carries the full map
-// list. The channel was authenticated by the tunnel token in performControl,
-// so no second credential check happens here.
-var RemoteMapsHandler func(tunnelID int, upserts, removes []model.TunnelPortMap)
+// preflightBackends is a one-shot check at engine start on the CLIENT half:
+// this is the half that DIALS the map's Backend, so a port map with a blank
+// backend silently becomes 127.0.0.1:<forwarded port> HERE. If nothing is
+// listening there, the tunnel can be perfectly healthy and still refuse every
+// forwarded connection — which is exactly what "up, green ping, timeout on
+// the phone" looks like. Say it on the row before anyone tests a client.
+func preflightBackends(t *model.TunnelPair) {
+	if t == nil || t.Role != model.TunnelRoleClient {
+		return
+	}
+	for _, m := range sortPorts(t) {
+		if m.UDP {
+			continue
+		}
+		backend := m.Backend
+		if backend == "" {
+			backend = fmt.Sprintf("127.0.0.1:%d", m.Local)
+		}
+		c, err := net.DialTimeout("tcp", backend, 500*time.Millisecond)
+		if err == nil {
+			_ = c.Close()
+			continue
+		}
+		if m.Backend == "" {
+			reportStreamError(t.Id,
+				"tunnel %s: forwarded port %d has no Backend, so it falls back to %s — nothing is listening there on this half (%v). Route an inbound via this tunnel or set the map's Backend to the inbound's port",
+				t.Name, m.Local, backend, err)
+		} else {
+			reportStreamError(t.Id,
+				"tunnel %s: backend %s for forwarded port %d is not listening on this half (%v)",
+				t.Name, backend, m.Local, err)
+		}
+	}
+}
+
+// clearStreamError clears a stale "backend unreachable" once a stream really
+// reached its backend, again at most once a minute per tunnel.
+func clearStreamError(tunnelId int) {
+	if tunnelId <= 0 {
+		return
+	}
+	streamErrorMu.Lock()
+	if last, ok := streamClearLast[tunnelId]; ok && time.Since(last) < time.Minute {
+		streamErrorMu.Unlock()
+		return
+	}
+	streamClearLast[tunnelId] = time.Now()
+	streamErrorMu.Unlock()
+	if db := database.GetDB(); db != nil {
+		_ = db.Model(&model.TunnelPair{}).Where("id = ?", tunnelId).
+			Where("last_error LIKE ?", "%backend%").
+			Updates(map[string]any{"last_error": ""}).Error
+	}
+}
+
+// RemoteMapsHandler applies a PortDelta received over the control channel
+// (forwarded-port changes, a whole spec, or a delete). It is set by the
+// service layer, which owns the database writes; the tunnel package only
+// moves bytes. The channel was authenticated by the tunnel token in
+// performControl, so no second credential check happens here. See spec.go.
+var RemoteMapsHandler func(tunnelID int, d PortDelta)
 
 // streamReg is one control connection's stream state. The PUMP owns its read
 // direction (it fans data frames out to registered connections); the LOCAL
@@ -98,13 +180,38 @@ type streamReg struct {
 	mu     sync.Mutex
 	remote map[uint32]net.Conn // peer-opened: data frames write here
 	local  map[uint32]net.Conn // listener-opened: open frames read here
-	next   uint32              // monotonically increasing stream id
+	// halfClosed counts the ended DIRECTIONS of a stream. One is a local
+	// read EOF (we sent a half-close); two means the peer's read side ended
+	// too, so nothing can arrive in either direction and the registry can
+	// drop the id. A bare frameTCPClose skipped this and killed the answer.
+	halfClosed map[uint32]int
+	// closed remembers ids the peer explicitly killed while our backend
+	// dial was still in flight, so a racing putRemote cannot resurrect a
+	// dead stream into the registry.
+	closed  map[uint32]time.Time
+	writers map[uint32]*streamWriter
+	next    uint32 // monotonically increasing stream id
+}
+
+// streamWriter is ONE forwarded connection's ordered output queue. Frames
+// for a stream must be written in the order the pump read them, but writing
+// them in the pump itself let a single stalled socket stop the reader for
+// EVERY stream and for the keepalive/pong frames the panel's ping needs.
+// BackPack gives each user connection its own smux stream and two relay
+// goroutines (internal/plain/core/relay.go); this is the frame-protocol
+// equivalent of that isolation.
+type streamWriter struct {
+	q    chan []byte
+	done chan struct{}
 }
 
 func newStreamReg() *streamReg {
 	return &streamReg{
-		remote: map[uint32]net.Conn{},
-		local:  map[uint32]net.Conn{},
+		remote:     map[uint32]net.Conn{},
+		local:      map[uint32]net.Conn{},
+		halfClosed: map[uint32]int{},
+		closed:     map[uint32]time.Time{},
+		writers:    map[uint32]*streamWriter{},
 	}
 }
 
@@ -151,6 +258,175 @@ func (r *streamReg) drop(id uint32) {
 	defer r.mu.Unlock()
 	delete(r.remote, id)
 	delete(r.local, id)
+	delete(r.halfClosed, id)
+	if w := r.writers[id]; w != nil {
+		delete(r.writers, id)
+		close(w.done)
+	}
+}
+
+// enqueue hands one payload to the stream's own writer. A full queue means
+// THAT connection is not draining: reject its frame (and let the caller kill
+// just that stream) instead of making every other stream wait for it.
+func (r *streamReg) enqueue(id uint32, c net.Conn, payload []byte, onDead func()) bool {
+	r.mu.Lock()
+	_, dead := r.closed[id]
+	if dead {
+		r.mu.Unlock()
+		return false
+	}
+	w := r.writers[id]
+	if w == nil {
+		w = &streamWriter{q: make(chan []byte, 32), done: make(chan struct{})}
+		r.writers[id] = w
+		go func() {
+			for {
+				select {
+				case <-w.done:
+					return
+				case p := <-w.q:
+					if writeAllConnTimed(c, p) != nil {
+						onDead()
+						return
+					}
+				}
+			}
+		}()
+	}
+	// Held under the same mutex as markClosed/drop, so a stopped writer
+	// cannot race a queued payload into a dead stream.
+	defer r.mu.Unlock()
+	select {
+	case w.q <- payload:
+		return true
+	default:
+		return false
+	}
+}
+
+// markClosed is an explicit kill: no later dial may register this id again.
+func (r *streamReg) markClosed(id uint32) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed == nil {
+		r.closed = map[uint32]time.Time{}
+	}
+	r.closed[id] = time.Now()
+	// Bounded: a busy tunnel opens thousands of streams, and a dead id
+	// only has to outlive the dial that was in flight when it died.
+	if len(r.closed) > 4096 {
+		for k, at := range r.closed {
+			if time.Since(at) > time.Minute {
+				delete(r.closed, k)
+			}
+		}
+	}
+	delete(r.remote, id)
+	delete(r.local, id)
+	delete(r.halfClosed, id)
+	if w := r.writers[id]; w != nil {
+		delete(r.writers, id)
+		close(w.done)
+	}
+}
+
+// putRemoteIfLive registers a dialed backend unless the stream was killed
+// while the dial was in flight. The caller closes the conn on false.
+func (r *streamReg) putRemoteIfLive(id uint32, c net.Conn) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, dead := r.closed[id]; dead {
+		return false
+	}
+	r.remote[id] = c
+	return true
+}
+
+// markHalfClose records one ended direction (ours or the peer's) and reports
+// whether BOTH are gone, in which case the caller closes the conn it owns.
+func (r *streamReg) markHalfClose(id uint32) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.halfClosed[id]++
+	return r.halfClosed[id] >= 2
+}
+
+// streamDone reports whether both directions of a stream have ended and the
+// registry entry is gone, so a relay's deferred close cannot kill the answer
+// that is still being delivered to its socket.
+func (r *streamReg) streamDone(id uint32) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.halfClosed[id] >= 2
+}
+
+// connFor returns whichever side of the stream this end holds.
+func (r *streamReg) connFor(id uint32) net.Conn {
+	if c, ok := r.getLocal(id); ok {
+		return c
+	}
+	c, _ := r.getRemote(id)
+	return c
+}
+
+// closeWriteConn propagates a directional EOF when the concrete connection
+// can express one. BackPack's FinishDirection does the same and falls back
+// to a full close only for transports that cannot represent half-close; here
+// the fallback is to leave the conn to the peer's explicit close, because
+// closing both would throw away the response we are trying to deliver.
+func closeWriteConn(c net.Conn) bool {
+	if c == nil {
+		return false
+	}
+	for i := 0; i < 4; i++ {
+		switch v := c.(type) {
+		case interface{ CloseWrite() error }:
+			return v.CloseWrite() == nil
+		case *lockedConn:
+			c = v.Conn
+		case interface{ NetConn() net.Conn }:
+			c = v.NetConn()
+		case interface{ UnderlyingConn() net.Conn }:
+			c = v.UnderlyingConn()
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// writeAllConn is BackPack's writeAll: a Write is allowed to consume fewer
+// bytes than it was handed, and silently dropping the tail of a TLS record
+// is a handshake that never completes.
+// writeAllConnTimed bounds ONE stream's write. A socket that has stopped
+// reading cannot hold the tunnel's reader (or its own writer goroutine)
+// forever: after the deadline the stream is killed with a close frame, and
+// the other streams keep flowing. BackPack's SetWriteDeadline on `announce`
+// and its per-connection relay goroutines express the same rule.
+const streamWriteTimeout = 10 * time.Second
+
+func writeAllConnTimed(c net.Conn, p []byte) error {
+	if d, ok := c.(interface{ SetWriteDeadline(time.Time) error }); ok {
+		if err := d.SetWriteDeadline(time.Now().Add(streamWriteTimeout)); err != nil {
+			return err
+		}
+		defer d.SetWriteDeadline(time.Time{})
+	}
+	return writeAllConn(c, p)
+}
+
+func writeAllConn(c net.Conn, p []byte) error {
+	for len(p) > 0 {
+		n, err := c.Write(p)
+		if err != nil {
+			return err
+		}
+		if n <= 0 {
+			return io.ErrShortWrite
+		}
+		p = p[n:]
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------
@@ -234,9 +510,22 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 		if err != nil {
 			return // control channel ended: tear the tunnel down
 		}
+		// Any frame — keepalive, ping, data — is proof of life. Stamping
+		// here (rather than only on keepalive) is what makes an idle-but-
+		// healthy link read as alive even while the pool sits quiet.
+		atomic.StoreInt64(&h.lastByte, time.Now().UnixNano())
 		switch typ {
+		case framePing:
+			// Echo the timestamp verbatim: the peer measures the round trip.
+			_ = writeFrame(c, framePong, id, payload)
+		case framePong:
+			if len(payload) == 8 {
+				sent := int64(binary.BigEndian.Uint64(payload))
+				if ms := (time.Now().UnixNano() - sent) / int64(time.Millisecond); ms >= 0 && ms < 60000 {
+					atomic.StoreInt64(&h.rttMs, ms)
+				}
+			}
 		case frameKeepalive:
-			atomic.StoreInt64(&h.lastByte, time.Now().UnixNano())
 		case frameControl:
 			// A management delta from the peer (today: forwarded-port
 			// changes). Applied in a goroutine: the handler writes the
@@ -244,65 +533,102 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 			// the pump that is reading the channel it arrived on.
 			// Deltas are idempotent merges, so two racing applications
 			// converge to the same maps.
-			var delta portDeltaFrame
+			var delta PortDelta
 			if err := json.Unmarshal(payload, &delta); err != nil {
 				logger.Warning("tunnel", t.Name, "malformed control frame from peer")
 				continue
 			}
 			if RemoteMapsHandler != nil {
-				go RemoteMapsHandler(t.Id, delta.Upserts, delta.Removes)
+				go RemoteMapsHandler(t.Id, delta)
 			}
 		case frameTCPOpen:
 			// The peer opened a stream. Its payload is the source PORT;
 			// the frame's stream id is only a multiplexing key. Resolve the
 			// backend from the port against THIS end's map and dial it.
+			// The SERVER owns the listeners, so an open arriving there is a
+			// misconfigured/looping peer: refuse it instead of dialing our
+			// own listener and starting an open-frame storm.
+			if t.Role == model.TunnelRoleServer {
+				logger.Warning("tunnel", t.Name, "server half refused a stream open from the peer")
+				_ = writeFrame(c, frameTCPClose, id, nil)
+				continue
+			}
 			if len(payload) != 4 {
 				logger.Warning("tunnel", t.Name, "received malformed stream open")
 				continue
 			}
 			port := binary.BigEndian.Uint32(payload)
-			backend := resolveBackend(t, port)
-			if backend == "" {
-				// Tell the peer the stream is dead: without this, its local
-				// app would wait for a response that never arrives. Log it —
-				// this used to be a silent close, and a port that maps to
-				// nothing on this end looked exactly like a dead tunnel.
-				logger.Warning("tunnel", t.Name, "stream", id, "no backend mapped for port", port)
-				_ = writeFrame(c, frameTCPClose, id, nil)
-				continue
-			}
-			backendConn, derr := net.DialTimeout("tcp", backend, 5*time.Second)
-			if derr != nil {
-				logger.Warning("tunnel", t.Name, "stream", id, "backend dial failed:", derr)
-				_ = writeFrame(c, frameTCPClose, id, nil)
-				continue
-			}
-			reg.putRemote(id, backendConn)
-			// Pipe backend -> tunnel: the backend's answers cross back to the
-			// peer as data frames under the same id.
-			go func(id uint32, bc net.Conn) {
-				defer bc.Close()
-				defer reg.drop(id)
-				// Each backend owns its read buffer. The old shared buffer
-				// let two concurrent streams overwrite each other's bytes.
-				buf := make([]byte, 32*1024)
-				for {
-					if ctx.Err() != nil {
-						return
-					}
-					n, rerr := bc.Read(buf)
-					if n > 0 {
-						atomic.AddInt64(&h.bytesDown, int64(n))
-						if werr := writeFrame(c, frameTCPData, id, buf[:n]); werr != nil {
+			// BackPack moves `announce` into the CONNECTION's own goroutine for
+			// exactly this reason (internal/server/transport/muxsession.go):
+			// a dial or a write that waits in the pairing loop throttles every
+			// other connection on that session. Our pump is the pairing loop
+			// for ALL streams, so the backend dial must never sit in it — not
+			// even for the 5s DialTimeout.
+			go func(id uint32, port uint32) {
+				backend := resolveBackend(t, port)
+				if backend == "" {
+					// Tell the peer the stream is dead: without this, its local
+					// app would wait for a response that never arrives. Log it —
+					// this used to be a silent close, and a port that maps to
+					// nothing on this end looked exactly like a dead tunnel.
+					reportStreamError(t.Id, "tunnel %s: no backend mapped for forwarded port %d on this half (stream %d)", t.Name, port, id)
+					_ = writeFrame(c, frameTCPClose, id, nil)
+					return
+				}
+				backendConn, derr := net.DialTimeout("tcp", backend, 5*time.Second)
+				if derr != nil {
+					reportStreamError(t.Id, "tunnel %s: backend %s (forwarded port %d) is not reachable: %v — the forwarded connection was refused", t.Name, backend, port, derr)
+					_ = writeFrame(c, frameTCPClose, id, nil)
+					return
+				}
+				if ctx.Err() == nil && reg.putRemoteIfLive(id, backendConn) {
+					clearStreamError(t.Id)
+				} else {
+					backendConn.Close()
+					return
+				}
+				// Pipe backend -> tunnel: the backend's answers cross back to the
+				// peer as data frames under the same id.
+				go func(id uint32, bc net.Conn) {
+					// Each backend owns its read buffer. The old shared buffer
+					// let two concurrent streams overwrite each other's bytes.
+					buf := make([]byte, relayParamsFor(t.Tuning).bufferSize)
+					for {
+						if ctx.Err() != nil {
+							bc.Close()
+							return
+						}
+						n, rerr := bc.Read(buf)
+						if n > 0 {
+							atomic.AddInt64(&h.bytesDown, int64(n))
+							if werr := writeFrame(c, frameTCPData, id, buf[:n]); werr != nil {
+								bc.Close()
+								return
+							}
+						}
+						if rerr != nil {
+							// A clean EOF is ONE direction, not the end of the
+							// session: the peer may still be sending bytes that
+							// belong to this backend. Announce the directional
+							// EOF and keep the write side registered for them.
+							// BackPack issue #58, finding 3.
+							clean := errors.Is(rerr, io.EOF) || errors.Is(rerr, net.ErrClosed)
+							if clean {
+								_ = writeFrame(c, frameTCPHalfClose, id, nil)
+								if reg.markHalfClose(id) {
+									bc.Close()
+									reg.drop(id)
+								}
+							} else {
+								_ = writeFrame(c, frameTCPClose, id, nil)
+								bc.Close()
+								reg.drop(id)
+							}
 							return
 						}
 					}
-					if rerr != nil {
-						_ = writeFrame(c, frameTCPClose, id, nil)
-						return
-					}
-				}
-			}(id, backendConn)
+				}(id, backendConn)
+			}(id, port)
 		case frameTCPData:
 			// A data frame arriving from the PEER is either the peer's
 			// backend's answer to a stream WE opened as the listener (it lands
@@ -322,12 +648,34 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 			}
 			if len(payload) > 0 {
 				atomic.AddInt64(&h.bytesDown, int64(len(payload)))
-				if _, werr := conn.Write(payload); werr != nil {
-					// Our local app went away mid-stream: end the stream on
-					// both sides so the peer's backend does not leak.
-					reg.drop(id)
+				onDead := func() {
+					// End ONLY this stream, on both sides: the peer's
+					// backend must not leak, and the pump's reader must
+					// never stop for one wedged connection.
+					reg.markClosed(id)
 					conn.Close()
 					_ = writeFrame(c, frameTCPClose, id, nil)
+				}
+				if !reg.enqueue(id, conn, payload, onDead) {
+					onDead()
+				}
+			}
+		case frameTCPHalfClose:
+			// The peer's read side ended: it will send no more data for this
+			// id, but it can still RECEIVE ours. Propagate EOF into the conn
+			// we write into (CloseWrite) without closing the other direction.
+			// Only after both directions are done is the registry released.
+			if conn, ok := reg.getLocal(id); ok {
+				_ = closeWriteConn(conn)
+				if reg.markHalfClose(id) {
+					conn.Close()
+					reg.drop(id)
+				}
+			} else if conn, ok := reg.getRemote(id); ok {
+				_ = closeWriteConn(conn)
+				if reg.markHalfClose(id) {
+					conn.Close()
+					reg.drop(id)
 				}
 			}
 		case frameTCPClose:
@@ -339,10 +687,10 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 			// behind forever.
 			if conn, ok := reg.getLocal(id); ok {
 				conn.Close()
-				reg.drop(id)
+				reg.markClosed(id)
 			} else if conn, ok := reg.getRemote(id); ok {
 				conn.Close()
-				reg.drop(id)
+				reg.markClosed(id)
 			}
 		}
 	}
@@ -353,16 +701,44 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 // connection, and push its bytes into the tunnel as data frames.
 // ---------------------------------------------------------------------------
 
-// startLocalListeners binds the role's forwarded-port listeners and, for each
-// accepted connection, opens the matching stream on the control channel and
-// pipes the connection's bytes into it. A bind failure (the port is taken)
-// logs and skips that row; it does not take the whole tunnel down.
+// serverLink is one settled control connection on a SERVER half. A generation
+// (the forwarded-port listeners) outlives any single control connection:
+// BackPack's docs/architecture.md calls this out explicitly ("generation
+// outlives kharej, no port re-bound"). currentLink is therefore a lookup, not
+// a captured conn: a listener accepts user traffic against WHICHEVER control
+// link is live at that instant, and never re-binds its ports on reconnect.
+type serverLink struct {
+	ctx  context.Context
+	conn net.Conn
+	reg  *streamReg
+}
+
+// linkLookup answers the server listeners' "who is the peer right now?"
+// question. Nil means no settled control link yet.
+type linkLookup func() *serverLink
+
+// startLocalListeners is the fixed-link form (tests and one-shot callers).
+func startLocalListeners(ctx context.Context, t *model.TunnelPair, c net.Conn, reg *streamReg, h *handle) {
+	link := &serverLink{ctx: ctx, conn: c, reg: reg}
+	startServerListeners(ctx, t, h, func() *serverLink { return link })
+}
+
+// startServerListeners binds the SERVER half's forwarded-port listeners ONCE
+// for the engine's lifetime, and for each accepted connection opens the
+// matching stream on the CURRENT control channel. A bind failure (the port
+// is taken) logs and skips that row; it does not take the whole tunnel down.
 //
 // The send half of one stream: relayLocalTCP opens the stream (writeFrame
 // open), pushes the local connection's bytes as data frames, and parks the
 // connection in the reg so the pump's receive half can write the PEER'S
 // answers back into it when the peer's data frames for this id arrive.
-func startLocalListeners(ctx context.Context, t *model.TunnelPair, c net.Conn, reg *streamReg, h *handle) {
+func startServerListeners(ctx context.Context, t *model.TunnelPair, h *handle, current linkLookup) {
+	// BackPack's portForwarder is SERVER-side only. The client half has no
+	// user-facing listeners: it dials whatever backend the server's open
+	// frame names. Binding here too is what closed the loop on itself.
+	if t.Role == model.TunnelRoleClient {
+		return
+	}
 	for _, m := range sortPorts(t) {
 		listener, err := bindLocalListener(m)
 		if err != nil {
@@ -371,22 +747,45 @@ func startLocalListeners(ctx context.Context, t *model.TunnelPair, c net.Conn, r
 		}
 		go func(m model.TunnelPortMap, ln net.Listener) {
 			defer ln.Close()
+			// The accept loop blocks in Accept knowing nothing about the
+			// handle's context. Without this, a delete/disable/edit left
+			// the forwarded-port listener bound forever and the next
+			// create answered "port 8444 is already in use" even though
+			// the tunnel row was gone. StopOne waits for the engine's
+			// done, so this close happens BEFORE a new save validates.
+			go func() {
+				<-ctx.Done()
+				ln.Close()
+			}()
 			for {
 				conn, err := ln.Accept()
 				if err != nil {
 					return // listener closed: the tunnel is down
 				}
+				link := current()
+				if link == nil || link.conn == nil || link.reg == nil {
+					// The peer has not settled (or is between links). A
+					// connection cannot be relayed anywhere: fail it fast
+					// instead of parking it on a dead control channel.
+					conn.Close()
+					continue
+				}
+				// The inbound's traffic crosses THIS socket into the tunnel:
+				// NoDelay only, leaving socket-buffer autotuning to the
+				// kernel (BackPack's so_pin_tcp=false).
+				setTCPNoDelay(conn)
 				// Each accepted connection relays in its OWN goroutine. The
 				// old synchronous call served one connection at a time per
 				// port: while the first client sat in its read loop (a
 				// half-open SSH session is enough), every later connection
 				// queued in the kernel and starved — the port looked up but
-				// nothing flowed.
+				// nothing flowed. The link's own context ends the relay when
+				// THAT control connection dies, not only at engine teardown.
 				if m.UDP {
-					go relayLocalUDP(ctx, t, c, reg, h, conn, uint32(m.Local))
+					go relayLocalUDP(link.ctx, t, link.conn, link.reg, h, conn, uint32(m.Local))
 					continue
 				}
-				go relayLocalTCP(ctx, t, c, reg, h, conn, uint32(m.Local))
+				go relayLocalTCP(link.ctx, t, link.conn, link.reg, h, conn, uint32(m.Local))
 			}
 		}(m, listener)
 	}
@@ -412,8 +811,17 @@ func bindLocalListener(m model.TunnelPortMap) (net.Listener, error) {
 // pump's receive half, then push its bytes into the tunnel. The stream's id
 // is this listener's port — the peer's resolver key.
 func relayLocalTCP(ctx context.Context, t *model.TunnelPair, c net.Conn, reg *streamReg, h *handle, local net.Conn, port uint32) {
-	defer local.Close()
 	id := reg.nextStreamID()
+	// NOT an unconditional deferred full close: on a clean EOF we
+	// half-close the socket so the peer's answer can still be written back
+	// into it by the pump. Only an abrupt end (ctx cancel, write failure,
+	// non-EOF read error) closes the socket from here.
+	halfClosedLocal := false
+	defer func() {
+		if !halfClosedLocal {
+			local.Close()
+		}
+	}()
 	// Park FIRST, then write the open frame: a peer data frame that races in
 	// between the open and the park still finds the connection registered,
 	// so no byte is lost to the ordering. The open is written second because
@@ -429,7 +837,7 @@ func relayLocalTCP(ctx context.Context, t *model.TunnelPair, c net.Conn, reg *st
 	// The receive direction (peer's answers into `local`) is the pump's job:
 	// its data frames for id write into the parked connection. This side
 	// only pushes local bytes out and blocks until the stream ends.
-	buf := make([]byte, 32*1024)
+	buf := make([]byte, relayParamsFor(t.Tuning).bufferSize)
 	for {
 		if ctx.Err() != nil {
 			return
@@ -442,9 +850,28 @@ func relayLocalTCP(ctx context.Context, t *model.TunnelPair, c net.Conn, reg *st
 			}
 		}
 		if rerr != nil {
-			// The local app closed: tell the peer, drop the park, stop.
-			_ = writeFrame(c, frameTCPClose, id, nil)
-			reg.drop(id)
+			// A clean EOF from the user is a directional EOF: it only says
+			// "I am done sending", not "close the whole session". Many TLS /
+			// VLESS clients half-close and then wait for the response; the
+			// old frameTCPClose closed that response direction on the peer
+			// and the client saw an empty answer -> timeout. BackPack #58.
+			clean := errors.Is(rerr, io.EOF) || errors.Is(rerr, net.ErrClosed)
+			if clean {
+				halfClosedLocal = true
+				// Do NOT CloseWrite our own socket: CloseWrite shuts down
+				// the socket's WRITE side, and that is exactly the side the
+				// peer's answer needs. The peer propagates this EOF to its
+				// backend; our socket stays writable until the peer's own
+				// frameTCPHalfClose arrives.
+				_ = writeFrame(c, frameTCPHalfClose, id, nil)
+				if reg.markHalfClose(id) {
+					local.Close()
+					reg.drop(id)
+				}
+			} else {
+				_ = writeFrame(c, frameTCPClose, id, nil)
+				reg.drop(id)
+			}
 			return
 		}
 	}
@@ -529,10 +956,11 @@ func portBytes(port uint32) []byte {
 	return b
 }
 
-// resolveBackend answers "which local backend does source port P reach" for
-// the role's own map: the first row whose Local is P. A blank backend means
-// the role's loopback; no match is a nil answer (the stream's bytes have
-// nowhere to go here and are dropped).
+// resolveBackend answers "which local backend does source port P reach" on
+// the CLIENT half: the first row whose Local is P. A blank backend means
+// the client's own loopback on that port; no match is a nil answer (the
+// stream's bytes have nowhere to go here and are dropped). The server half
+// never calls this — it owns the listeners instead.
 func resolveBackend(t *model.TunnelPair, port uint32) string {
 	maps, _ := t.ForwardedPortsJSON()
 	for _, m := range maps {

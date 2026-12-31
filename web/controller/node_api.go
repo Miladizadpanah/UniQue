@@ -18,6 +18,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/logger"
 	"github.com/mhsanaei/3x-ui/v2/util/common"
 	"github.com/mhsanaei/3x-ui/v2/web/service"
+	"github.com/mhsanaei/3x-ui/v2/web/service/tunnel"
 )
 
 // NodeAPIController is the REMOTE NODE's side of federation: the token-gated
@@ -110,6 +111,9 @@ func (a *NodeAPIController) initRouter(g *gin.RouterGroup) {
 	tp.POST("/tunnels/request", a.tunnelRequest)
 	tp.GET("/tunnels/request/:id", a.tunnelRequestStatus)
 	tp.POST("/tunnels/ports", a.tunnelPorts)
+	// The authoritative half's spec read: the peer half pulls it on a short
+	// beat and on Refresh so an edit on one panel converges on the other.
+	tp.GET("/tunnels/spec", a.tunnelSpec)
 
 	writes := gp.Group("", a.approvalGate)
 	writes.POST("/inbounds", a.createInbound)
@@ -359,6 +363,15 @@ func (a *NodeAPIController) tunnelPeerGate(c *gin.Context) {
 		}
 		if subtle.ConstantTimeCompare([]byte(presented), []byte(b.Token)) != 1 ||
 			subtle.ConstantTimeCompare([]byte(b.Token), []byte(tun.Token)) != 1 {
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
+	case strings.HasSuffix(c.FullPath(), "/tunnels/spec"):
+		// A spec pull carries NO body: the credential itself names the
+		// tunnel, and the handler refuses to answer unless the row with
+		// that token is the authoritative (server) half.
+		var tun model.TunnelPair
+		if err := database.GetDB().Where("token = ?", presented).First(&tun).Error; err != nil {
 			c.AbortWithStatus(http.StatusUnauthorized)
 			return
 		}
@@ -755,16 +768,31 @@ func (a *NodeAPIController) tunnelPorts(c *gin.Context) {
 		Token   string                `json:"token" form:"token"`
 		Upserts []model.TunnelPortMap `json:"upserts" form:"upserts"`
 		Removes []model.TunnelPortMap `json:"removes" form:"removes"`
+		Spec    *tunnel.TunnelSpec    `json:"spec" form:"spec"`
+		Delete  bool                  `json:"delete" form:"delete"`
 	}
 	if err := c.ShouldBind(&body); err != nil || strings.TrimSpace(body.Name) == "" {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), common.NewError("the tunnel name is required"))
 		return
 	}
-	if err := a.tunnelService.UpsertTunnelPorts(body.Name, body.Token, body.Upserts, body.Removes); err != nil {
+	if err := a.tunnelService.UpsertTunnelPorts(body.Name, body.Token, body.Upserts, body.Removes,
+		body.Spec, body.Delete); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
 	jsonObj(c, gin.H{"name": body.Name}, nil)
+}
+
+// tunnelSpec answers the peer half's convergence pull with THIS panel's
+// authoritative spec. Token-gated by tunnelPeerGate, which has already
+// proved a row with this token exists here.
+func (a *NodeAPIController) tunnelSpec(c *gin.Context) {
+	spec, err := a.tunnelService.TunnelSpecForToken(strings.TrimSpace(c.GetHeader("X-Tunnel-Token")))
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	jsonObj(c, spec, nil)
 }
 
 // traffic is the node's live core statistics, read from THIS panel's own core.

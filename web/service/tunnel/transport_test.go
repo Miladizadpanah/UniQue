@@ -633,7 +633,7 @@ func bhEchoTarget(t *testing.T) string {
 
 func bhStartServerCore(t *testing.T, v bhVariant) (*bhServer, net.Listener) {
 	t.Helper()
-	core := newBHServer(testTunnelToken, v, &handle{}, nil)
+	core := newBHServer(testTunnelToken, "turbo", v, &handle{}, nil)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

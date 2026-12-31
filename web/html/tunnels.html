@@ -3,10 +3,12 @@
 
 {{ template "page/body_start" .}}
 {{ template "page/shell_start" . }}
-<!-- Header (Add Tunnel / Refresh) lives OUTSIDE the spinner on purpose:
-     loading one section must never disable creating or refreshing
-     tunnels. The spinner covers only the inbox + tunnel cards below,
-     and each of those loads and fails independently. -->
+<!-- BackPack's flow, in the panel's own skin: Add Tunnel builds THIS end and
+     hands over one backpack:// setup link; on the other panel the operator
+     pastes it under Import Setup Link, reviews what it carries, confirms, and
+     the two halves connect. No approval inbox, no peer-panel API fields, no
+     token typed twice. Header lives OUTSIDE the spinner so a load can never
+     disable creating, importing or refreshing tunnels. -->
 <transition name="list" appear>
   <a-row :gutter="[16, 16]" :style="{ margin: 0 }">
     <a-col :span="24">
@@ -30,61 +32,8 @@
   </transition>
   <a-spin :spinning="spinning" :delay="300" tip='{{ i18n "loading"}}' size="large">
     <a-row :gutter="[16, 16]" :style="{ margin: 0 }">
-
-      <!-- Incoming tunnel requests: the approval inbox for THIS panel as the
-           DESTINATION. A peer panel asked (through the token-gated node API)
-           to open a tunnel to us; approving creates the server-role half here
-           and starts it, so the peer's next dial completes. Pending first. -->
-      <a-col :span="24" v-if="requests.length || requestsError">
-        <div class="bo-tile" :style="{ padding: 'var(--sp-4)' }">
-          <div class="bo-tile-head">
-            <div class="bo-tile-title">
-              [[ labels.requests ]]
-              <span class="bo-tile-meta">[[ pendingCount ]]</span>
-            </div>
-          </div>
-          <div v-if="requestsError && !requests.length" :style="{ color: 'var(--error)', padding: 'var(--sp-3) 0' }">
-            [[ labels.requestsError ]][[ requestsError ? ': ' + requestsError : '' ]]
-            <a-button size="small" @click="loadRequests" :style="{ marginLeft: '8px' }">{{ i18n "pages.tunnels.refresh" }}</a-button>
-          </div>
-          <article v-for="req in requests" :key="req.id" class="bo-node-card"
-            :style="{ marginTop: '12px', borderColor: req.status === 'pending' ? 'var(--warn, #e6a23c)' : undefined }">
-            <header class="bo-node-head">
-              <div class="bo-node-name">
-                <span class="bo-lamp"
-                  :class="req.status === 'pending' ? 'bo-lamp--warn' : req.status === 'approved' ? 'bo-lamp--ok' : 'bo-lamp--off'"></span>
-                <span class="bo-node-title">[[ req.name ]]</span>
-              </div>
-              <span class="bo-node-role">[[ req.status ]]</span>
-            </header>
-            <div class="bo-node-url" :title="req.requesterUrl || req.requester">
-              [[ req.requester ]][[ req.requesterUrl ? ' · ' + req.requesterUrl : '' ]] · [[ req.transport ]] · :[[ req.peerPort ]]
-            </div>
-            <dl class="bo-node-kv">
-              <div>
-                <dt>[[ labels.ports ]]</dt>
-                <dd class="num">[[ requestPorts(req) ]]</dd>
-              </div>
-              <div>
-                <dt>[[ labels.requested ]]</dt>
-                <dd class="num">[[ fmtTs(req.createdAt) ]]</dd>
-              </div>
-            </dl>
-            <footer class="bo-node-foot" v-if="req.status === 'pending'">
-              <div class="bo-row-actions">
-                <a @click="decide(req, true)" :style="{ color: 'var(--ok)', fontWeight: 600 }">[[ labels.approve ]]</a>
-                <a-divider type="vertical"></a-divider>
-                <a @click="decide(req, false)" :style="{ color: 'var(--error)' }">[[ labels.deny ]]</a>
-              </div>
-            </footer>
-          </article>
-        </div>
-      </a-col>
-
-      <!-- Tunnel cards. A tunnel is a thing with a name, two ends and a health
-           story; the table it replaced scattered those across seven columns and
-           made the actions the widest cell on the screen. Each card carries its
-           own state and the five things an operator does to it. -->
+      <!-- Tunnel cards. One card = one half of a pair: its name, its side,
+           the carrier, health, real ping, ports and live throughput. -->
       <a-col :span="24">
         <div class="bo-tile" :style="{ padding: 'var(--sp-4)' }">
           <div class="bo-tile-head">
@@ -112,16 +61,8 @@
                     :class="!row.enable ? 'bo-lamp--off' : (row.status === 'up' ? 'bo-lamp--ok' : row.status === 'error' ? 'bo-lamp--error' : row.status === 'stalled' ? 'bo-lamp--warn' : 'bo-lamp--idle')"></span>
                   <span class="bo-node-title">[[ row.name ]]</span>
                 </div>
-                <span class="bo-node-role">[[ row.direction === 'direct' ? labels.direct : labels.reverse ]]</span>
+                <span class="bo-node-role">[[ sideLabel(row) ]]</span>
               </header>
-              <!-- The peer PANEL's status, always visible (like a node's
-                   pairing line): which panel this tunnel talks to — auto-
-                   detected from the peer address — and where the approval
-                   handshake stands, so "down" never has to be guessed at. -->
-              <div v-if="row.peerApiUrl || row.peerRequestState"
-                class="bo-node-url" :title="row.peerApiUrl || ''">
-                [[ labels.peerPanel ]]: [[ peerPanelLabel(row) ]]
-              </div>
 
               <div class="bo-node-url" :title="row.serverAddr ? row.serverAddr.host + ':' + row.serverAddr.port : ''">
                 [[ row.serverAddr ? row.serverAddr.host + ':' + row.serverAddr.port : '—' ]]
@@ -135,6 +76,10 @@
                 <div>
                   <dt>[[ labels.health ]]</dt>
                   <dd><a-badge :status="statusBadge(row)" :text="statusLabel(row)"></a-badge></dd>
+                </div>
+                <div>
+                  <dt>[[ labels.ping ]]</dt>
+                  <dd class="num"><b :style="{ color: pingColor(row) }">[[ pingLabel(row) ]]</b></dd>
                 </div>
                 <div>
                   <dt>[[ labels.ports ]]</dt>
@@ -174,9 +119,10 @@
     </a-row>
   </a-spin>
 
-<!-- Add / edit tunnel. The wizard's common case is: name + role + transport +
-     the peer's address + the shared token + the forwarded ports. The token
-     generator is one click; the link-test fills the "which carrier?" answer. -->
+<!-- Add / edit tunnel: the same questions BackPack's wizard asks — name,
+     side/direction, transport family, the tunnel port, forwarded ports and
+     the performance preset. The token is minted by the panel and travels in
+     the setup link; no operator ever sees or retypes it. -->
 <a-modal v-model="modal.visible" :title="modal.id ? labels.edit : labels.add"
   :width="640" :class="themeSwitcher.currentTheme" :footer="null">
   <a-form layout="vertical">
@@ -196,23 +142,12 @@
       </a-col>
       <a-col :xs="24" :md="12">
         <a-form-item :label="labels.transport">
-          <a-select v-model="modal.transport">
-            <a-select-option value="tcp">TCP</a-select-option>
-            <a-select-option value="tcp-tls">TCP + TLS</a-select-option>
-            <a-select-option value="stealth">Stealth (Noise)</a-select-option>
-            <a-select-option value="tcpmux">TCP Mux (smux)</a-select-option>
-            <a-select-option value="ws">WebSocket</a-select-option>
-            <a-select-option value="wss">WSS (TLS)</a-select-option>
-            <a-select-option value="wsmux">WS Mux (smux)</a-select-option>
-            <a-select-option value="wssmux">WSS Mux (smux)</a-select-option>
-            <a-select-option value="kcp">KCP + FEC (UDP)</a-select-option>
-            <a-select-option value="quic">QUIC (UDP)</a-select-option>
-            <a-select-option value="bh-tcp">Backhaul TCP</a-select-option>
-            <a-select-option value="bh-ws">Backhaul WebSocket</a-select-option>
-            <a-select-option value="bh-wss">Backhaul WSS (TLS)</a-select-option>
-            <a-select-option value="bh-tcpmux">Backhaul TCP Mux (smux)</a-select-option>
-            <a-select-option value="bh-wsmux">Backhaul WS Mux (smux)</a-select-option>
-            <a-select-option value="bh-wssmux">Backhaul WSS Mux (smux)</a-select-option>
+          <a-select v-model="modal.transport" show-search option-filter-prop="children">
+            <a-select-opt-group v-for="group in transportGroups" :key="group.label" :label="group.label">
+              <a-select-option v-for="entry in group.entries" :key="entry.value" :value="entry.value">
+                [[ entry.label ]] <span :style="{ opacity: 0.5 }">· [[ entry.value ]]</span>
+              </a-select-option>
+            </a-select-opt-group>
           </a-select>
         </a-form-item>
       </a-col>
@@ -221,6 +156,7 @@
           <a-select v-model="modal.tuning">
             <a-select-option value="balance">Balance</a-select-option>
             <a-select-option value="turbo">Turbo</a-select-option>
+            <a-select-option value="aggressive">Aggressive</a-select-option>
             <a-select-option value="throughput">Throughput</a-select-option>
           </a-select>
         </a-form-item>
@@ -238,37 +174,16 @@
           </a-row>
         </a-form-item>
       </a-col>
-      <!-- No local/source address, peer panel API URL or legacy peer token
-           fields: the requester panel auto-detects the peer panel from the
-           peer address above, authenticates with this tunnel's own shared
-           token and files the approval request on the peer's Tunnels page —
-           exactly like a node pairing, but on the tunnel's own protocol. -->
-      <a-col :span="24">
-        <a-form-item :label="labels.token">
-          <a-row :gutter="[8,8]" type="flex">
-            <a-col :flex="1">
-              <a-input v-model="modal.token" :placeholder="labels.tokenPlaceholder"></a-input>
-            </a-col>
-            <a-col :style="{ whiteSpace: 'nowrap' }">
-              <a-button icon="key" :loading="genTok" @click="genToken">{{ i18n "pages.tunnels.genToken" }}</a-button>
-            </a-col>
-          </a-row>
-          <div :style="{ color: 'var(--text-3)', fontSize: '11px', marginTop: '4px' }">
-            [[ labels.tokenHint ]]
-          </div>
-        </a-form-item>
-      </a-col>
+      <!-- No token, no local/source address, no peer panel API URL, no legacy
+           peer token: BackPack's wizard asks none of these. The panel mints
+           the 64-character token, and the setup link carries it to the other
+           side along with every paired setting. -->
       <a-col :span="24">
         <a-form-item :label="labels.ports">
           <a-input v-model="modal.ports" :placeholder="labels.portsPlaceholder"></a-input>
           <div :style="{ color: 'var(--text-3)', fontSize: '11px', marginTop: '4px' }">
             [[ labels.portsHint ]]
           </div>
-        </a-form-item>
-      </a-col>
-      <a-col :span="24" v-if="modal.transport === 'tcp-tls' || modal.transport === 'wss' || modal.transport === 'wssmux' || modal.transport === 'bh-wss' || modal.transport === 'bh-wssmux'">
-        <a-form-item :label="labels.fingerprint">
-          <a-input v-model="modal.fingerprint" :placeholder="labels.fingerprintPlaceholder"></a-input>
         </a-form-item>
       </a-col>
       <a-col :span="24">
@@ -281,6 +196,24 @@
       <a-button type="primary" :loading="modal.saving" @click="save">{{ i18n "save" }}</a-button>
     </a-space>
   </a-form>
+</a-modal>
+
+<!-- The wizard's DONE step: the one line the other server needs. Like
+     BackPack's setupLinkHTML block, it also shows the install line for a
+     server that has no panel yet, and says plainly that the link is a secret. -->
+<a-modal v-model="doneModal.visible" :title="labels.doneTitle" :footer="null" :width="620">
+  <div :style="{ color: 'var(--text-2)', marginBottom: '12px' }">[[ labels.doneHint ]]</div>
+  <div :style="{ fontWeight: 600, marginBottom: '6px' }">[[ labels.applyLine ]]</div>
+  <a-textarea ref="doneLinkText" v-model="doneModal.link" :rows="4" readonly></a-textarea>
+  <a-space style="width: 100%; justifyContent: 'flex-end'; marginTop: '8px'">
+    <a-button icon="copy" @click="copyDoneLink" :disabled="!doneModal.link">[[ labels.copyLink ]]</a-button>
+  </a-space>
+  <div :style="{ color: 'var(--warn, #e6a23c)', fontSize: '12px', marginTop: '8px' }">[[ labels.secret ]]</div>
+  <div :style="{ fontWeight: 600, marginTop: '16px', marginBottom: '6px' }">[[ labels.installLine ]]</div>
+  <a-textarea :value="doneModal.install" :rows="2" readonly></a-textarea>
+  <a-space style="width: 100%; justifyContent: 'flex-end'; marginTop: '16px'">
+    <a-button type="primary" @click="doneModal.visible = false">{{ i18n "confirm" }}</a-button>
+  </a-space>
 </a-modal>
 
 <!-- Link-test result: what the path measured and which carrier it recommends. -->
@@ -305,9 +238,7 @@
   <div v-else :style="{ color: 'var(--text-3)' }">[[ labels.linkHint ]]</div>
 </a-modal>
 
-<!-- Tunnel health: the last N state transitions the watchdog recorded for
-     this tunnel (up / stalled / error, with the engine's reason). The operator
-     opens it to answer "when did this tunnel last stall" without the log. -->
+<!-- Tunnel health: the last N state transitions the watchdog recorded. -->
 <a-modal v-model="healthModal.visible" :title="labels.health" :footer="null" :width="520">
   <a-spin :spinning="healthModal.loading">
     <a-timeline v-if="healthModal.events && healthModal.events.length">
@@ -325,70 +256,119 @@
   </a-spin>
 </a-modal>
 
-<!-- Setup link: this half's complete spec as one paste-anywhere string.
-     The other panel imports it (its own Tunnels page → Import Setup Link)
-     and the mirror half is built instantly — the BackPack flow. No
-     panel-to-panel HTTP is involved, so pairing cannot die on peer
-     detection, TLS or panel ports. The link carries the shared token:
-     treat it as a secret. -->
+<!-- Setup link for an existing tunnel (Manage → Setup link). -->
 <a-modal v-model="setupLinkModal.visible" :title="labels.setupLink" :footer="null" :width="560">
   <a-textarea ref="setupLinkText" v-model="setupLinkModal.text" :rows="5" readonly></a-textarea>
   <div :style="{ color: 'var(--text-3)', fontSize: '12px', marginTop: '8px' }">
     [[ labels.setupLinkHint ]]
   </div>
+  <div :style="{ color: 'var(--warn, #e6a23c)', fontSize: '12px', marginTop: '4px' }">[[ labels.secret ]]</div>
   <a-space style="width: 100%; justifyContent: 'flex-end'; marginTop: '16px'">
     <a-button @click="setupLinkModal.visible = false">{{ i18n "cancel" }}</a-button>
     <a-button type="primary" icon="copy" @click="copySetupLink" :disabled="!setupLinkModal.text">[[ labels.copyLink ]]</a-button>
   </a-space>
 </a-modal>
 
-<!-- Import setup link: paste a link minted by the peer panel; this panel
-     builds and starts the mirror half (opposite wire role, same token,
-     ports and transport) through the same approval path an HTTP request
-     would take. -->
-<a-modal v-model="importModal.visible" :title="labels.importLink" :footer="null" :width="560">
-  <a-textarea v-model="importModal.text" :rows="5" :placeholder="labels.importLinkPlaceholder"></a-textarea>
-  <div :style="{ color: 'var(--text-3)', fontSize: '12px', marginTop: '8px' }">
-    [[ labels.importLinkHint ]]
+<!-- Import Setup Link: paste → review → Create This Tunnel → connecting
+     (BackPack's Setup Kharej → Setup Link → Create This Tunnel). The link
+     is decoded on the server, so the review shows exactly what will be
+     built, and nothing is written until the confirm. -->
+<a-modal v-model="importModal.visible" :title="labels.importLink" :footer="null" :width="560"
+  @cancel="resetImport">
+  <div v-if="importModal.step === 'paste'">
+    <a-textarea v-model="importModal.text" :rows="5" :placeholder="labels.importLinkPlaceholder"></a-textarea>
+    <div :style="{ color: 'var(--text-3)', fontSize: '12px', marginTop: '8px' }">
+      [[ labels.importLinkHint ]]
+    </div>
+    <a-space style="width: 100%; justifyContent: 'flex-end'; marginTop: '16px'">
+      <a-button @click="importModal.visible = false">{{ i18n "cancel" }}</a-button>
+      <a-button type="primary" icon="link" :loading="importModal.saving" @click="previewLink"
+        :disabled="!importModal.text.trim()">[[ labels.setUpFromLink ]]</a-button>
+    </a-space>
   </div>
-  <a-space style="width: 100%; justifyContent: 'flex-end'; marginTop: '16px'">
-    <a-button @click="importModal.visible = false">{{ i18n "cancel" }}</a-button>
-    <a-button type="primary" icon="link" :loading="importModal.saving" @click="doImportLink" :disabled="!importModal.text.trim()">[[ labels.importLink ]]</a-button>
-  </a-space>
+  <div v-else-if="importModal.step === 'review' && importModal.preview">
+    <a-descriptions :column="1" size="small" bordered>
+      <a-descriptions-item :label="labels.name">[[ importModal.preview.name ]]</a-descriptions-item>
+      <a-descriptions-item :label="labels.side">[[ sideWord(importModal.preview.side) ]]</a-descriptions-item>
+      <a-descriptions-item :label="labels.transport">[[ importModal.preview.transport ]]</a-descriptions-item>
+      <a-descriptions-item :label="labels.peer">[[ importModal.preview.host ]]:[[ importModal.preview.port ]]</a-descriptions-item>
+      <a-descriptions-item :label="labels.ports">[[ importModal.preview.ports || '—' ]]</a-descriptions-item>
+      <a-descriptions-item :label="labels.preset">[[ importModal.preview.preset ]]</a-descriptions-item>
+      <a-descriptions-item :label="labels.token">[[ importModal.preview.tokenHint ]]</a-descriptions-item>
+    </a-descriptions>
+    <div v-if="importModal.preview.alreadyHere" :style="{ color: 'var(--warn, #e6a23c)', marginTop: '10px' }">
+      [[ labels.alreadyHere ]]
+    </div>
+    <div :style="{ color: 'var(--warn, #e6a23c)', fontSize: '12px', marginTop: '10px' }">[[ labels.secret ]]</div>
+    <a-space style="width: 100%; justifyContent: 'flex-end'; marginTop: '16px'">
+      <a-button @click="importModal.step = 'paste'">{{ i18n "cancel" }}</a-button>
+      <a-button type="primary" :loading="importModal.saving" @click="doImportLink">[[ labels.createThisTunnel ]]</a-button>
+    </a-space>
+  </div>
+  <div v-else-if="importModal.step === 'connecting'">
+    <a-spin :spinning="true" tip="[[ labels.connecting ]]">
+      <div :style="{ padding: '24px 0' }">
+        <b>[[ labels.connecting ]]</b>
+        <div :style="{ color: 'var(--text-3)', fontSize: '12px', marginBottom: '12px' }">[[ labels.connectingHint ]]</div>
+        <div :style="{ color: 'var(--ok)' }">✓ [[ labels.stageWrite ]]</div>
+        <div :style="{ color: 'var(--ok)' }">✓ [[ labels.stageStart ]]</div>
+      </div>
+    </a-spin>
+  </div>
 </a-modal>
 
 {{ template "page/shell_end" . }}
 {{template "component/aSidebar" .}}
 {{template "component/aThemeSwitch" .}}
 <script>
+  // Transport families, the way BackPack's wizard groups them: family first,
+  // variant second. The BackHaul-wire carriers ride the same control/pool
+  // engine a stock BackHaul binary speaks.
+  const TUNNEL_TRANSPORT_GROUPS = [
+    { label: 'TCP', entries: [
+      { value: 'tcp', label: 'TCP' },
+      { value: 'tcp-tls', label: 'TCP + TLS' },
+      { value: 'tcpmux', label: 'TCP Mux (smux)' },
+      { value: 'stealth', label: 'TCP + Stealth (Noise)' },
+      { value: 'bh-tcp', label: 'BackHaul TCP' },
+      { value: 'bh-tcpmux', label: 'BackHaul TCP Mux (smux)' },
+    ] },
+    { label: 'WebSocket', entries: [
+      { value: 'ws', label: 'WS' },
+      { value: 'wss', label: 'WSS (TLS)' },
+      { value: 'wsmux', label: 'WS Mux (smux)' },
+      { value: 'wssmux', label: 'WSS Mux (smux)' },
+      { value: 'bh-ws', label: 'BackHaul WS' },
+      { value: 'bh-wss', label: 'BackHaul WSS (TLS)' },
+      { value: 'bh-wsmux', label: 'BackHaul WS Mux (smux)' },
+      { value: 'bh-wssmux', label: 'BackHaul WSS Mux (smux)' },
+    ] },
+    { label: 'UDP', entries: [
+      { value: 'kcp', label: 'KCP + FEC' },
+      { value: 'quic', label: 'QUIC (TLS 1.3)' },
+    ] },
+  ];
+
   const app = new Vue({
     delimiters: ['[[', ']]'],
     mixins: [MediaQueryMixin],
     el: '#app',
-    // data is a function, not an object literal: blankModal() lives under
-    // methods, and methods only exist on the instance. As a literal the call ran
-    // before Vue existed, threw "blankModal is not defined", and took the whole
-    // page down with it.
     data() {
       return {
       themeSwitcher,
       pageTitle: '{{ i18n "pages.tunnels.title" }}',
-      // pageClass is read by the shell in page.html (:class="[…, pageClass]").
-      // Vue 2 throws a ReferenceError for a name the instance does not define,
-      // which is what blanked the page after the blankModal fix.
       pageClass: 'tunnels-page',
       spinning: false,
       refreshing: false,
-      genTok: false,
       rows: [],
       rowsError: '',
-      requests: [],
-      requestsError: '',
+      transportGroups: TUNNEL_TRANSPORT_GROUPS,
       modal: this.blankModal(),
       ltModal: { visible: false, result: null },
       healthModal: { visible: false, loading: false, events: [] },
+      doneModal: { visible: false, link: '', install: '' },
       setupLinkModal: { visible: false, text: '' },
-      importModal: { visible: false, text: '', saving: false },
+      importModal: { visible: false, text: '', preview: null, step: 'paste', saving: false },
       labels: {
         title: '{{ i18n "pages.tunnels.title" }}',
         add: '{{ i18n "pages.tunnels.add" }}',
@@ -402,18 +382,15 @@
         direction: '{{ i18n "pages.tunnels.direction" }}',
         transport: '{{ i18n "pages.tunnels.transport" }}',
         tuning: '{{ i18n "pages.tunnels.tuning" }}',
+        preset: '{{ i18n "pages.tunnels.preset" }}',
+        side: '{{ i18n "pages.tunnels.side" }}',
         peer: '{{ i18n "pages.tunnels.peer" }}',
         hostPlaceholder: '{{ i18n "pages.tunnels.hostPlaceholder" }}',
         portPlaceholder: '{{ i18n "pages.tunnels.portPlaceholder" }}',
         token: '{{ i18n "pages.tunnels.token" }}',
-        tokenPlaceholder: '{{ i18n "pages.tunnels.tokenPlaceholder" }}',
-        tokenHint: '{{ i18n "pages.tunnels.tokenHint" }}',
-        genToken: '{{ i18n "pages.tunnels.genToken" }}',
         ports: '{{ i18n "pages.tunnels.ports" }}',
         portsPlaceholder: '{{ i18n "pages.tunnels.portsPlaceholder" }}',
         portsHint: '{{ i18n "pages.tunnels.portsHint" }}',
-        fingerprint: '{{ i18n "pages.tunnels.fingerprint" }}',
-        fingerprintPlaceholder: '{{ i18n "pages.tunnels.fingerprintPlaceholder" }}',
         proxyV2: '{{ i18n "pages.tunnels.proxyV2" }}',
         reachable: '{{ i18n "pages.tunnels.reachable" }}',
         latency: '{{ i18n "pages.tunnels.latency" }}',
@@ -426,17 +403,7 @@
         direct: '{{ i18n "pages.tunnels.direct" }}',
         reverse: '{{ i18n "pages.tunnels.reverse" }}',
         speed: '{{ i18n "pages.tunnels.speed" }}',
-        requests: '{{ i18n "pages.tunnels.requests" }}',
-        requestsError: '{{ i18n "pages.tunnels.requestsError" }}',
-        approve: '{{ i18n "pages.tunnels.approve" }}',
-        deny: '{{ i18n "pages.tunnels.deny" }}',
-        requested: '{{ i18n "pages.tunnels.requested" }}',
-        peerPanel: '{{ i18n "pages.tunnels.peerPanel" }}',
-        peerPending: '{{ i18n "pages.tunnels.peerPending" }}',
-        peerApproved: '{{ i18n "pages.tunnels.peerApproved" }}',
-        peerDenied: '{{ i18n "pages.tunnels.peerDenied" }}',
-        peerNoPeerNode: '{{ i18n "pages.tunnels.peerNoPeerNode" }}',
-        peerUnreachable: '{{ i18n "pages.tunnels.peerUnreachable" }}',
+        ping: '{{ i18n "pages.tunnels.ping" }}',
         setupLink: '{{ i18n "pages.tunnels.setupLink" }}',
         setupLinkHint: '{{ i18n "pages.tunnels.setupLinkHint" }}',
         importLink: '{{ i18n "pages.tunnels.importLink" }}',
@@ -446,6 +413,20 @@
         copied: '{{ i18n "pages.tunnels.copied" }}',
         imported: '{{ i18n "pages.tunnels.imported" }}',
         portsTooMany: '{{ i18n "pages.tunnels.portsTooMany" }}',
+        doneTitle: '{{ i18n "pages.tunnels.doneTitle" }}',
+        doneHint: '{{ i18n "pages.tunnels.doneHint" }}',
+        applyLine: '{{ i18n "pages.tunnels.applyLine" }}',
+        installLine: '{{ i18n "pages.tunnels.installLine" }}',
+        secret: '{{ i18n "pages.tunnels.secret" }}',
+        setUpFromLink: '{{ i18n "pages.tunnels.setUpFromLink" }}',
+        createThisTunnel: '{{ i18n "pages.tunnels.createThisTunnel" }}',
+        connecting: '{{ i18n "pages.tunnels.connecting" }}',
+        connectingHint: '{{ i18n "pages.tunnels.connectingHint" }}',
+        stageWrite: '{{ i18n "pages.tunnels.stageWrite" }}',
+        stageStart: '{{ i18n "pages.tunnels.stageStart" }}',
+        alreadyHere: '{{ i18n "pages.tunnels.alreadyHere" }}',
+        sideIran: '{{ i18n "pages.tunnels.sideIran" }}',
+        sideKharej: '{{ i18n "pages.tunnels.sideKharej" }}',
       },
       };
     },
@@ -453,45 +434,15 @@
       blankModal() {
         return {
           visible: false, id: 0, name: '', direction: 'reverse', transport: 'tcp', tuning: 'turbo',
-          host: '', port: null, token: '', ports: '', fingerprint: '',
-          proxyV2: false,
-          saving: false,
+          host: '', port: null, ports: '', proxyV2: false, saving: false,
         };
       },
       async load() {
-        // One load at a time: the silent-refresh interval and a manual
-        // Refresh must not stack overlapping sweeps behind a slow panel.
         if (this._loading) return;
         this._loading = true;
-        // Spin only when there is nothing to show yet: with data already
-        // on screen the overlay blocks the card actions for seconds and
-        // reads as "the page is stuck, buttons dead" even though the
-        // data underneath is fine. A refresh with rows present swaps
-        // the data in place instead of covering it.
-        this.spinning = !this.rows.length && !this.requests.length;
-        // Watchdog: the spinner must never outlive ~3s, whatever a
-        // request does (queued behind a saturated connection pool,
-        // trickling, aborted late). The rows half still lands whenever
-        // it lands; the silent refresh below keeps data fresh.
+        this.spinning = !this.rows.length;
         const watchdog = setTimeout(() => { this.spinning = false; }, 3000);
         try {
-          // The inbox loads in the BACKGROUND and never gates anything:
-          // awaiting it beside the rows (even in parallel) kept the
-          // spinner alive until BOTH halves settled, so a slow /requests
-          // on a destination panel spun over an already-rendered tunnel
-          // table for the full watchdog window on every visit — "the
-          // page is stuck" with perfectly good data underneath. The
-          // spinner belongs to the rows half alone; the inbox swaps in
-          // whenever it lands and the silent interval keeps it fresh.
-          //
-          // Hard-capped at 6s regardless: the watchdog clears the
-          // SPINNER at 3s, but if the underlying request never settles
-          // (wedged panel endpoint, hung connection), this load must
-          // still finish — _loading released, Refresh usable again —
-          // instead of the page sitting in a loading state that only a
-          // reload escapes. A rows half that lands late still updates
-          // the page when it arrives.
-          this.loadRequests();
           await Promise.race([
             this.loadRows().catch(() => {}),
             new Promise(res => setTimeout(res, 6000)),
@@ -502,14 +453,7 @@
           this._loading = false;
         }
       },
-      // Each half loads independently and WITH a timeout: HttpUtil/axios
-      // has no default timeout, so one wedged endpoint (panel mid-restart,
-      // half-upgraded binary) used to pin this page on its spinner forever
-      // and hide the very requests the operator came to approve. A failed
-      // half keeps its previous data; the silent refresh below heals it.
       async loadRows() {
-        // In-flight guard: the silent interval must not stack a second
-        // sweep on top of a still-pending one against a slow panel.
         if (this._rowsLoading) return;
         this._rowsLoading = true;
         try {
@@ -518,90 +462,35 @@
             this.rows = msg.obj || [];
             this.rowsError = '';
           } else {
-            // Surface it instead of an indistinguishable empty table: a
-            // failed list read as "no tunnels" for years, and the page
-            // looked broken in exactly the way operators reported
-            // ("stuck, nothing works") with no on-screen reason.
             this.rowsError = (msg && msg.msg) || 'HTTP error';
           }
         } finally {
           this._rowsLoading = false;
         }
       },
-      async loadRequests() {
-        // The approval inbox: the peer panels' tunnel requests aimed at
-        // this panel. A failure (older binary, panel restarting) keeps
-        // the previous inbox AND surfaces itself (requestsError + retry
-        // in the card) — silently showing an empty inbox while a peer
-        // waits for approval is how requests got "lost" in production.
-        if (this._requestsLoading) return;
-        this._requestsLoading = true;
-        try {
-          const reqMsg = await HttpUtil.get('/panel/api/tunnels/requests', null, { timeout: 15000 });
-          if (reqMsg && reqMsg.success) {
-            this.requests = reqMsg.obj || [];
-            this.requestsError = '';
-          } else {
-            this.requestsError = (reqMsg && reqMsg.msg) || 'HTTP error';
-          }
-        } finally {
-          this._requestsLoading = false;
-        }
-      },
       async refresh() {
         if (this.refreshing) return;
         this.refreshing = true;
-        try {
-          // Re-ask peer approvals that never settled (peer was down or
-          // restarting when the tunnel was saved, so the request never
-          // landed or its poll died). Deduped server-side; fire-and-forget
-          // so a slow backend never blocks the reload below.
-          HttpUtil.post('/panel/api/tunnels/reask', {}, { timeout: 8000 });
-          await this.load();
-        } finally {
-          this.refreshing = false;
-        }
+        try { await this.load(); } finally { this.refreshing = false; }
       },
-      // decide is the destination operator's call on one incoming request.
-      // Approving creates the server half HERE and starts it; the requester's
-      // poll picks the answer up and the tunnel comes up within seconds.
-      async decide(req, approve) {
-        const msg = await HttpUtil.post(`/panel/api/tunnels/requests/${req.id}/decide`, {
-          approve: approve,
-        }, { timeout: 20000 });
-        if (msg && msg.success) {
-          this.$message.success(approve ? this.labels.approve : this.labels.deny);
-          await this.load();
-        }
+      // Transport families are BackPack's own grouping: TCP, WebSocket, UDP,
+      // with the BackHaul-wire carriers alongside the native ones.
+      sideLabel(row) {
+        return row.role === 'server' ? this.labels.sideIran : this.labels.sideKharej;
       },
-      requestPorts(req) {
-        let maps = [];
-        if (req.forwardedPorts) {
-          try { maps = JSON.parse(req.forwardedPorts); } catch (e) { maps = []; }
-        }
-        if (!maps.length) return '—';
-        return maps.map(m => m.local + (m.udp ? '/udp' : '')).join(', ');
+      sideWord(side) {
+        return side === 'iran' ? this.labels.sideIran : this.labels.sideKharej;
       },
-      // peerPanelLabel is the peer panel's status line: the auto-detected
-      // panel address (falling back to the tunnel's peer host until
-      // detection caches one) plus where the approval handshake stands.
-      peerPanelLabel(row) {
-        const base = row.peerApiUrl || (row.serverAddr ? row.serverAddr.host : '');
-        const state = row.peerRequestState ? this.peerStateLabel(row.peerRequestState) : '';
-        if (!base && !state) return '—';
-        return (base || '—') + (state ? ' — ' + state : '');
+      pingLabel(row) {
+        if (!row.enable || row.status !== 'up' || !row.rttMs || row.rttMs <= 0) return '—';
+        return row.rttMs + ' ms';
       },
-      // peerStateLabel renders the requester-side approval state as the
-      // operator's words: WHAT is missing before this tunnel can come up.
-      peerStateLabel(state) {
-        switch (state) {
-          case 'pending': return '⏳ ' + this.labels.peerPending;
-          case 'approved': return '✓ ' + this.labels.peerApproved;
-          case 'denied': return '✕ ' + this.labels.peerDenied;
-          case 'no-peer-node': return '• ' + this.labels.peerNoPeerNode;
-          case 'unreachable': return '• ' + this.labels.peerUnreachable;
-          default: return state;
-        }
+      pingColor(row) {
+        const ms = row.rttMs || 0;
+        if (!row.enable || row.status !== 'up' || ms <= 0) return 'var(--text-3)';
+        if (ms < 120) return 'var(--ok)';
+        if (ms < 300) return 'var(--warn, #e6a23c)';
+        return 'var(--error)';
       },
       openAdd() {
         this.modal = this.blankModal();
@@ -610,24 +499,16 @@
       openEdit(row) {
         this.modal = {
           visible: true, id: row.id, name: row.name, direction: row.direction || 'reverse',
-          transport: row.transport || 'tcp', tuning: row.tuning || 'balance',
+          transport: row.transport || 'tcp', tuning: row.tuning || 'turbo',
           host: row.serverAddr ? row.serverAddr.host : '', port: row.serverAddr ? row.serverAddr.port : null,
-          token: row.token || '', ports: this.portsFromRow(row), fingerprint: row.tlsFingerprint || '',
-          proxyV2: !!row.proxyProtoV2,
-          saving: false,
+          ports: this.portsFromRow(row), proxyV2: !!row.proxyProtoV2, saving: false,
         };
       },
-      // The port list is stored as a JSON array on the row; the form edits it
-      // as the human-readable "443 / 53/udp / 443=127.0.0.1:2096" text the
-      // wizard shows, then re-marshals it on save.
       portsFromRow(row) {
         let maps = [];
         if (row.forwardedPorts) {
           try { maps = JSON.parse(row.forwardedPorts); } catch (e) { maps = []; }
         }
-        // Compress consecutive ports sharing backend+protocol back into
-        // range text ("443-450=5201") so a wide forward stays readable
-        // — and re-saves identically — in the edit form.
         const parts = [];
         let run = null;
         const flush = () => {
@@ -649,14 +530,8 @@
         flush();
         return parts.join(' , ');
       },
-      // BackHaul/BackPack port syntax: "443", "53/udp", "443=5201",
-      // "443-450", "443-450=5201", "443-450/udp". A range with one
-      // backend forwards EVERY listen port in it to that backend
-      // (BackHaul semantics); a bare numeric backend is loopback, as
-      // the engine dials the stored string verbatim. Expansion is
-      // capped: beyond 1024 maps the save aborts with a message
-      // instead of silently truncating what the operator typed.
-      // Returns null on overflow; save() turns that into the error.
+      // BackPack/BackHaul port syntax: "443", "53/udp", "443=5201",
+      // "443-450", "443-450=5201", "443-450/udp". Capped at 1024 maps.
       portsToRow(text) {
         if (!text || !text.trim()) return '[]';
         const maps = [];
@@ -701,25 +576,44 @@
         const payload = {
           name: m.name, direction: m.direction, transport: m.transport, tuning: m.tuning,
           serverAddr: { host: m.host || '', port: m.port || 0 },
-          // No local/source address and no peer panel API fields are sent:
-          // the panel auto-detects everything else from the peer address
-          // and this tunnel's own shared token (see discoverTunnelPeer).
-          // The panel posts url-encoded (axios-init.js), where the nested
-          // serverAddr object cannot ride one field — the controller reads
-          // these flat fields instead, so the peer address survives the trip.
           host: m.host || '', port: m.port || 0,
-          forwardedPorts,
-          token: m.token, tlsFingerprint: m.fingerprint, proxyProtoV2: m.proxyV2,
+          forwardedPorts, proxyProtoV2: m.proxyV2,
         };
         const url = m.id ? `/panel/api/tunnels/update/${m.id}` : '/panel/api/tunnels/add';
-        // Bounded: an unbounded POST against a restarting panel left the
-        // modal on its Saving spinner forever, reading as a dead page.
         const msg = await HttpUtil.post(url, payload, { timeout: 20000 });
         m.saving = false;
         if (msg && msg.success) {
           m.visible = false;
           await this.load();
+          // The wizard's last step is the setup link, exactly like BackPack's
+          // Add tunnel "Done" screen. On an edit there is nothing new to hand
+          // over (the other side re-applies the link when it changes).
+          if (!m.id && msg.obj && msg.obj.id) await this.showDoneLink(msg.obj.id);
         }
+      },
+      async showDoneLink(id) {
+        const msg = await HttpUtil.get('/panel/api/tunnels/' + id + '/setup-link', null, { timeout: 15000 });
+        if (msg && msg.success && msg.obj) {
+          this.doneModal.link = msg.obj.link || '';
+          this.doneModal.install = msg.obj.install || '';
+          this.doneModal.visible = true;
+        }
+      },
+      async copyText(text) {
+        if (!text) return;
+        try {
+          await navigator.clipboard.writeText(text);
+          this.$message.success(this.labels.copied);
+          return;
+        } catch (e) { /* fall through to the textarea select/copy path */ }
+        return false;
+      },
+      async copyDoneLink() {
+        const ok = await this.copyText(this.doneModal.link);
+        if (ok !== false) return;
+        const el = this.$refs.doneLinkText;
+        const ta = el && el.$el ? el.$el.querySelector('textarea') : el;
+        if (ta) { ta.select(); document.execCommand('copy'); this.$message.success(this.labels.copied); }
       },
       async del(row) {
         const msg = await HttpUtil.post(`/panel/api/tunnels/del/${row.id}`, {}, { timeout: 15000 });
@@ -729,11 +623,6 @@
         const msg = await HttpUtil.post(`/panel/api/tunnels/enable/${row.id}`, { enable: !row.enable }, { timeout: 15000 });
         if (msg && msg.success) await this.load();
       },
-      // Setup link (the BackPack flow): this half's full spec as one
-      // string the operator pastes into the OTHER panel, whose import
-      // builds the mirror half instantly — no panel-to-panel request,
-      // no peer detection, no TLS to trip over. The automatic approval
-      // handshake stays as a convenience; pairing never depends on it.
       async openSetupLink(row) {
         this.setupLinkModal.visible = true;
         this.setupLinkModal.text = '';
@@ -741,32 +630,58 @@
         if (msg && msg.success && msg.obj) this.setupLinkModal.text = msg.obj.link || '';
       },
       async copySetupLink() {
-        const text = this.setupLinkModal.text || '';
-        if (!text) return;
-        try {
-          await navigator.clipboard.writeText(text);
-          this.$message.success(this.labels.copied);
-          return;
-        } catch (e) { /* fall through to the textarea select/copy path */ }
+        const ok = await this.copyText(this.setupLinkModal.text);
+        if (ok !== false) return;
         const el = this.$refs.setupLinkText;
         const ta = el && el.$el ? el.$el.querySelector('textarea') : el;
         if (ta) { ta.select(); document.execCommand('copy'); this.$message.success(this.labels.copied); }
       },
+      resetImport() {
+        this.importModal.step = 'paste';
+        this.importModal.preview = null;
+        this.importModal.saving = false;
+      },
       openImport() {
         this.importModal.visible = true;
         this.importModal.text = '';
-        this.importModal.saving = false;
+        this.resetImport();
       },
+      // Step 1: decode the link on the server, show what it would build.
+      async previewLink() {
+        const link = (this.importModal.text || '').trim();
+        if (!link || this.importModal.saving) return;
+        this.importModal.saving = true;
+        try {
+          const msg = await HttpUtil.post('/panel/api/tunnels/import-setup-link/preview', { link }, { timeout: 15000 });
+          if (msg && msg.success) {
+            this.importModal.preview = msg.obj;
+            this.importModal.step = 'review';
+          }
+        } finally {
+          this.importModal.saving = false;
+        }
+      },
+      // Step 2: confirm, then build and start this half. The connecting pane
+      // is the same two stages BackPack's wizard shows before the ping lands.
       async doImportLink() {
         const link = (this.importModal.text || '').trim();
         if (!link || this.importModal.saving) return;
         this.importModal.saving = true;
-        const msg = await HttpUtil.post('/panel/api/tunnels/import-setup-link', { link }, { timeout: 30000 });
-        this.importModal.saving = false;
-        if (msg && msg.success) {
-          this.importModal.visible = false;
-          this.$message.success(this.labels.imported + (msg.obj && msg.obj.name ? ': ' + msg.obj.name : ''));
-          await this.load();
+        this.importModal.step = 'connecting';
+        try {
+          const msg = await HttpUtil.post('/panel/api/tunnels/import-setup-link', { link }, { timeout: 30000 });
+          this.importModal.saving = false;
+          if (msg && msg.success) {
+            this.importModal.visible = false;
+            this.resetImport();
+            this.$message.success(this.labels.imported + (msg.obj && msg.obj.name ? ': ' + msg.obj.name : ''));
+            await this.load();
+          } else {
+            this.importModal.step = 'review';
+          }
+        } catch (e) {
+          this.importModal.saving = false;
+          this.importModal.step = 'review';
         }
       },
       async runLinkTest(row) {
@@ -777,11 +692,6 @@
         const msg = await HttpUtil.post('/panel/api/tunnels/linkTest', { host, port }, { timeout: 20000 });
         if (msg && msg.success && msg.obj) this.ltModal.result = msg.obj;
       },
-      // openHealth loads the last N state transitions the watchdog recorded
-      // for one tunnel, newest first. The operator opens it to answer "when
-      // did this tunnel last stall, and what did the engine say" without the
-      // log. An empty list is a valid answer: a tunnel that has never
-      // transitioned since boot has no events to show.
       async openHealth(row) {
         this.healthModal.visible = true;
         this.healthModal.loading = true;
@@ -790,7 +700,6 @@
         this.healthModal.loading = false;
         if (msg && msg.success) this.healthModal.events = msg.obj || [];
       },
-      // healthStateLabel renders a raw state string as the operator's label.
       healthStateLabel(state) {
         switch (state) {
           case 'up': return '{{ i18n "pages.tunnels.up" }}';
@@ -800,19 +709,12 @@
           default: return state;
         }
       },
-      // fmtTs renders a UnixMilli timestamp as "YYYY-MM-DD HH:mm".
       fmtTs(ms) {
         if (!ms) return '';
         const d = new Date(ms);
         return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') +
           '-' + String(d.getDate()).padStart(2, '0') + ' ' +
           String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-      },
-      async genToken() {
-        this.genTok = true;
-        const msg = await HttpUtil.post('/panel/api/tunnels/token/generate', {}, { timeout: 15000 });
-        this.genTok = false;
-        if (msg && msg.success && msg.obj) this.modal.token = msg.obj.token || '';
       },
       statusBadge(row) {
         if (!row.enable) return 'default';
@@ -849,22 +751,7 @@
       },
     },
     async mounted() {
-      // Silent refresh FIRST, before the initial load: a tunnel request
-      // filed by a peer panel — or a handshake state flipping on a card —
-      // should appear without a manual reload, and a transient load
-      // failure self-heals on the next tick. Starting the interval after
-      // an awaited load meant one wedged first sweep (slow panel, cold
-      // DB) postponed every refresh behind it. No spinner: rows and
-      // requests swap in place.
-      this._refreshTimer = setInterval(() => {
-        this.loadRows();
-        this.loadRequests();
-      }, 15000);
-      // A background tab has its timers throttled hard (Chrome clamps
-      // them to minutes): the load watchdog above then fires far too
-      // late when the operator comes back, leaving the spinner — and
-      // its click-blocking overlay — up over perfectly good data.
-      // Returning to the tab always lifts it and refreshes instead.
+      this._refreshTimer = setInterval(() => { this.loadRows(); }, 15000);
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden && this.spinning) {
           this.spinning = false;

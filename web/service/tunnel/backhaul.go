@@ -95,6 +95,23 @@ const (
 	bhMaxCtrlFrame = 8192
 )
 
+// bhPoolTargetFor is BackPack's pool sizing applied to the BackHaul wire:
+// Balance 4, Turbo 8 (the upstream default), Aggressive 32 refilled ahead
+// of demand, Throughput 16 for sustained transfers. Both ends keep their own
+// pool, so this is an end-local speed setting, not a paired one.
+func bhPoolTargetFor(tuning string) int {
+	switch tuning {
+	case "balance":
+		return 4
+	case "aggressive":
+		return 32
+	case "throughput":
+		return 16
+	default:
+		return bhPoolTarget
+	}
+}
+
 // bhVariant is the decoded shape of a bh-* transport name.
 type bhVariant struct {
 	ws  bool // WebSocket physical carrier (vs raw TCP)
@@ -286,32 +303,55 @@ func bhBindHost(t *model.TunnelPair) string {
 
 // --- counted piping ----------------------------------------------------------
 
-// bhPipeBoth streams both directions on a dedicated data connection and
-// closes both ends when the first direction ends (upstream's handler
-// shape). up counts a->b, down counts b->a.
-func bhPipeBoth(a, b net.Conn, h *handle) {
-	done := make(chan struct{}, 2)
-	go func() { bhCountedCopy(b, a, h, &h.bytesUp); done <- struct{}{} }()
-	go func() { bhCountedCopy(a, b, h, &h.bytesDown); done <- struct{}{} }()
+// bhPipeBoth streams both directions on a dedicated data connection. A
+// directional EOF is NOT the end of the session: the peer may half-close
+// after sending its request and still wait for the response. BackPack issue
+// #58 ("TCP half-close discards the remaining response direction") proves
+// that closing both ends on the first EOF delivers an empty answer. Upstream
+// BackHaul had the same all-or-nothing handler; here the first direction
+// CloseWrite's its destination and only the second ends the pair.
+// up counts a->b, down counts b->a.
+func bhPipeBoth(a, b net.Conn, h *handle, tuning string) {
+	size := relayParamsFor(tuning).bufferSize
+	type result struct {
+		dst   net.Conn
+		clean bool
+	}
+	done := make(chan result, 2)
+	go func() { d, c := bhCountedCopy(b, a, h, &h.bytesUp, size); done <- result{d, c} }()
+	go func() { d, c := bhCountedCopy(a, b, h, &h.bytesDown, size); done <- result{d, c} }()
+	first := <-done
+	if first.clean {
+		// Keep the other direction alive; a transport that cannot express
+		// half-close falls back to the old full-close behaviour.
+		if !closeWriteConn(first.dst) {
+			a.Close()
+			b.Close()
+		}
+	} else {
+		a.Close()
+		b.Close()
+	}
 	<-done
 	a.Close()
 	b.Close()
-	<-done
 }
 
-func bhCountedCopy(dst, src net.Conn, h *handle, counter *int64) {
-	buf := make([]byte, 16*1024)
+// bhCountedCopy moves one direction and reports whether it ended cleanly;
+// dst is the connection that should receive the directional EOF.
+func bhCountedCopy(dst, src net.Conn, h *handle, counter *int64, size int) (net.Conn, bool) {
+	buf := make([]byte, size)
 	for {
 		n, err := src.Read(buf)
 		if n > 0 {
-			if _, werr := dst.Write(buf[:n]); werr != nil {
-				return
+			if werr := writeAllConn(dst, buf[:n]); werr != nil {
+				return dst, false
 			}
 			atomic.AddInt64(counter, int64(n))
 			atomic.StoreInt64(&h.lastByte, time.Now().UnixNano())
 		}
 		if err != nil {
-			return
+			return dst, errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed)
 		}
 	}
 }
@@ -319,12 +359,19 @@ func bhCountedCopy(dst, src net.Conn, h *handle, counter *int64) {
 // --- server core -------------------------------------------------------------
 
 type bhServer struct {
-	token string
-	v     bhVariant
-	h     *handle
-	onUp  func()
+	token  string
+	tuning string
+	v      bhVariant
+	h      *handle
+	onUp   func()
 
 	poolCh chan net.Conn
+
+	// rttSent is the UnixNano of the one outstanding SG_RTT probe. The
+	// stock BackHaul wire uses a bare signal byte for RTT (the client echoes
+	// it), so one probe at a time is enough to measure the round trip —
+	// BackPack's "real ping" on this carrier.
+	rttSent int64
 
 	mu        sync.Mutex
 	control   net.Conn
@@ -333,9 +380,10 @@ type bhServer struct {
 	closed    bool
 }
 
-func newBHServer(token string, v bhVariant, h *handle, onUp func()) *bhServer {
+func newBHServer(token, tuning string, v bhVariant, h *handle, onUp func()) *bhServer {
 	return &bhServer{
 		token:   token,
+		tuning:  tuning,
 		v:       v,
 		h:       h,
 		onUp:    onUp,
@@ -379,6 +427,8 @@ func (s *bhServer) clearControl(c net.Conn) {
 	}
 	s.control = nil
 	s.controlIP = ""
+	atomic.StoreInt64(&s.rttSent, 0)
+	atomic.StoreInt64(&s.h.rttMs, 0)
 	pool := make([]net.Conn, 0, len(s.poolSet))
 	for pc := range s.poolSet {
 		pool = append(pool, pc)
@@ -407,6 +457,17 @@ func (s *bhServer) controlReader(c net.Conn) {
 		// stamp it, or an idle-but-healthy link false-stalls on the
 		// server half while the pool sits full and silent.
 		atomic.StoreInt64(&s.h.lastByte, time.Now().UnixNano())
+		if one[0] == bhSGRTT {
+			// The client echoed the RTT probe: that round trip is the real
+			// ping the dashboard shows. A stock BackHaul client echoes the
+			// same byte, so this measures on a mixed pair too.
+			if sent := atomic.LoadInt64(&s.rttSent); sent > 0 {
+				if ms := (time.Now().UnixNano() - sent) / int64(time.Millisecond); ms >= 0 && ms < 60000 {
+					atomic.StoreInt64(&s.h.rttMs, ms)
+				}
+				atomic.StoreInt64(&s.rttSent, 0)
+			}
+		}
 		if one[0] == bhSGClosed {
 			return
 		}
@@ -420,8 +481,20 @@ func (s *bhServer) controlWriter(c net.Conn) {
 	defer hb.Stop()
 	starve := time.NewTicker(time.Second)
 	defer starve.Stop()
+	rtt := time.NewTicker(pingInterval)
+	defer rtt.Stop()
 	for {
 		select {
+		case <-rtt.C:
+			if !s.isControl(c) {
+				return
+			}
+			// One outstanding probe at a time: no queue, no stale echo.
+			if atomic.CompareAndSwapInt64(&s.rttSent, 0, time.Now().UnixNano()) {
+				if err := bhSendByte(c, bhSGRTT); err != nil {
+					return
+				}
+			}
 		case <-hb.C:
 			if !s.isControl(c) {
 				return
@@ -488,6 +561,8 @@ func (s *bhServer) closeAll() {
 	c := s.control
 	s.control = nil
 	s.controlIP = ""
+	atomic.StoreInt64(&s.rttSent, 0)
+	atomic.StoreInt64(&s.h.rttMs, 0)
 	pool := make([]net.Conn, 0, len(s.poolSet))
 	for pc := range s.poolSet {
 		pool = append(pool, pc)
@@ -644,7 +719,7 @@ func (s *bhServer) handleUserTCP(ctx context.Context, user net.Conn, target stri
 			pc.Close()
 			continue // dead pool conn; try the next
 		}
-		bhPipeBoth(user, pc, s.h)
+		bhPipeBoth(user, pc, s.h, s.tuning)
 		s.removePool(pc)
 		pc.Close()
 		return
@@ -802,7 +877,7 @@ func (m *Manager) runBackhaulServer(ctx context.Context, t *model.TunnelPair, h 
 			return err
 		}
 	}
-	core := newBHServer(t.Token, v, h, func() {
+	core := newBHServer(t.Token, t.Tuning, v, h, func() {
 		m.reportStatus(t.Id, model.TunnelUp, "")
 		m.stampUpSince(t.Id)
 	})
@@ -901,6 +976,11 @@ func (m *Manager) runBackhaulServer(ctx context.Context, t *model.TunnelPair, h 
 				if err != nil {
 					return
 				}
+				// User traffic crosses THIS socket into the tunnel. Do not
+				// pin SO_RCVBUF/SO_SNDBUF here: that disables kernel
+				// auto-tuning and costs throughput on a fast uplink
+				// (BackPack's so_pin_tcp=false). NoDelay only.
+				setTCPNoDelay(c)
 				go core.handleUserTCP(ctx, c, target)
 			}
 		}(uln, target)
@@ -928,9 +1008,10 @@ type bhLink struct {
 	sess        *smux.Session
 	ctrlWriteMu sync.Mutex
 
-	mu      sync.Mutex
-	closers map[net.Conn]struct{}
-	pools   int64 // atomic: live pool conns/streams
+	mu         sync.Mutex
+	closers    map[net.Conn]struct{}
+	poolTarget int
+	pools      int64 // atomic: live pool conns/streams
 }
 
 func (l *bhLink) track(c net.Conn) {
@@ -954,6 +1035,7 @@ func (l *bhLink) closeAll() {
 	l.closers = map[net.Conn]struct{}{}
 	l.mu.Unlock()
 	l.signal(bhSGClosed)
+	atomic.StoreInt64(&l.h.rttMs, 0)
 	if l.sess != nil {
 		l.sess.Close()
 	}
@@ -1034,7 +1116,7 @@ func (l *bhLink) maintainer() {
 		case <-l.ctx.Done():
 			return
 		case <-t.C:
-			for atomic.LoadInt64(&l.pools) < bhPoolTarget {
+			for atomic.LoadInt64(&l.pools) < int64(l.poolTarget) {
 				if !l.openPool() {
 					break
 				}
@@ -1048,7 +1130,7 @@ func (l *bhLink) maintainer() {
 // background. The pool slot is reserved before dialing so concurrent
 // Chan requests cannot overshoot the target.
 func (l *bhLink) openPool() bool {
-	if atomic.AddInt64(&l.pools, 1) > bhPoolTarget+2 {
+	if atomic.AddInt64(&l.pools, 1) > int64(l.poolTarget+2) {
 		atomic.AddInt64(&l.pools, -1)
 		return false
 	}
@@ -1130,7 +1212,7 @@ func (l *bhLink) dialTCP(target string, data net.Conn) {
 	defer up.Close()
 	atomic.AddInt64(&l.h.connections, 1)
 	defer atomic.AddInt64(&l.h.connections, -1)
-	bhPipeBoth(data, up, l.h)
+	bhPipeBoth(data, up, l.h, l.t.Tuning)
 }
 
 // serveUDP runs one datagram session: length-prefixed frames on the data
@@ -1210,12 +1292,14 @@ func (m *Manager) bhClientLink(ctx context.Context, t *model.TunnelPair, h *hand
 		t:       t,
 		h:       h,
 		v:       bhVariantOf(t.Transport),
-		token:   t.Token,
-		closers: map[net.Conn]struct{}{},
+		token:      t.Token,
+		poolTarget: bhPoolTargetFor(t.Tuning),
+		closers:    map[net.Conn]struct{}{},
 	}
 	defer cancel()
 	defer l.closeAll()
 
+	started := time.Now()
 	path := ""
 	if l.v.ws {
 		path = "/channel"
@@ -1252,9 +1336,15 @@ func (m *Manager) bhClientLink(ctx context.Context, t *model.TunnelPair, h *hand
 	m.reportStatus(t.Id, model.TunnelUp, "")
 	m.stampUpSince(t.Id)
 	atomic.StoreInt64(&h.lastByte, time.Now().UnixNano())
+	// The dial + token handshake is a real round trip. On the BackHaul wire
+	// the server owns the SG_RTT probe, so this is the client half's ping:
+	// refreshed on every re-dial, never a fabricated number.
+	if ms := time.Since(started).Milliseconds(); ms >= 0 && ms < 60000 {
+		atomic.StoreInt64(&h.rttMs, ms)
+	}
 
 	// Prime the pool before signals start arriving, then run the pumps.
-	for i := 0; i < bhPoolTarget; i++ {
+	for i := 0; i < l.poolTarget; i++ {
 		l.openPool()
 	}
 	go l.controlReader()

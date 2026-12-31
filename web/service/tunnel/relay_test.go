@@ -158,3 +158,87 @@ func TestLocalListenerServesConcurrentConnections(t *testing.T) {
 		}
 	}
 }
+
+// BackPack issue #58, finding 3: a directional EOF must NOT close the
+// response direction. Proof upstream: send a request, CloseWrite, let the
+// backend read to EOF and answer — the client received an EMPTY response.
+// On the listener half our relay must announce the directional EOF with a
+// half-close frame and leave the socket WRITABLE, so the peer's answer can
+// still be delivered to the user who is waiting for it.
+func TestRelayLocalTCPHalfCloseKeepsSocketWritable(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	type accept struct {
+		c   net.Conn
+		err error
+	}
+	accepted := make(chan accept, 1)
+	go func() {
+		c, err := ln.Accept()
+		accepted <- accept{c, err}
+	}()
+	userConn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer userConn.Close()
+	a := <-accepted
+	if a.err != nil {
+		t.Fatal(a.err)
+	}
+	userPeer := a.c.(*net.TCPConn)
+	defer userPeer.Close()
+
+	ctrl, peerEnd := net.Pipe()
+	defer ctrl.Close()
+	defer peerEnd.Close()
+	reg := newStreamReg()
+	tun := &model.TunnelPair{Name: "half-close-test"}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go relayLocalTCP(ctx, tun, ctrl, reg, &handle{}, userConn, 8444)
+
+	peerEnd.SetReadDeadline(time.Now().Add(2 * time.Second))
+	typ, id, _, err := readFrame(peerEnd)
+	if err != nil || typ != frameTCPOpen {
+		t.Fatalf("first frame = %d, err %v, want an open", typ, err)
+	}
+	if _, err := userPeer.Write([]byte("request")); err != nil {
+		t.Fatal(err)
+	}
+	typ, _, payload, err := readFrame(peerEnd)
+	if err != nil || typ != frameTCPData || string(payload) != "request" {
+		t.Fatalf("request frame = %d %q, err %v", typ, payload, err)
+	}
+	// The user is done sending but waits for the answer.
+	if err := userPeer.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	typ, _, _, err = readFrame(peerEnd)
+	if err != nil {
+		t.Fatalf("no EOF frame after the user's half-close: %v", err)
+	}
+	if typ != frameTCPHalfClose {
+		t.Fatalf("EOF frame = %d, want %d (a bare close kills the answer)", typ, frameTCPHalfClose)
+	}
+	if _, ok := reg.getLocal(id); !ok {
+		t.Fatal("one half-close dropped the stream; the answer has nowhere to go")
+	}
+	// The pump's answer still reaches the user: the socket's WRITE side
+	// was never shut down by our own read EOF.
+	answer := reg.connFor(id)
+	if err := writeAllConn(answer, []byte("response")); err != nil {
+		t.Fatalf("the answer socket was closed by the half-close: %v", err)
+	}
+	buf := make([]byte, len("response"))
+	userPeer.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := io.ReadFull(userPeer, buf); err != nil {
+		t.Fatalf("the answer after half-close was dropped: %v", err)
+	}
+	if string(buf) != "response" {
+		t.Fatalf("answer = %q, want response", buf)
+	}
+}

@@ -541,6 +541,8 @@ func (m *Manager) start(t *model.TunnelPair) error {
 	// model, and a row edited through the Direct/Reverse UI updates Direction
 	// only. Deriving here is what makes a Direct tunnel actually dial.
 	t.Normalize()
+	// Asynchronous so a slow loopback probe never delays the listener/handshake.
+	go preflightBackends(t)
 	if t.Role == model.TunnelRoleServer {
 		select {
 		case err := <-h.ready:

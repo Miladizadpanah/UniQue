@@ -101,6 +101,41 @@ func reportStreamError(tunnelId int, format string, args ...any) {
 	}
 }
 
+// preflightBackends is a one-shot check at engine start on the CLIENT half:
+// this is the half that DIALS the map's Backend, so a port map with a blank
+// backend silently becomes 127.0.0.1:<forwarded port> HERE. If nothing is
+// listening there, the tunnel can be perfectly healthy and still refuse every
+// forwarded connection — which is exactly what "up, green ping, timeout on
+// the phone" looks like. Say it on the row before anyone tests a client.
+func preflightBackends(t *model.TunnelPair) {
+	if t == nil || t.Role != model.TunnelRoleClient {
+		return
+	}
+	for _, m := range sortPorts(t) {
+		if m.UDP {
+			continue
+		}
+		backend := m.Backend
+		if backend == "" {
+			backend = fmt.Sprintf("127.0.0.1:%d", m.Local)
+		}
+		c, err := net.DialTimeout("tcp", backend, 500*time.Millisecond)
+		if err == nil {
+			_ = c.Close()
+			continue
+		}
+		if m.Backend == "" {
+			reportStreamError(t.Id,
+				"tunnel %s: forwarded port %d has no Backend, so it falls back to %s — nothing is listening there on this half (%v). Route an inbound via this tunnel or set the map's Backend to the inbound's port",
+				t.Name, m.Local, backend, err)
+		} else {
+			reportStreamError(t.Id,
+				"tunnel %s: backend %s for forwarded port %d is not listening on this half (%v)",
+				t.Name, backend, m.Local, err)
+		}
+	}
+}
+
 // clearStreamError clears a stale "backend unreachable" once a stream really
 // reached its backend, again at most once a minute per tunnel.
 func clearStreamError(tunnelId int) {

@@ -3,6 +3,8 @@ package tunnel
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"testing"
@@ -177,5 +179,53 @@ func TestControlLaneIsNotQueuedBehindBulkData(t *testing.T) {
 		}
 	case <-time.After(500 * time.Millisecond):
 		t.Fatal("the keepalive was queued behind bulk data frames")
+	}
+}
+
+// A blank Backend resolves to 127.0.0.1:<forwarded port> on the CLIENT half.
+// The preflight must flag that on the row instead of letting every forwarded
+// connection fail silently, while leaving a reachable backend alone.
+func TestPreflightFlagsBlankBackendWithoutALocalService(t *testing.T) {
+	free := testFreePort(t)
+	setMaps := func(m model.TunnelPortMap) string {
+		b, err := json.Marshal([]model.TunnelPortMap{m})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	tun := &model.TunnelPair{
+		Id:             987654,
+		Name:           "preflight-test",
+		Role:           model.TunnelRoleClient,
+		ForwardedPorts: setMaps(model.TunnelPortMap{Local: free}),
+	}
+	streamErrorMu.Lock()
+	delete(streamErrorLast, tun.Id)
+	streamErrorMu.Unlock()
+
+	preflightBackends(tun)
+	streamErrorMu.Lock()
+	_, flagged := streamErrorLast[tun.Id]
+	streamErrorMu.Unlock()
+	if !flagged {
+		t.Fatal("a blank backend with no local service was not reported")
+	}
+
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", free))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	tun.ForwardedPorts = setMaps(model.TunnelPortMap{Local: free, Backend: fmt.Sprintf("127.0.0.1:%d", free)})
+	streamErrorMu.Lock()
+	delete(streamErrorLast, tun.Id)
+	streamErrorMu.Unlock()
+	preflightBackends(tun)
+	streamErrorMu.Lock()
+	_, flagged = streamErrorLast[tun.Id]
+	streamErrorMu.Unlock()
+	if flagged {
+		t.Fatal("a reachable backend was reported as broken")
 	}
 }

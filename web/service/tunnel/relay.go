@@ -91,13 +91,19 @@ type streamReg struct {
 	mu     sync.Mutex
 	remote map[uint32]net.Conn // peer-opened: data frames write here
 	local  map[uint32]net.Conn // listener-opened: open frames read here
-	next   uint32              // monotonically increasing stream id
+	// halfClosed counts the ended DIRECTIONS of a stream. One is a local
+	// read EOF (we sent a half-close); two means the peer's read side ended
+	// too, so nothing can arrive in either direction and the registry can
+	// drop the id. A bare frameTCPClose skipped this and killed the answer.
+	halfClosed map[uint32]int
+	next       uint32 // monotonically increasing stream id
 }
 
 func newStreamReg() *streamReg {
 	return &streamReg{
-		remote: map[uint32]net.Conn{},
-		local:  map[uint32]net.Conn{},
+		remote:     map[uint32]net.Conn{},
+		local:      map[uint32]net.Conn{},
+		halfClosed: map[uint32]int{},
 	}
 }
 
@@ -144,6 +150,77 @@ func (r *streamReg) drop(id uint32) {
 	defer r.mu.Unlock()
 	delete(r.remote, id)
 	delete(r.local, id)
+	delete(r.halfClosed, id)
+}
+
+// markHalfClose records one ended direction (ours or the peer's) and reports
+// whether BOTH are gone, in which case the caller closes the conn it owns.
+func (r *streamReg) markHalfClose(id uint32) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.halfClosed[id]++
+	return r.halfClosed[id] >= 2
+}
+
+// streamDone reports whether both directions of a stream have ended and the
+// registry entry is gone, so a relay's deferred close cannot kill the answer
+// that is still being delivered to its socket.
+func (r *streamReg) streamDone(id uint32) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.halfClosed[id] >= 2
+}
+
+// connFor returns whichever side of the stream this end holds.
+func (r *streamReg) connFor(id uint32) net.Conn {
+	if c, ok := r.getLocal(id); ok {
+		return c
+	}
+	c, _ := r.getRemote(id)
+	return c
+}
+
+// closeWriteConn propagates a directional EOF when the concrete connection
+// can express one. BackPack's FinishDirection does the same and falls back
+// to a full close only for transports that cannot represent half-close; here
+// the fallback is to leave the conn to the peer's explicit close, because
+// closing both would throw away the response we are trying to deliver.
+func closeWriteConn(c net.Conn) bool {
+	if c == nil {
+		return false
+	}
+	for i := 0; i < 4; i++ {
+		switch v := c.(type) {
+		case interface{ CloseWrite() error }:
+			return v.CloseWrite() == nil
+		case *lockedConn:
+			c = v.Conn
+		case interface{ NetConn() net.Conn }:
+			c = v.NetConn()
+		case interface{ UnderlyingConn() net.Conn }:
+			c = v.UnderlyingConn()
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// writeAllConn is BackPack's writeAll: a Write is allowed to consume fewer
+// bytes than it was handed, and silently dropping the tail of a TLS record
+// is a handshake that never completes.
+func writeAllConn(c net.Conn, p []byte) error {
+	for len(p) > 0 {
+		n, err := c.Write(p)
+		if err != nil {
+			return err
+		}
+		if n <= 0 {
+			return io.ErrShortWrite
+		}
+		p = p[n:]
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------
@@ -295,24 +372,40 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 			// Pipe backend -> tunnel: the backend's answers cross back to the
 			// peer as data frames under the same id.
 			go func(id uint32, bc net.Conn) {
-				defer bc.Close()
-				defer reg.drop(id)
 				// Each backend owns its read buffer. The old shared buffer
 				// let two concurrent streams overwrite each other's bytes.
 				buf := make([]byte, relayParamsFor(t.Tuning).bufferSize)
 				for {
 					if ctx.Err() != nil {
+						bc.Close()
 						return
 					}
 					n, rerr := bc.Read(buf)
 					if n > 0 {
 						atomic.AddInt64(&h.bytesDown, int64(n))
 						if werr := writeFrame(c, frameTCPData, id, buf[:n]); werr != nil {
+							bc.Close()
 							return
 						}
 					}
 					if rerr != nil {
-						_ = writeFrame(c, frameTCPClose, id, nil)
+						// A clean EOF is ONE direction, not the end of the
+						// session: the peer may still be sending bytes that
+						// belong to this backend. Announce the directional
+						// EOF and keep the write side registered for them.
+						// BackPack issue #58, finding 3.
+						clean := errors.Is(rerr, io.EOF) || errors.Is(rerr, net.ErrClosed)
+						if clean {
+							_ = writeFrame(c, frameTCPHalfClose, id, nil)
+							if reg.markHalfClose(id) {
+								bc.Close()
+								reg.drop(id)
+							}
+						} else {
+							_ = writeFrame(c, frameTCPClose, id, nil)
+							bc.Close()
+							reg.drop(id)
+						}
 						return
 					}
 				}
@@ -336,12 +429,30 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 			}
 			if len(payload) > 0 {
 				atomic.AddInt64(&h.bytesDown, int64(len(payload)))
-				if _, werr := conn.Write(payload); werr != nil {
+				if werr := writeAllConn(conn, payload); werr != nil {
 					// Our local app went away mid-stream: end the stream on
 					// both sides so the peer's backend does not leak.
 					reg.drop(id)
 					conn.Close()
 					_ = writeFrame(c, frameTCPClose, id, nil)
+				}
+			}
+		case frameTCPHalfClose:
+			// The peer's read side ended: it will send no more data for this
+			// id, but it can still RECEIVE ours. Propagate EOF into the conn
+			// we write into (CloseWrite) without closing the other direction.
+			// Only after both directions are done is the registry released.
+			if conn, ok := reg.getLocal(id); ok {
+				_ = closeWriteConn(conn)
+				if reg.markHalfClose(id) {
+					conn.Close()
+					reg.drop(id)
+				}
+			} else if conn, ok := reg.getRemote(id); ok {
+				_ = closeWriteConn(conn)
+				if reg.markHalfClose(id) {
+					conn.Close()
+					reg.drop(id)
 				}
 			}
 		case frameTCPClose:
@@ -477,8 +588,17 @@ func bindLocalListener(m model.TunnelPortMap) (net.Listener, error) {
 // pump's receive half, then push its bytes into the tunnel. The stream's id
 // is this listener's port — the peer's resolver key.
 func relayLocalTCP(ctx context.Context, t *model.TunnelPair, c net.Conn, reg *streamReg, h *handle, local net.Conn, port uint32) {
-	defer local.Close()
 	id := reg.nextStreamID()
+	// NOT an unconditional deferred full close: on a clean EOF we
+	// half-close the socket so the peer's answer can still be written back
+	// into it by the pump. Only an abrupt end (ctx cancel, write failure,
+	// non-EOF read error) closes the socket from here.
+	halfClosedLocal := false
+	defer func() {
+		if !halfClosedLocal {
+			local.Close()
+		}
+	}()
 	// Park FIRST, then write the open frame: a peer data frame that races in
 	// between the open and the park still finds the connection registered,
 	// so no byte is lost to the ordering. The open is written second because
@@ -507,9 +627,28 @@ func relayLocalTCP(ctx context.Context, t *model.TunnelPair, c net.Conn, reg *st
 			}
 		}
 		if rerr != nil {
-			// The local app closed: tell the peer, drop the park, stop.
-			_ = writeFrame(c, frameTCPClose, id, nil)
-			reg.drop(id)
+			// A clean EOF from the user is a directional EOF: it only says
+			// "I am done sending", not "close the whole session". Many TLS /
+			// VLESS clients half-close and then wait for the response; the
+			// old frameTCPClose closed that response direction on the peer
+			// and the client saw an empty answer -> timeout. BackPack #58.
+			clean := errors.Is(rerr, io.EOF) || errors.Is(rerr, net.ErrClosed)
+			if clean {
+				halfClosedLocal = true
+				// Do NOT CloseWrite our own socket: CloseWrite shuts down
+				// the socket's WRITE side, and that is exactly the side the
+				// peer's answer needs. The peer propagates this EOF to its
+				// backend; our socket stays writable until the peer's own
+				// frameTCPHalfClose arrives.
+				_ = writeFrame(c, frameTCPHalfClose, id, nil)
+				if reg.markHalfClose(id) {
+					local.Close()
+					reg.drop(id)
+				}
+			} else {
+				_ = writeFrame(c, frameTCPClose, id, nil)
+				reg.drop(id)
+			}
 			return
 		}
 	}

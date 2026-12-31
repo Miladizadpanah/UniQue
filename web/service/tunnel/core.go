@@ -95,6 +95,13 @@ const (
 	// interoperable — it just shows no ping until both ends speak them.
 	framePing byte = 0x07
 	framePong byte = 0x08
+	// frameTCPHalfClose is a directional EOF: the sender's read side of the
+	// stream ended, but it can still receive the other side's answer.
+	// BackPack issue #58 ("TCP half-close discards the remaining response
+	// direction") is the upstream report of exactly what a bare close
+	// costs: the client gets an empty response and times out. An older peer
+	// ignores this type and keeps its all-or-nothing close behaviour.
+	frameTCPHalfClose byte = 0x09
 )
 
 // pingInterval is the ping cadence. Five seconds is short enough that the

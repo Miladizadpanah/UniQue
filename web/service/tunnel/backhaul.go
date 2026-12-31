@@ -303,33 +303,55 @@ func bhBindHost(t *model.TunnelPair) string {
 
 // --- counted piping ----------------------------------------------------------
 
-// bhPipeBoth streams both directions on a dedicated data connection and
-// closes both ends when the first direction ends (upstream's handler
-// shape). up counts a->b, down counts b->a.
+// bhPipeBoth streams both directions on a dedicated data connection. A
+// directional EOF is NOT the end of the session: the peer may half-close
+// after sending its request and still wait for the response. BackPack issue
+// #58 ("TCP half-close discards the remaining response direction") proves
+// that closing both ends on the first EOF delivers an empty answer. Upstream
+// BackHaul had the same all-or-nothing handler; here the first direction
+// CloseWrite's its destination and only the second ends the pair.
+// up counts a->b, down counts b->a.
 func bhPipeBoth(a, b net.Conn, h *handle, tuning string) {
 	size := relayParamsFor(tuning).bufferSize
-	done := make(chan struct{}, 2)
-	go func() { bhCountedCopy(b, a, h, &h.bytesUp, size); done <- struct{}{} }()
-	go func() { bhCountedCopy(a, b, h, &h.bytesDown, size); done <- struct{}{} }()
+	type result struct {
+		dst   net.Conn
+		clean bool
+	}
+	done := make(chan result, 2)
+	go func() { d, c := bhCountedCopy(b, a, h, &h.bytesUp, size); done <- result{d, c} }()
+	go func() { d, c := bhCountedCopy(a, b, h, &h.bytesDown, size); done <- result{d, c} }()
+	first := <-done
+	if first.clean {
+		// Keep the other direction alive; a transport that cannot express
+		// half-close falls back to the old full-close behaviour.
+		if !closeWriteConn(first.dst) {
+			a.Close()
+			b.Close()
+		}
+	} else {
+		a.Close()
+		b.Close()
+	}
 	<-done
 	a.Close()
 	b.Close()
-	<-done
 }
 
-func bhCountedCopy(dst, src net.Conn, h *handle, counter *int64, size int) {
+// bhCountedCopy moves one direction and reports whether it ended cleanly;
+// dst is the connection that should receive the directional EOF.
+func bhCountedCopy(dst, src net.Conn, h *handle, counter *int64, size int) (net.Conn, bool) {
 	buf := make([]byte, size)
 	for {
 		n, err := src.Read(buf)
 		if n > 0 {
-			if _, werr := dst.Write(buf[:n]); werr != nil {
-				return
+			if werr := writeAllConn(dst, buf[:n]); werr != nil {
+				return dst, false
 			}
 			atomic.AddInt64(counter, int64(n))
 			atomic.StoreInt64(&h.lastByte, time.Now().UnixNano())
 		}
 		if err != nil {
-			return
+			return dst, errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed)
 		}
 	}
 }

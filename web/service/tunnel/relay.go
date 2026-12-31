@@ -3,20 +3,23 @@ package tunnel
 // ---------------------------------------------------------------------------
 // Stream relay: the real user-traffic path over the control channel.
 //
-// Topology (the "Iran ⇄ abroad" reverse case), one direction:
+// Topology (BackPack/BackHaul's "Iran ⇄ abroad" reverse case):
 //
-//	CLIENT panel (abroad)                 SERVER panel (Iran)
-//	  local listener :443                    real service :443
+//	SERVER panel (Iran)                  CLIENT panel (abroad)
+//	  public listener :8444                  real service :23664
 //	        │  app                           │
 //	        ▼                                 ▼
-//	  tunnel stream  ──────────────────►  dial "127.0.0.1:443" (or the map's
-//	                                       backend "host:port")
+//	  tunnel stream  ──────────────────►  dial the map's Backend
+//	                                       (or "127.0.0.1:<port>")
 //
-// Each end binds a local listener on its map's forwarded ports. An accepted
-// connection becomes one stream on the control channel, keyed by its source
-// port; the PEER's pump resolves that port against ITS OWN map and dials the
-// backend. The same mechanism runs in the opposite direction with the roles
-// swapped, which is what makes a single tunnel bidirectional.
+// ONLY the SERVER (listening) role binds forwarded ports; the CLIENT
+// (dialing) role never binds one — it owns the control link and dials the
+// backend the server's stream-open names. That is BackPack's portForwarder
+// rule (`docs/architecture.md`: forward.go is server-side) and the bh-* wire
+// already does exactly this. Binding the same ports on both halves made each
+// half dial its OWN listener: an open frame produced another open frame,
+// forever, and no user byte ever moved — the tunnel said "up", the ping was
+// green, throughput stayed 0 B and the client timed out.
 //
 // Frame layout on the control channel (post-handshake):
 //
@@ -64,22 +67,12 @@ const maxFramePayload = 1 << 20
 // payload above maxFramePayload. A data channel this wide is not our protocol.
 var ErrFrameTooLarge = errors.New("tunnel frame is too large")
 
-// portDeltaFrame is the payload of a frameControl frame: the forwarded-port
-// changes one end made, for the peer end to apply to its half. It rides the
-// control channel in whichever direction the tunnel was dialed, so sync
-// never needs a fresh inbound connection to the far panel.
-type portDeltaFrame struct {
-	Upserts []model.TunnelPortMap `json:"upserts"`
-	Removes []model.TunnelPortMap `json:"removes"`
-}
-
-// RemoteMapsHandler applies a port-map delta received over the control
-// channel. It is set by the service layer (which owns the database writes);
-// the tunnel package only moves bytes. Nil means "drop the delta": the peer
-// still converges on its next approval re-ask, which carries the full map
-// list. The channel was authenticated by the tunnel token in performControl,
-// so no second credential check happens here.
-var RemoteMapsHandler func(tunnelID int, upserts, removes []model.TunnelPortMap)
+// RemoteMapsHandler applies a PortDelta received over the control channel
+// (forwarded-port changes, a whole spec, or a delete). It is set by the
+// service layer, which owns the database writes; the tunnel package only
+// moves bytes. The channel was authenticated by the tunnel token in
+// performControl, so no second credential check happens here. See spec.go.
+var RemoteMapsHandler func(tunnelID int, d PortDelta)
 
 // streamReg is one control connection's stream state. The PUMP owns its read
 // direction (it fans data frames out to registered connections); the LOCAL
@@ -257,18 +250,26 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 			// the pump that is reading the channel it arrived on.
 			// Deltas are idempotent merges, so two racing applications
 			// converge to the same maps.
-			var delta portDeltaFrame
+			var delta PortDelta
 			if err := json.Unmarshal(payload, &delta); err != nil {
 				logger.Warning("tunnel", t.Name, "malformed control frame from peer")
 				continue
 			}
 			if RemoteMapsHandler != nil {
-				go RemoteMapsHandler(t.Id, delta.Upserts, delta.Removes)
+				go RemoteMapsHandler(t.Id, delta)
 			}
 		case frameTCPOpen:
 			// The peer opened a stream. Its payload is the source PORT;
 			// the frame's stream id is only a multiplexing key. Resolve the
 			// backend from the port against THIS end's map and dial it.
+			// The SERVER owns the listeners, so an open arriving there is a
+			// misconfigured/looping peer: refuse it instead of dialing our
+			// own listener and starting an open-frame storm.
+			if t.Role == model.TunnelRoleServer {
+				logger.Warning("tunnel", t.Name, "server half refused a stream open from the peer")
+				_ = writeFrame(c, frameTCPClose, id, nil)
+				continue
+			}
 			if len(payload) != 4 {
 				logger.Warning("tunnel", t.Name, "received malformed stream open")
 				continue
@@ -366,7 +367,7 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 // connection, and push its bytes into the tunnel as data frames.
 // ---------------------------------------------------------------------------
 
-// startLocalListeners binds the role's forwarded-port listeners and, for each
+// startLocalListeners binds the SERVER half's forwarded-port listeners and, for each
 // accepted connection, opens the matching stream on the control channel and
 // pipes the connection's bytes into it. A bind failure (the port is taken)
 // logs and skips that row; it does not take the whole tunnel down.
@@ -376,6 +377,12 @@ func pumpFrames(ctx context.Context, c net.Conn, t *model.TunnelPair, reg *strea
 // connection in the reg so the pump's receive half can write the PEER'S
 // answers back into it when the peer's data frames for this id arrive.
 func startLocalListeners(ctx context.Context, t *model.TunnelPair, c net.Conn, reg *streamReg, h *handle) {
+	// BackPack's portForwarder is SERVER-side only. The client half has no
+	// user-facing listeners: it dials whatever backend the server's open
+	// frame names. Binding here too is what closed the loop on itself.
+	if t.Role == model.TunnelRoleClient {
+		return
+	}
 	for _, m := range sortPorts(t) {
 		listener, err := bindLocalListener(m)
 		if err != nil {
@@ -384,6 +391,16 @@ func startLocalListeners(ctx context.Context, t *model.TunnelPair, c net.Conn, r
 		}
 		go func(m model.TunnelPortMap, ln net.Listener) {
 			defer ln.Close()
+			// The accept loop blocks in Accept knowing nothing about the
+			// handle's context. Without this, a delete/disable/edit left
+			// the forwarded-port listener bound forever and the next
+			// create answered "port 8444 is already in use" even though
+			// the tunnel row was gone. StopOne waits for the engine's
+			// done, so this close happens BEFORE a new save validates.
+			go func() {
+				<-ctx.Done()
+				ln.Close()
+			}()
 			for {
 				conn, err := ln.Accept()
 				if err != nil {
@@ -545,10 +562,11 @@ func portBytes(port uint32) []byte {
 	return b
 }
 
-// resolveBackend answers "which local backend does source port P reach" for
-// the role's own map: the first row whose Local is P. A blank backend means
-// the role's loopback; no match is a nil answer (the stream's bytes have
-// nowhere to go here and are dropped).
+// resolveBackend answers "which local backend does source port P reach" on
+// the CLIENT half: the first row whose Local is P. A blank backend means
+// the client's own loopback on that port; no match is a nil answer (the
+// stream's bytes have nowhere to go here and are dropped). The server half
+// never calls this — it owns the listeners instead.
 func resolveBackend(t *model.TunnelPair, port uint32) string {
 	maps, _ := t.ForwardedPortsJSON()
 	for _, m := range maps {

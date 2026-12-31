@@ -16,6 +16,7 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v2/database"
 	"github.com/mhsanaei/3x-ui/v2/database/model"
+	"github.com/mhsanaei/3x-ui/v2/web/service"
 	"github.com/mhsanaei/3x-ui/v2/web/service/tunnel"
 )
 
@@ -40,6 +41,10 @@ func (j *TunnelGaugesJob) Run() {
 		return
 	}
 	mgr := tunnel.DefaultManager()
+	// The two halves converge on the same beat as the gauges: an edit on
+	// the authoritative panel shows on the other within seconds, without
+	// the operator re-pasting a link or restarting anything.
+	(&service.TunnelService{}).ConvergePeers()
 	for i := range rows {
 		t := &rows[i]
 		_, running := mgr.IsRunning(t.Id)

@@ -306,18 +306,19 @@ func bhBindHost(t *model.TunnelPair) string {
 // bhPipeBoth streams both directions on a dedicated data connection and
 // closes both ends when the first direction ends (upstream's handler
 // shape). up counts a->b, down counts b->a.
-func bhPipeBoth(a, b net.Conn, h *handle) {
+func bhPipeBoth(a, b net.Conn, h *handle, tuning string) {
+	size := relayParamsFor(tuning).bufferSize
 	done := make(chan struct{}, 2)
-	go func() { bhCountedCopy(b, a, h, &h.bytesUp); done <- struct{}{} }()
-	go func() { bhCountedCopy(a, b, h, &h.bytesDown); done <- struct{}{} }()
+	go func() { bhCountedCopy(b, a, h, &h.bytesUp, size); done <- struct{}{} }()
+	go func() { bhCountedCopy(a, b, h, &h.bytesDown, size); done <- struct{}{} }()
 	<-done
 	a.Close()
 	b.Close()
 	<-done
 }
 
-func bhCountedCopy(dst, src net.Conn, h *handle, counter *int64) {
-	buf := make([]byte, 16*1024)
+func bhCountedCopy(dst, src net.Conn, h *handle, counter *int64, size int) {
+	buf := make([]byte, size)
 	for {
 		n, err := src.Read(buf)
 		if n > 0 {
@@ -336,10 +337,11 @@ func bhCountedCopy(dst, src net.Conn, h *handle, counter *int64) {
 // --- server core -------------------------------------------------------------
 
 type bhServer struct {
-	token string
-	v     bhVariant
-	h     *handle
-	onUp  func()
+	token  string
+	tuning string
+	v      bhVariant
+	h      *handle
+	onUp   func()
 
 	poolCh chan net.Conn
 
@@ -356,9 +358,10 @@ type bhServer struct {
 	closed    bool
 }
 
-func newBHServer(token string, v bhVariant, h *handle, onUp func()) *bhServer {
+func newBHServer(token, tuning string, v bhVariant, h *handle, onUp func()) *bhServer {
 	return &bhServer{
 		token:   token,
+		tuning:  tuning,
 		v:       v,
 		h:       h,
 		onUp:    onUp,
@@ -694,7 +697,7 @@ func (s *bhServer) handleUserTCP(ctx context.Context, user net.Conn, target stri
 			pc.Close()
 			continue // dead pool conn; try the next
 		}
-		bhPipeBoth(user, pc, s.h)
+		bhPipeBoth(user, pc, s.h, s.tuning)
 		s.removePool(pc)
 		pc.Close()
 		return
@@ -852,7 +855,7 @@ func (m *Manager) runBackhaulServer(ctx context.Context, t *model.TunnelPair, h 
 			return err
 		}
 	}
-	core := newBHServer(t.Token, v, h, func() {
+	core := newBHServer(t.Token, t.Tuning, v, h, func() {
 		m.reportStatus(t.Id, model.TunnelUp, "")
 		m.stampUpSince(t.Id)
 	})
@@ -951,6 +954,9 @@ func (m *Manager) runBackhaulServer(ctx context.Context, t *model.TunnelPair, h 
 				if err != nil {
 					return
 				}
+				// User traffic crosses THIS socket into the tunnel: give it
+				// the preset's TCP buffers before the first byte.
+				applySocketBuffers(c, t.Tuning)
 				go core.handleUserTCP(ctx, c, target)
 			}
 		}(uln, target)
@@ -1182,7 +1188,7 @@ func (l *bhLink) dialTCP(target string, data net.Conn) {
 	defer up.Close()
 	atomic.AddInt64(&l.h.connections, 1)
 	defer atomic.AddInt64(&l.h.connections, -1)
-	bhPipeBoth(data, up, l.h)
+	bhPipeBoth(data, up, l.h, l.t.Tuning)
 }
 
 // serveUDP runs one datagram session: length-prefixed frames on the data

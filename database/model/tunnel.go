@@ -447,6 +447,12 @@ type TunnelPair struct {
 	ProxyProtoV2 bool `json:"proxyProtoV2" form:"proxyProtoV2" gorm:"default:false"`
 
 	Enable bool `json:"enable" form:"enable" gorm:"default:true"`
+	// PeerSpecRev is the last authoritative spec revision this half applied
+	// (tunnel.SpecRev). The server half publishes a revision-stamped spec;
+	// a client half pulls it and only writes when the revision moved, so
+	// "edit on Iran" converges on Kharej without restarting the engine on
+	// every refresh. Local to one row, never carried in a setup link.
+	PeerSpecRev string `json:"peerSpecRev" gorm:"default:''"`
 	// Status is the engine's last report. The row's LastError carries the
 	// reason when Status is error.
 	Status    TunnelStatus `json:"status" gorm:"default:'down'"`

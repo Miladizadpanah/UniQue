@@ -70,6 +70,10 @@ func (a *TunnelController) page(c *gin.Context) {
 
 // list returns the whole table with each row's last engine status.
 func (a *TunnelController) list(c *gin.Context) {
+	// Refresh is also the operator's "make both sides match" action: pull
+	// the authoritative spec (client half) or publish ours (server half)
+	// before reading the rows back.
+	a.tunnelService.ConvergePeers()
 	rows, err := a.tunnelService.List()
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)

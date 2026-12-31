@@ -115,6 +115,12 @@ type handle struct {
 	// discovered only in the background after the row was already marked
 	// "up".
 	ready chan error
+	// done is closed when the engine goroutine has fully exited: every
+	// listener, pool and relay goroutine under its context has been torn
+	// down. StopOne waits on it so a delete/disable/edit can never race a
+	// listener that is still closing — the "port 8444 is already in use"
+	// error the operator got right after deleting a tunnel.
+	done chan struct{}
 	// clientHandshook is closed once the client's first control handshake
 	// completes, so start() can stop reporting a false "up" while the
 	// peer is still unreachable.
@@ -284,13 +290,27 @@ func (m *Manager) StopAll() {
 
 // StopOne tears down one tunnel by id: the UI's disable/delete path. A second
 // call for an already-stopped id is a no-op, not an error.
+//
+// It WAITS for the engine goroutine to exit before returning. Cancelling the
+// context only STARTS the teardown: the server's user-port listeners and the
+// bh-* pools close in goroutines woken by ctx.Done, so a create/edit that
+// validated its forwarded ports immediately after a delete found the old
+// listener still holding 8444 and answered "address already in use" even
+// though the row was gone. The wait is bounded so a wedged goroutine can
+// never wedge the panel's HTTP handler.
 func (m *Manager) StopOne(id int) {
 	m.mu.Lock()
 	h := m.running[id]
 	delete(m.running, id)
 	m.mu.Unlock()
-	if h != nil {
-		h.cancel()
+	if h == nil {
+		return
+	}
+	h.cancel()
+	select {
+	case <-h.done:
+	case <-time.After(3 * time.Second):
+		logger.Warning("tunnel", id, ": engine did not finish stopping within 3s")
 	}
 }
 
@@ -351,6 +371,13 @@ func (m *Manager) Connections(id int) int {
 // writeFrame's lock, so it is safe alongside the pump's and keepalive's
 // writers.
 func (m *Manager) SendPortDelta(id int, upserts, removes []model.TunnelPortMap) bool {
+	return m.SendTunnelDelta(id, PortDelta{Upserts: upserts, Removes: removes})
+}
+
+// SendTunnelDelta writes one convergence delta over the live authenticated
+// control channel. It reports whether the peer has the frame; the caller
+// owns the retries and the HTTP fallback.
+func (m *Manager) SendTunnelDelta(id int, d PortDelta) bool {
 	h, ok := m.isRunning(id)
 	if !ok {
 		return false
@@ -359,7 +386,7 @@ func (m *Manager) SendPortDelta(id int, upserts, removes []model.TunnelPortMap) 
 	if c == nil {
 		return false
 	}
-	payload, err := json.Marshal(portDeltaFrame{Upserts: upserts, Removes: removes})
+	payload, err := json.Marshal(d)
 	if err != nil {
 		return false
 	}
@@ -441,6 +468,7 @@ func (m *Manager) start(t *model.TunnelPair) error {
 	h := &handle{
 		cancel:          cancel,
 		ready:           make(chan error, 1),
+		done:            make(chan struct{}),
 		clientHandshook: make(chan struct{}),
 	}
 	m.mu.Lock()
@@ -458,6 +486,9 @@ func (m *Manager) start(t *model.TunnelPair) error {
 		// entry from being cleared by the old goroutine.
 		reported := false
 		defer func() {
+			// Closed LAST (the defers below it have already run): only now
+			// is the engine really gone and its ports free again.
+			defer close(h.done)
 			m.mu.Lock()
 			if h2, ok := m.running[t.Id]; ok && h2 == h {
 				delete(m.running, t.Id)
@@ -627,8 +658,22 @@ func (m *Manager) runRole(ctx context.Context, t *model.TunnelPair, h *handle, t
 		close(h.clientHandshook)
 		go keepalivePump(ctx, c)
 		h.setConn(c)
+		// On teardown close the control connection too: pumpFrames is
+		// blocked in readFrame(c), and leaving it parked kept the engine
+		// goroutine (and h.done) alive after StopOne. The attempt-done
+		// channel releases this watcher when a link ends normally, so a
+		// client that re-dials every 2s cannot accumulate goroutines.
+		attemptDone := make(chan struct{})
+		go func() {
+			select {
+			case <-ctx.Done():
+				c.Close()
+			case <-attemptDone:
+			}
+		}()
 		go startLocalListeners(ctx, t, c, reg, h)
 		pumpFrames(ctx, c, t, reg, h)
+		close(attemptDone)
 		h.clearConn(c)
 		atomic.StoreInt64(&h.rttMs, 0)
 		return nil
@@ -732,8 +777,22 @@ func (m *Manager) runServerOne(ctx context.Context, t *model.TunnelPair, h *hand
 		m.stampUpSince(t.Id)
 		go keepalivePump(ctx, c)
 		h.setConn(c)
+		// On teardown close the control connection too: pumpFrames is
+		// blocked in readFrame(c), and leaving it parked kept the engine
+		// goroutine (and h.done) alive after StopOne. The attempt-done
+		// channel releases this watcher when a link ends normally, so a
+		// client that re-dials every 2s cannot accumulate goroutines.
+		attemptDone := make(chan struct{})
+		go func() {
+			select {
+			case <-ctx.Done():
+				c.Close()
+			case <-attemptDone:
+			}
+		}()
 		go startLocalListeners(ctx, t, c, reg, h)
 		pumpFrames(ctx, c, t, reg, h)
+		close(attemptDone)
 		h.clearConn(c)
 		atomic.StoreInt64(&h.rttMs, 0)
 		return nil

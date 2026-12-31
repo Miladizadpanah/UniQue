@@ -89,7 +89,7 @@ func Encrypt(plain string) (string, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return "", err
 	}
-	sealed := g.Seal(nonce, nonce, nil, []byte(plain))
+	sealed := g.Seal(nonce, nonce, []byte(plain), nil)
 	return prefix + base64.StdEncoding.EncodeToString(sealed), nil
 }
 

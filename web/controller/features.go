@@ -58,6 +58,43 @@ func (a *FeaturesController) initRouter(g *gin.RouterGroup) {
 	api.GET("/api-docs", a.apiDocs)
 }
 
+
+// TetraPayCallback settles a shop order from the gateway's webhook.
+// It is not session-gated (the gateway has no panel login); the shared
+// API key in the Authorization header is the credential, and delivery
+// is idempotent, so a replayed "paid" is a no-op.
+func (a *FeaturesController) TetraPayCallback(c *gin.Context) {
+	settings, err := a.settingSvc.GetAllSetting()
+	if err != nil || settings.TetraPayApiKey == "" ||
+		c.GetHeader("Authorization") != "Bearer "+settings.TetraPayApiKey {
+		c.JSON(401, gin.H{"error": "unauthorized"})
+		return
+	}
+	var body struct {
+		InvoiceId string `json:"invoiceId"`
+		Id        string `json:"id"`
+		Status    string `json:"status"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(400, gin.H{"error": "bad request"})
+		return
+	}
+	invoice := body.InvoiceId
+	if invoice == "" {
+		invoice = body.Id
+	}
+	if body.Status != "" && body.Status != "paid" {
+		c.JSON(200, gin.H{"ok": true, "ignored": body.Status})
+		return
+	}
+	email, err := service.TetraPayMarkPaid(invoice)
+	if err != nil {
+		c.JSON(404, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(200, gin.H{"ok": true, "email": email})
+}
+
 func (a *FeaturesController) page(c *gin.Context) {
 	html(c, "features.html", "pages.features.title", nil)
 }

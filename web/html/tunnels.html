@@ -3,359 +3,191 @@
 
 {{ template "page/body_start" .}}
 {{ template "page/shell_start" . }}
-<!-- Header (Add Tunnel / Refresh) lives OUTSIDE the spinner on purpose:
-     loading one section must never disable creating or refreshing
-     tunnels. The spinner covers only the inbox + tunnel cards below,
-     and each of those loads and fails independently. -->
+<!-- BackPack Tunnel Nodes — the Zefira tunnels section, ported 1:1 in
+     3.3.6: a create form (name / transport / iran ⇄ kharej / tunnel port /
+     forwarded ports in iran:kharej form / UDP / preset / traffic cap /
+     restart schedule / backup hosts), and under it the tunnel list with
+     Check now, Copy token, Setup guide, Regenerate token and Delete.
+     The panel only keeps the record and mints the token; BackPack itself
+     runs on the two servers. -->
 <transition name="list" appear>
   <a-row :gutter="[16, 16]" :style="{ margin: 0 }">
     <a-col :span="24">
-        <a-card hoverable>
-          <a-row type="flex" justify="space-between" align="middle" :gutter="[8,8]" :style="{ flexWrap: 'wrap' }">
-            <a-col>
-              <h2 :style="{ margin: 0 }">{{ i18n "pages.tunnels.title" }}</h2>
-              <span :style="{ opacity: 0.65 }">{{ i18n "pages.tunnels.subtitle" }}</span>
+      <a-card hoverable>
+        <a-row type="flex" justify="space-between" align="middle" :gutter="[8,8]" :style="{ flexWrap: 'wrap' }">
+          <a-col>
+            <h2 :style="{ margin: 0 }">{{ i18n "pages.tunnels.backpackTitle" }}</h2>
+            <span :style="{ opacity: 0.65 }">{{ i18n "pages.tunnels.backpackHint" }}</span>
+          </a-col>
+          <a-col>
+            <a-button icon="sync" :loading="refreshing" @click="refresh">{{ i18n "pages.tunnels.refresh" }}</a-button>
+          </a-col>
+        </a-row>
+      </a-card>
+    </a-col>
+
+    <a-col :span="24">
+      <div class="bo-tile" :style="{ padding: 'var(--sp-4)' }">
+        <a-form layout="vertical">
+          <a-row :gutter="[16, 12]">
+            <a-col :xs="24" :md="8">
+              <a-form-item label='{{ i18n "pages.tunnels.name" }}'>
+                <a-input v-model="form.name" placeholder="My Tunnel" :maxLength="40"></a-input>
+              </a-form-item>
             </a-col>
-            <a-col>
-              <a-space>
-                <a-button type="primary" icon="plus" @click="openAdd()">{{ i18n "pages.tunnels.add" }}</a-button>
-                <a-button icon="link" @click="openImport()">{{ i18n "pages.tunnels.importLink" }}</a-button>
-                <a-button icon="sync" :loading="refreshing" @click="refresh">{{ i18n "pages.tunnels.refresh" }}</a-button>
-              </a-space>
+            <a-col :xs="24" :md="8">
+              <a-form-item label='{{ i18n "pages.tunnels.transport" }}'>
+                <a-select v-model="form.transport" @change="syncThroughput">
+                  <a-select-option value="tcp">{{ i18n "pages.tunnels.trTcp" }}</a-select-option>
+                  <a-select-option value="tcp-mux">{{ i18n "pages.tunnels.trTcpMux" }}</a-select-option>
+                  <a-select-option value="tcp-stealth">{{ i18n "pages.tunnels.trTcpStealth" }}</a-select-option>
+                  <a-select-option value="tcp-pck">{{ i18n "pages.tunnels.trTcpPck" }}</a-select-option>
+                  <a-select-option value="udp">{{ i18n "pages.tunnels.trUdp" }}</a-select-option>
+                  <a-select-option value="kcp">{{ i18n "pages.tunnels.trKcp" }}</a-select-option>
+                  <a-select-option value="quic">{{ i18n "pages.tunnels.trQuic" }}</a-select-option>
+                  <a-select-option value="ws">{{ i18n "pages.tunnels.trWs" }}</a-select-option>
+                  <a-select-option value="ws-mux">{{ i18n "pages.tunnels.trWsMux" }}</a-select-option>
+                  <a-select-option value="wss">{{ i18n "pages.tunnels.trWss" }}</a-select-option>
+                  <a-select-option value="wss-mux">{{ i18n "pages.tunnels.trWssMux" }}</a-select-option>
+                  <a-select-option value="icmp">{{ i18n "pages.tunnels.trIcmp" }}</a-select-option>
+                  <a-select-option value="ip-spoof">{{ i18n "pages.tunnels.trSpoof" }}</a-select-option>
+                  <a-select-option value="sni">{{ i18n "pages.tunnels.trSni" }}</a-select-option>
+                  <a-select-option value="gre">{{ i18n "pages.tunnels.trGre" }}</a-select-option>
+                </a-select>
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :md="8">
+              <a-form-item label='{{ i18n "pages.tunnels.tunnelPort" }}'>
+                <a-input-number v-model="form.tunnelPort" :min="1" :max="65535" style="width: 100%"></a-input-number>
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :md="8">
+              <a-form-item label='{{ i18n "pages.tunnels.iranIp" }}'>
+                <a-input v-model="form.iranIp" placeholder="5.6.7.8"></a-input>
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :md="8">
+              <a-form-item label='{{ i18n "pages.tunnels.kharejIp" }}'>
+                <a-input v-model="form.kharejIp" placeholder="1.2.3.4"></a-input>
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :md="8">
+              <a-form-item label='{{ i18n "pages.tunnels.fwdPorts" }}'>
+                <a-input v-model="form.forwardedPorts" placeholder='{{ i18n "pages.tunnels.fwdPortsPlaceholder" }}'></a-input>
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :md="8">
+              <a-form-item label='{{ i18n "pages.tunnels.preset" }}'>
+                <a-select v-model="form.preset">
+                  <a-select-option value="balance">{{ i18n "pages.tunnels.presetBalance" }}</a-select-option>
+                  <a-select-option value="turbo">{{ i18n "pages.tunnels.presetTurbo" }}</a-select-option>
+                  <a-select-option value="aggressive">{{ i18n "pages.tunnels.presetAggressive" }}</a-select-option>
+                  <a-select-option value="throughput" :disabled="form.transport !== 'kcp'">{{ i18n "pages.tunnels.presetThroughput" }}</a-select-option>
+                </a-select>
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :md="8">
+              <a-form-item label='{{ i18n "pages.tunnels.trafficLimit" }}'>
+                <a-input-number v-model="form.trafficLimitGb" :min="0" style="width: 100%"></a-input-number>
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :md="8">
+              <a-form-item label='{{ i18n "pages.tunnels.restartHours" }}'>
+                <a-input-number v-model="form.restartHours" :min="0" style="width: 100%"></a-input-number>
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :md="16">
+              <a-form-item label='{{ i18n "pages.tunnels.backupHosts" }}'>
+                <a-input v-model="form.backupHosts" placeholder='{{ i18n "pages.tunnels.backupHostsPlaceholder" }}'></a-input>
+              </a-form-item>
+            </a-col>
+            <a-col :xs="24" :md="8" :style="{ display: 'flex', alignItems: 'flex-end' }">
+              <a-checkbox v-model="form.udpForward">{{ i18n "pages.tunnels.fwdUdp" }}</a-checkbox>
             </a-col>
           </a-row>
-        </a-card>
-      </a-col>
-    </a-row>
-  </transition>
-  <a-spin :spinning="spinning" :delay="300" tip='{{ i18n "loading"}}' size="large">
-    <a-row :gutter="[16, 16]" :style="{ margin: 0 }">
+          <a-button type="primary" icon="plus" :loading="form.saving" @click="create" block>
+            {{ i18n "pages.tunnels.createBtn" }}
+          </a-button>
+        </a-form>
+      </div>
+    </a-col>
 
-      <!-- Incoming tunnel requests: the approval inbox for THIS panel as the
-           DESTINATION. A peer panel asked (through the token-gated node API)
-           to open a tunnel to us; approving creates the server-role half here
-           and starts it, so the peer's next dial completes. Pending first. -->
-      <a-col :span="24" v-if="requests.length || requestsError">
-        <div class="bo-tile" :style="{ padding: 'var(--sp-4)' }">
-          <div class="bo-tile-head">
-            <div class="bo-tile-title">
-              [[ labels.requests ]]
-              <span class="bo-tile-meta">[[ pendingCount ]]</span>
-            </div>
+    <a-col :span="24">
+      <div class="bo-tile" :style="{ padding: 'var(--sp-4)' }">
+        <div class="bo-tile-head">
+          <div class="bo-tile-title">
+            {{ i18n "pages.tunnels.backpackTitle" }}
+            <span class="bo-tile-meta">[[ rows.length ]]</span>
           </div>
-          <div v-if="requestsError && !requests.length" :style="{ color: 'var(--error)', padding: 'var(--sp-3) 0' }">
-            [[ labels.requestsError ]][[ requestsError ? ': ' + requestsError : '' ]]
-            <a-button size="small" @click="loadRequests" :style="{ marginLeft: '8px' }">{{ i18n "pages.tunnels.refresh" }}</a-button>
-          </div>
-          <article v-for="req in requests" :key="req.id" class="bo-node-card"
-            :style="{ marginTop: '12px', borderColor: req.status === 'pending' ? 'var(--warn, #e6a23c)' : undefined }">
+        </div>
+        <div v-if="rowsError && !rows.length" :style="{ color: 'var(--error)', padding: 'var(--sp-3) 0' }">
+          [[ rowsError ]]
+          <a-button size="small" @click="loadRows" :style="{ marginLeft: '8px' }">{{ i18n "pages.tunnels.refresh" }}</a-button>
+        </div>
+        <div v-if="!rows.length" :style="{ color: 'var(--text-3)', padding: 'var(--sp-4) 0' }">
+          {{ i18n "pages.tunnels.noTunnels" }}
+        </div>
+        <div v-else class="bo-node-grid">
+          <article v-for="row in rows" :key="row.id" class="bo-node-card">
             <header class="bo-node-head">
               <div class="bo-node-name">
                 <span class="bo-lamp"
-                  :class="req.status === 'pending' ? 'bo-lamp--warn' : req.status === 'approved' ? 'bo-lamp--ok' : 'bo-lamp--off'"></span>
-                <span class="bo-node-title">[[ req.name ]]</span>
+                  :class="row.status === 'online' ? 'bo-lamp--ok' : row.status === 'offline' ? 'bo-lamp--error' : 'bo-lamp--idle'"></span>
+                <span class="bo-node-title">[[ row.name ]]</span>
               </div>
-              <span class="bo-node-role">[[ req.status ]]</span>
+              <span class="bo-node-role">[[ row.transport ]]</span>
             </header>
-            <div class="bo-node-url" :title="req.requesterUrl || req.requester">
-              [[ req.requester ]][[ req.requesterUrl ? ' · ' + req.requesterUrl : '' ]] · [[ req.transport ]] · :[[ req.peerPort ]]
+            <div class="bo-node-url" :title="row.iranIp + ' ⇄ ' + row.kharejIp + ':' + row.tunnelPort">
+              [[ row.iranIp ]] ⇄ [[ row.kharejIp ]]:[[ row.tunnelPort ]]
             </div>
             <dl class="bo-node-kv">
               <div>
-                <dt>[[ labels.ports ]]</dt>
-                <dd class="num">[[ requestPorts(req) ]]</dd>
+                <dt>{{ i18n "pages.tunnels.health" }}</dt>
+                <dd>
+                  <a-badge :status="row.status === 'online' ? 'success' : row.status === 'offline' ? 'error' : 'default'"
+                    :text="statusLabel(row)"></a-badge>
+                </dd>
               </div>
               <div>
-                <dt>[[ labels.requested ]]</dt>
-                <dd class="num">[[ fmtTs(req.createdAt) ]]</dd>
+                <dt>{{ i18n "pages.tunnels.fwdPorts" }}</dt>
+                <dd class="num">[[ row.forwardedPorts || '—' ]]</dd>
+              </div>
+              <div v-if="chips(row)">
+                <dt>{{ i18n "pages.tunnels.preset" }}</dt>
+                <dd class="num">[[ chips(row) ]]</dd>
+              </div>
+              <div v-if="row.lastCheck">
+                <dt>{{ i18n "pages.tunnels.lastCheck" }}</dt>
+                <dd class="num">[[ fmtTs(row.lastCheck) ]]</dd>
               </div>
             </dl>
-            <footer class="bo-node-foot" v-if="req.status === 'pending'">
+            <footer class="bo-node-foot">
               <div class="bo-row-actions">
-                <a @click="decide(req, true)" :style="{ color: 'var(--ok)', fontWeight: 600 }">[[ labels.approve ]]</a>
+                <a @click="check(row)" :style="{ color: 'var(--accent)' }">{{ i18n "pages.tunnels.checkNow" }}</a>
                 <a-divider type="vertical"></a-divider>
-                <a @click="decide(req, false)" :style="{ color: 'var(--error)' }">[[ labels.deny ]]</a>
+                <a @click="copyToken(row)">{{ i18n "pages.tunnels.copyToken" }}</a>
+                <a-divider type="vertical"></a-divider>
+                <a @click="openGuide(row)">{{ i18n "pages.tunnels.guide" }}</a>
+                <a-divider type="vertical"></a-divider>
+                <a-popconfirm title='{{ i18n "pages.tunnels.regenConfirm" }}'
+                  ok-text="{{ i18n "confirm" }}" cancel-text="{{ i18n "cancel" }}"
+                  @confirm="regen(row)">
+                  <a :style="{ color: 'var(--warn, #e6a23c)' }">{{ i18n "pages.tunnels.regenToken" }}</a>
+                </a-popconfirm>
+                <a-divider type="vertical"></a-divider>
+                <a-popconfirm title="{{ i18n "pages.tunnels.delConfirm" }}"
+                  ok-text="{{ i18n "confirm" }}" cancel-text="{{ i18n "cancel" }}"
+                  @confirm="del(row)">
+                  <a style="color: var(--error)">{{ i18n "delete" }}</a>
+                </a-popconfirm>
               </div>
             </footer>
           </article>
         </div>
-      </a-col>
-
-      <!-- Tunnel cards. A tunnel is a thing with a name, two ends and a health
-           story; the table it replaced scattered those across seven columns and
-           made the actions the widest cell on the screen. Each card carries its
-           own state and the five things an operator does to it. -->
-      <a-col :span="24">
-        <div class="bo-tile" :style="{ padding: 'var(--sp-4)' }">
-          <div class="bo-tile-head">
-            <div class="bo-tile-title">
-              [[ labels.title ]]
-              <span class="bo-tile-meta">[[ rows.length ]]</span>
-            </div>
-          </div>
-
-          <div v-if="rowsError && !rows.length" :style="{ color: 'var(--error)', padding: 'var(--sp-3) 0' }">
-            [[ rowsError ]]
-            <a-button size="small" @click="loadRows" :style="{ marginLeft: '8px' }">{{ i18n "pages.tunnels.refresh" }}</a-button>
-          </div>
-
-          <div v-if="!rows.length" :style="{ color: 'var(--text-3)', padding: 'var(--sp-4) 0' }">
-            {{ i18n "noData" }}
-          </div>
-
-          <div v-else class="bo-node-grid">
-            <article v-for="row in rows" :key="row.id" class="bo-node-card"
-              :class="{ 'bo-node-card--off': !row.enable }">
-              <header class="bo-node-head">
-                <div class="bo-node-name">
-                  <span class="bo-lamp"
-                    :class="!row.enable ? 'bo-lamp--off' : (row.status === 'up' ? 'bo-lamp--ok' : row.status === 'error' ? 'bo-lamp--error' : row.status === 'stalled' ? 'bo-lamp--warn' : 'bo-lamp--idle')"></span>
-                  <span class="bo-node-title">[[ row.name ]]</span>
-                </div>
-                <span class="bo-node-role">[[ row.direction === 'direct' ? labels.direct : labels.reverse ]]</span>
-              </header>
-              <!-- The peer PANEL's status, always visible (like a node's
-                   pairing line): which panel this tunnel talks to — auto-
-                   detected from the peer address — and where the approval
-                   handshake stands, so "down" never has to be guessed at. -->
-              <div v-if="row.peerApiUrl || row.peerRequestState"
-                class="bo-node-url" :title="row.peerApiUrl || ''">
-                [[ labels.peerPanel ]]: [[ peerPanelLabel(row) ]]
-              </div>
-
-              <div class="bo-node-url" :title="row.serverAddr ? row.serverAddr.host + ':' + row.serverAddr.port : ''">
-                [[ row.serverAddr ? row.serverAddr.host + ':' + row.serverAddr.port : '—' ]]
-              </div>
-
-              <dl class="bo-node-kv">
-                <div>
-                  <dt>[[ labels.transport ]]</dt>
-                  <dd><a-tag :color="row.enable ? 'blue' : 'default'">[[ row.transport ]]</a-tag></dd>
-                </div>
-                <div>
-                  <dt>[[ labels.health ]]</dt>
-                  <dd><a-badge :status="statusBadge(row)" :text="statusLabel(row)"></a-badge></dd>
-                </div>
-                <div>
-                  <dt>[[ labels.ports ]]</dt>
-                  <dd class="num">[[ portSummary(row) ]]</dd>
-                </div>
-                <div>
-                  <dt>[[ labels.speed ]]</dt>
-                  <dd class="num">[[ fmtBytes(row.bytesUp) ]] ↑ / [[ fmtBytes(row.bytesDown) ]] ↓</dd>
-                </div>
-              </dl>
-
-              <footer class="bo-node-foot">
-                <div class="bo-row-actions">
-                  <a @click="openEdit(row)">{{ i18n "edit" }}</a>
-                  <a-divider type="vertical"></a-divider>
-                  <a @click="runLinkTest(row)" :style="{ color: 'var(--accent)' }">[[ labels.linkTest ]]</a>
-                  <a-divider type="vertical"></a-divider>
-                  <a @click="openHealth(row)" :style="{ color: 'var(--text-2)' }">[[ labels.health ]]</a>
-                  <a-divider type="vertical"></a-divider>
-                  <a @click="openSetupLink(row)">[[ labels.setupLink ]]</a>
-                  <a-divider type="vertical"></a-divider>
-                  <a @click="toggleEnable(row)" :style="{ color: row.enable ? 'var(--error)' : 'var(--ok)' }">
-                    [[ row.enable ? labels.disable : labels.enable ]]
-                  </a>
-                  <a-divider type="vertical"></a-divider>
-                  <a-popconfirm title="{{ i18n "pages.tunnels.delConfirm" }}"
-                    ok-text="{{ i18n "confirm" }}" cancel-text="{{ i18n "cancel" }}"
-                    @confirm="del(row)">
-                    <a style="color: var(--error)">{{ i18n "delete" }}</a>
-                  </a-popconfirm>
-                </div>
-              </footer>
-            </article>
-          </div>
-        </div>
-      </a-col>
-    </a-row>
-  </a-spin>
-
-<!-- Add / edit tunnel. The wizard's common case is: name + role + transport +
-     the peer's address + the shared token + the forwarded ports. The token
-     generator is one click; the link-test fills the "which carrier?" answer. -->
-<a-modal v-model="modal.visible" :title="modal.id ? labels.edit : labels.add"
-  :width="640" :class="themeSwitcher.currentTheme" :footer="null">
-  <a-form layout="vertical">
-    <a-row :gutter="[16, 12]">
-      <a-col :xs="24" :md="12">
-        <a-form-item :label="labels.name">
-          <a-input v-model="modal.name" :placeholder="labels.namePlaceholder"></a-input>
-        </a-form-item>
-      </a-col>
-      <a-col :xs="24" :md="12">
-        <a-form-item :label="labels.direction">
-          <a-select v-model="modal.direction">
-            <a-select-option value="reverse">{{ i18n "pages.tunnels.reverse" }}</a-select-option>
-            <a-select-option value="direct">{{ i18n "pages.tunnels.direct" }}</a-select-option>
-          </a-select>
-        </a-form-item>
-      </a-col>
-      <a-col :xs="24" :md="12">
-        <a-form-item :label="labels.transport">
-          <a-select v-model="modal.transport">
-            <a-select-option value="tcp">TCP</a-select-option>
-            <a-select-option value="tcp-tls">TCP + TLS</a-select-option>
-            <a-select-option value="stealth">Stealth (Noise)</a-select-option>
-            <a-select-option value="tcpmux">TCP Mux (smux)</a-select-option>
-            <a-select-option value="ws">WebSocket</a-select-option>
-            <a-select-option value="wss">WSS (TLS)</a-select-option>
-            <a-select-option value="wsmux">WS Mux (smux)</a-select-option>
-            <a-select-option value="wssmux">WSS Mux (smux)</a-select-option>
-            <a-select-option value="kcp">KCP + FEC (UDP)</a-select-option>
-            <a-select-option value="quic">QUIC (UDP)</a-select-option>
-            <a-select-option value="bh-tcp">Backhaul TCP</a-select-option>
-            <a-select-option value="bh-ws">Backhaul WebSocket</a-select-option>
-            <a-select-option value="bh-wss">Backhaul WSS (TLS)</a-select-option>
-            <a-select-option value="bh-tcpmux">Backhaul TCP Mux (smux)</a-select-option>
-            <a-select-option value="bh-wsmux">Backhaul WS Mux (smux)</a-select-option>
-            <a-select-option value="bh-wssmux">Backhaul WSS Mux (smux)</a-select-option>
-          </a-select>
-        </a-form-item>
-      </a-col>
-      <a-col :xs="24" :md="12">
-        <a-form-item :label="labels.tuning">
-          <a-select v-model="modal.tuning">
-            <a-select-option value="balance">Balance</a-select-option>
-            <a-select-option value="turbo">Turbo</a-select-option>
-            <a-select-option value="throughput">Throughput</a-select-option>
-          </a-select>
-        </a-form-item>
-      </a-col>
-      <a-col :span="24">
-        <a-form-item :label="labels.peer">
-          <a-row :gutter="[8,8]" type="flex">
-            <a-col :flex="1">
-              <a-input v-model="modal.host" :placeholder="labels.hostPlaceholder"></a-input>
-            </a-col>
-            <a-col :style="{ width: 120 }">
-              <a-input-number v-model="modal.port" :min="1" :max="65535"
-                :placeholder="labels.portPlaceholder" style="width: 100%"></a-input-number>
-            </a-col>
-          </a-row>
-        </a-form-item>
-      </a-col>
-      <!-- No local/source address, peer panel API URL or legacy peer token
-           fields: the requester panel auto-detects the peer panel from the
-           peer address above, authenticates with this tunnel's own shared
-           token and files the approval request on the peer's Tunnels page —
-           exactly like a node pairing, but on the tunnel's own protocol. -->
-      <a-col :span="24">
-        <a-form-item :label="labels.token">
-          <a-row :gutter="[8,8]" type="flex">
-            <a-col :flex="1">
-              <a-input v-model="modal.token" :placeholder="labels.tokenPlaceholder"></a-input>
-            </a-col>
-            <a-col :style="{ whiteSpace: 'nowrap' }">
-              <a-button icon="key" :loading="genTok" @click="genToken">{{ i18n "pages.tunnels.genToken" }}</a-button>
-            </a-col>
-          </a-row>
-          <div :style="{ color: 'var(--text-3)', fontSize: '11px', marginTop: '4px' }">
-            [[ labels.tokenHint ]]
-          </div>
-        </a-form-item>
-      </a-col>
-      <a-col :span="24">
-        <a-form-item :label="labels.ports">
-          <a-input v-model="modal.ports" :placeholder="labels.portsPlaceholder"></a-input>
-          <div :style="{ color: 'var(--text-3)', fontSize: '11px', marginTop: '4px' }">
-            [[ labels.portsHint ]]
-          </div>
-        </a-form-item>
-      </a-col>
-      <a-col :span="24" v-if="modal.transport === 'tcp-tls' || modal.transport === 'wss' || modal.transport === 'wssmux' || modal.transport === 'bh-wss' || modal.transport === 'bh-wssmux'">
-        <a-form-item :label="labels.fingerprint">
-          <a-input v-model="modal.fingerprint" :placeholder="labels.fingerprintPlaceholder"></a-input>
-        </a-form-item>
-      </a-col>
-      <a-col :span="24">
-        <a-checkbox v-model="modal.proxyV2">[[ labels.proxyV2 ]]</a-checkbox>
-      </a-col>
-    </a-row>
-
-    <a-space style="width: 100%; justifyContent: 'flex-end'; marginTop: '16px'">
-      <a-button @click="modal.visible = false">{{ i18n "cancel" }}</a-button>
-      <a-button type="primary" :loading="modal.saving" @click="save">{{ i18n "save" }}</a-button>
-    </a-space>
-  </a-form>
-</a-modal>
-
-<!-- Link-test result: what the path measured and which carrier it recommends. -->
-<a-modal v-model="ltModal.visible" :title="labels.linkTest" :footer="null" :width="420">
-  <div v-if="ltModal.result">
-    <a-descriptions :column="1" size="small">
-      <a-descriptions-item :label="labels.reachable">
-        <a-badge :status="ltModal.result.reachable ? 'success' : 'error'"
-          :text="ltModal.result.reachable ? 'yes' : 'no'"></a-badge>
-      </a-descriptions-item>
-      <a-descriptions-item :label="labels.latency" v-if="ltModal.result.reachable">
-        <b class="num">[[ ltModal.result.latencyMs ]] ms</b>
-      </a-descriptions-item>
-      <a-descriptions-item :label="labels.error" v-if="ltModal.result.error">
-        <span :style="{ color: 'var(--error)' }">[[ ltModal.result.error ]]</span>
-      </a-descriptions-item>
-      <a-descriptions-item :label="labels.recommended">
-        <a-tag color="blue">[[ ltModal.result.recommended ]]</a-tag>
-      </a-descriptions-item>
-    </a-descriptions>
-  </div>
-  <div v-else :style="{ color: 'var(--text-3)' }">[[ labels.linkHint ]]</div>
-</a-modal>
-
-<!-- Tunnel health: the last N state transitions the watchdog recorded for
-     this tunnel (up / stalled / error, with the engine's reason). The operator
-     opens it to answer "when did this tunnel last stall" without the log. -->
-<a-modal v-model="healthModal.visible" :title="labels.health" :footer="null" :width="520">
-  <a-spin :spinning="healthModal.loading">
-    <a-timeline v-if="healthModal.events && healthModal.events.length">
-      <a-timeline-item v-for="e in healthModal.events" :key="e.id"
-        :color="e.state === 'up' ? 'green' : e.state === 'stalled' ? 'orange' : 'red'">
-        <b>[[ healthStateLabel(e.state) ]]</b>
-        <div :style="{ color: 'var(--text-3)', fontSize: '12px' }">
-          [[ fmtTs(e.ts) ]] · [[ e.detail || '—' ]]
-        </div>
-      </a-timeline-item>
-    </a-timeline>
-    <div v-else-if="!healthModal.loading" :style="{ color: 'var(--text-3)' }">
-      [[ labels.healthHint ]]
-    </div>
-  </a-spin>
-</a-modal>
-
-<!-- Setup link: this half's complete spec as one paste-anywhere string.
-     The other panel imports it (its own Tunnels page → Import Setup Link)
-     and the mirror half is built instantly — the BackPack flow. No
-     panel-to-panel HTTP is involved, so pairing cannot die on peer
-     detection, TLS or panel ports. The link carries the shared token:
-     treat it as a secret. -->
-<a-modal v-model="setupLinkModal.visible" :title="labels.setupLink" :footer="null" :width="560">
-  <a-textarea ref="setupLinkText" v-model="setupLinkModal.text" :rows="5" readonly></a-textarea>
-  <div :style="{ color: 'var(--text-3)', fontSize: '12px', marginTop: '8px' }">
-    [[ labels.setupLinkHint ]]
-  </div>
-  <a-space style="width: 100%; justifyContent: 'flex-end'; marginTop: '16px'">
-    <a-button @click="setupLinkModal.visible = false">{{ i18n "cancel" }}</a-button>
-    <a-button type="primary" icon="copy" @click="copySetupLink" :disabled="!setupLinkModal.text">[[ labels.copyLink ]]</a-button>
-  </a-space>
-</a-modal>
-
-<!-- Import setup link: paste a link minted by the peer panel; this panel
-     builds and starts the mirror half (opposite wire role, same token,
-     ports and transport) through the same approval path an HTTP request
-     would take. -->
-<a-modal v-model="importModal.visible" :title="labels.importLink" :footer="null" :width="560">
-  <a-textarea v-model="importModal.text" :rows="5" :placeholder="labels.importLinkPlaceholder"></a-textarea>
-  <div :style="{ color: 'var(--text-3)', fontSize: '12px', marginTop: '8px' }">
-    [[ labels.importLinkHint ]]
-  </div>
-  <a-space style="width: 100%; justifyContent: 'flex-end'; marginTop: '16px'">
-    <a-button @click="importModal.visible = false">{{ i18n "cancel" }}</a-button>
-    <a-button type="primary" icon="link" :loading="importModal.saving" @click="doImportLink" :disabled="!importModal.text.trim()">[[ labels.importLink ]]</a-button>
-  </a-space>
-</a-modal>
+      </div>
+    </a-col>
+  </a-row>
+</transition>
 
 {{ template "page/shell_end" . }}
 {{template "component/aSidebar" .}}
@@ -365,151 +197,36 @@
     delimiters: ['[[', ']]'],
     mixins: [MediaQueryMixin],
     el: '#app',
-    // data is a function, not an object literal: blankModal() lives under
-    // methods, and methods only exist on the instance. As a literal the call ran
-    // before Vue existed, threw "blankModal is not defined", and took the whole
-    // page down with it.
     data() {
       return {
-      themeSwitcher,
-      pageTitle: '{{ i18n "pages.tunnels.title" }}',
-      // pageClass is read by the shell in page.html (:class="[…, pageClass]").
-      // Vue 2 throws a ReferenceError for a name the instance does not define,
-      // which is what blanked the page after the blankModal fix.
-      pageClass: 'tunnels-page',
-      spinning: false,
-      refreshing: false,
-      genTok: false,
-      rows: [],
-      rowsError: '',
-      requests: [],
-      requestsError: '',
-      modal: this.blankModal(),
-      ltModal: { visible: false, result: null },
-      healthModal: { visible: false, loading: false, events: [] },
-      setupLinkModal: { visible: false, text: '' },
-      importModal: { visible: false, text: '', saving: false },
-      labels: {
-        title: '{{ i18n "pages.tunnels.title" }}',
-        add: '{{ i18n "pages.tunnels.add" }}',
-        edit: '{{ i18n "pages.tunnels.edit" }}',
-        refresh: '{{ i18n "pages.tunnels.refresh" }}',
-        linkTest: '{{ i18n "pages.tunnels.linkTest" }}',
-        enable: '{{ i18n "pages.tunnels.enable" }}',
-        disable: '{{ i18n "pages.tunnels.disable" }}',
-        name: '{{ i18n "pages.tunnels.name" }}',
-        namePlaceholder: '{{ i18n "pages.tunnels.namePlaceholder" }}',
-        direction: '{{ i18n "pages.tunnels.direction" }}',
-        transport: '{{ i18n "pages.tunnels.transport" }}',
-        tuning: '{{ i18n "pages.tunnels.tuning" }}',
-        peer: '{{ i18n "pages.tunnels.peer" }}',
-        hostPlaceholder: '{{ i18n "pages.tunnels.hostPlaceholder" }}',
-        portPlaceholder: '{{ i18n "pages.tunnels.portPlaceholder" }}',
-        token: '{{ i18n "pages.tunnels.token" }}',
-        tokenPlaceholder: '{{ i18n "pages.tunnels.tokenPlaceholder" }}',
-        tokenHint: '{{ i18n "pages.tunnels.tokenHint" }}',
-        genToken: '{{ i18n "pages.tunnels.genToken" }}',
-        ports: '{{ i18n "pages.tunnels.ports" }}',
-        portsPlaceholder: '{{ i18n "pages.tunnels.portsPlaceholder" }}',
-        portsHint: '{{ i18n "pages.tunnels.portsHint" }}',
-        fingerprint: '{{ i18n "pages.tunnels.fingerprint" }}',
-        fingerprintPlaceholder: '{{ i18n "pages.tunnels.fingerprintPlaceholder" }}',
-        proxyV2: '{{ i18n "pages.tunnels.proxyV2" }}',
-        reachable: '{{ i18n "pages.tunnels.reachable" }}',
-        latency: '{{ i18n "pages.tunnels.latency" }}',
-        error: '{{ i18n "pages.tunnels.error" }}',
-        recommended: '{{ i18n "pages.tunnels.recommended" }}',
-        linkHint: '{{ i18n "pages.tunnels.linkHint" }}',
-        required: '{{ i18n "pages.tunnels.required" }}',
-        health: '{{ i18n "pages.tunnels.health" }}',
-        healthHint: '{{ i18n "pages.tunnels.healthHint" }}',
-        direct: '{{ i18n "pages.tunnels.direct" }}',
-        reverse: '{{ i18n "pages.tunnels.reverse" }}',
-        speed: '{{ i18n "pages.tunnels.speed" }}',
-        requests: '{{ i18n "pages.tunnels.requests" }}',
-        requestsError: '{{ i18n "pages.tunnels.requestsError" }}',
-        approve: '{{ i18n "pages.tunnels.approve" }}',
-        deny: '{{ i18n "pages.tunnels.deny" }}',
-        requested: '{{ i18n "pages.tunnels.requested" }}',
-        peerPanel: '{{ i18n "pages.tunnels.peerPanel" }}',
-        peerPending: '{{ i18n "pages.tunnels.peerPending" }}',
-        peerApproved: '{{ i18n "pages.tunnels.peerApproved" }}',
-        peerDenied: '{{ i18n "pages.tunnels.peerDenied" }}',
-        peerNoPeerNode: '{{ i18n "pages.tunnels.peerNoPeerNode" }}',
-        peerUnreachable: '{{ i18n "pages.tunnels.peerUnreachable" }}',
-        setupLink: '{{ i18n "pages.tunnels.setupLink" }}',
-        setupLinkHint: '{{ i18n "pages.tunnels.setupLinkHint" }}',
-        importLink: '{{ i18n "pages.tunnels.importLink" }}',
-        importLinkHint: '{{ i18n "pages.tunnels.importLinkHint" }}',
-        importLinkPlaceholder: '{{ i18n "pages.tunnels.importLinkPlaceholder" }}',
-        copyLink: '{{ i18n "pages.tunnels.copyLink" }}',
-        copied: '{{ i18n "pages.tunnels.copied" }}',
-        imported: '{{ i18n "pages.tunnels.imported" }}',
-        portsTooMany: '{{ i18n "pages.tunnels.portsTooMany" }}',
-      },
+        themeSwitcher,
+        pageTitle: '{{ i18n "pages.tunnels.title" }}',
+        pageClass: 'tunnels-page',
+        refreshing: false,
+        rows: [],
+        rowsError: '',
+        form: this.blankForm(),
+        labels: {
+          fillRequired: '{{ i18n "pages.tunnels.fillRequired" }}',
+          tokenCopied: '{{ i18n "pages.tunnels.tokenCopied" }}',
+          tokenOncePrompt: '{{ i18n "pages.tunnels.tokenOncePrompt" }}',
+          createdGuide: '{{ i18n "pages.tunnels.createdGuide" }}',
+          online: '{{ i18n "pages.tunnels.online" }}',
+          offline: '{{ i18n "pages.tunnels.offline" }}',
+          unknown: '{{ i18n "pages.tunnels.unknown" }}',
+          chipBackup: '{{ i18n "pages.tunnels.chipBackup" }}',
+        },
       };
     },
     methods: {
-      blankModal() {
+      blankForm() {
         return {
-          visible: false, id: 0, name: '', direction: 'reverse', transport: 'tcp', tuning: 'turbo',
-          host: '', port: null, token: '', ports: '', fingerprint: '',
-          proxyV2: false,
-          saving: false,
+          name: '', transport: 'tcp', iranIp: '', kharejIp: '', tunnelPort: 443,
+          forwardedPorts: '', udpForward: false, preset: 'turbo',
+          trafficLimitGb: 0, restartHours: 0, backupHosts: '', saving: false,
         };
       },
-      async load() {
-        // One load at a time: the silent-refresh interval and a manual
-        // Refresh must not stack overlapping sweeps behind a slow panel.
-        if (this._loading) return;
-        this._loading = true;
-        // Spin only when there is nothing to show yet: with data already
-        // on screen the overlay blocks the card actions for seconds and
-        // reads as "the page is stuck, buttons dead" even though the
-        // data underneath is fine. A refresh with rows present swaps
-        // the data in place instead of covering it.
-        this.spinning = !this.rows.length && !this.requests.length;
-        // Watchdog: the spinner must never outlive ~3s, whatever a
-        // request does (queued behind a saturated connection pool,
-        // trickling, aborted late). The rows half still lands whenever
-        // it lands; the silent refresh below keeps data fresh.
-        const watchdog = setTimeout(() => { this.spinning = false; }, 3000);
-        try {
-          // The inbox loads in the BACKGROUND and never gates anything:
-          // awaiting it beside the rows (even in parallel) kept the
-          // spinner alive until BOTH halves settled, so a slow /requests
-          // on a destination panel spun over an already-rendered tunnel
-          // table for the full watchdog window on every visit — "the
-          // page is stuck" with perfectly good data underneath. The
-          // spinner belongs to the rows half alone; the inbox swaps in
-          // whenever it lands and the silent interval keeps it fresh.
-          //
-          // Hard-capped at 6s regardless: the watchdog clears the
-          // SPINNER at 3s, but if the underlying request never settles
-          // (wedged panel endpoint, hung connection), this load must
-          // still finish — _loading released, Refresh usable again —
-          // instead of the page sitting in a loading state that only a
-          // reload escapes. A rows half that lands late still updates
-          // the page when it arrives.
-          this.loadRequests();
-          await Promise.race([
-            this.loadRows().catch(() => {}),
-            new Promise(res => setTimeout(res, 6000)),
-          ]);
-        } finally {
-          clearTimeout(watchdog);
-          this.spinning = false;
-          this._loading = false;
-        }
-      },
-      // Each half loads independently and WITH a timeout: HttpUtil/axios
-      // has no default timeout, so one wedged endpoint (panel mid-restart,
-      // half-upgraded binary) used to pin this page on its spinner forever
-      // and hide the very requests the operator came to approve. A failed
-      // half keeps its previous data; the silent refresh below heals it.
       async loadRows() {
-        // In-flight guard: the silent interval must not stack a second
-        // sweep on top of a still-pending one against a slow panel.
         if (this._rowsLoading) return;
         this._rowsLoading = true;
         try {
@@ -518,289 +235,127 @@
             this.rows = msg.obj || [];
             this.rowsError = '';
           } else {
-            // Surface it instead of an indistinguishable empty table: a
-            // failed list read as "no tunnels" for years, and the page
-            // looked broken in exactly the way operators reported
-            // ("stuck, nothing works") with no on-screen reason.
             this.rowsError = (msg && msg.msg) || 'HTTP error';
           }
         } finally {
           this._rowsLoading = false;
         }
       },
-      async loadRequests() {
-        // The approval inbox: the peer panels' tunnel requests aimed at
-        // this panel. A failure (older binary, panel restarting) keeps
-        // the previous inbox AND surfaces itself (requestsError + retry
-        // in the card) — silently showing an empty inbox while a peer
-        // waits for approval is how requests got "lost" in production.
-        if (this._requestsLoading) return;
-        this._requestsLoading = true;
-        try {
-          const reqMsg = await HttpUtil.get('/panel/api/tunnels/requests', null, { timeout: 15000 });
-          if (reqMsg && reqMsg.success) {
-            this.requests = reqMsg.obj || [];
-            this.requestsError = '';
-          } else {
-            this.requestsError = (reqMsg && reqMsg.msg) || 'HTTP error';
-          }
-        } finally {
-          this._requestsLoading = false;
-        }
-      },
       async refresh() {
         if (this.refreshing) return;
         this.refreshing = true;
-        try {
-          // Re-ask peer approvals that never settled (peer was down or
-          // restarting when the tunnel was saved, so the request never
-          // landed or its poll died). Deduped server-side; fire-and-forget
-          // so a slow backend never blocks the reload below.
-          HttpUtil.post('/panel/api/tunnels/reask', {}, { timeout: 8000 });
-          await this.load();
-        } finally {
-          this.refreshing = false;
+        try { await this.loadRows(); } finally { this.refreshing = false; }
+      },
+      // Upstream v2.0.0 applies Throughput to udp+kcp+fec alone; the
+      // option disables itself and a stale selection falls back to Turbo.
+      syncThroughput() {
+        if (this.form.transport !== 'kcp' && this.form.preset === 'throughput') {
+          this.form.preset = 'turbo';
         }
       },
-      // decide is the destination operator's call on one incoming request.
-      // Approving creates the server half HERE and starts it; the requester's
-      // poll picks the answer up and the tunnel comes up within seconds.
-      async decide(req, approve) {
-        const msg = await HttpUtil.post(`/panel/api/tunnels/requests/${req.id}/decide`, {
-          approve: approve,
-        }, { timeout: 20000 });
-        if (msg && msg.success) {
-          this.$message.success(approve ? this.labels.approve : this.labels.deny);
-          await this.load();
-        }
+      chips(row) {
+        const c = [];
+        if (row.preset && row.preset !== 'turbo') c.push(row.preset);
+        if (row.trafficLimitGb) c.push(row.trafficLimitGb + ' GB cap');
+        if (row.restartHours) c.push('restart ' + row.restartHours + 'h');
+        if (row.backupHosts) c.push(this.labels.chipBackup);
+        return c.join(' · ');
       },
-      requestPorts(req) {
-        let maps = [];
-        if (req.forwardedPorts) {
-          try { maps = JSON.parse(req.forwardedPorts); } catch (e) { maps = []; }
-        }
-        if (!maps.length) return '—';
-        return maps.map(m => m.local + (m.udp ? '/udp' : '')).join(', ');
+      statusLabel(row) {
+        if (row.status === 'online') return this.labels.online;
+        if (row.status === 'offline') return this.labels.offline;
+        return this.labels.unknown;
       },
-      // peerPanelLabel is the peer panel's status line: the auto-detected
-      // panel address (falling back to the tunnel's peer host until
-      // detection caches one) plus where the approval handshake stands.
-      peerPanelLabel(row) {
-        const base = row.peerApiUrl || (row.serverAddr ? row.serverAddr.host : '');
-        const state = row.peerRequestState ? this.peerStateLabel(row.peerRequestState) : '';
-        if (!base && !state) return '—';
-        return (base || '—') + (state ? ' — ' + state : '');
+      async copyText(text) {
+        try { await navigator.clipboard.writeText(text); return true; }
+        catch (e) { return false; }
       },
-      // peerStateLabel renders the requester-side approval state as the
-      // operator's words: WHAT is missing before this tunnel can come up.
-      peerStateLabel(state) {
-        switch (state) {
-          case 'pending': return '⏳ ' + this.labels.peerPending;
-          case 'approved': return '✓ ' + this.labels.peerApproved;
-          case 'denied': return '✕ ' + this.labels.peerDenied;
-          case 'no-peer-node': return '• ' + this.labels.peerNoPeerNode;
-          case 'unreachable': return '• ' + this.labels.peerUnreachable;
-          default: return state;
-        }
+      openGuide(rowOrId) {
+        const id = typeof rowOrId === 'object' ? rowOrId.id : rowOrId;
+        // A plain navigation: the session cookie decides, exactly the
+        // Zefira guide download.
+        const w = window.open('/panel/api/tunnels/' + id + '/guide', '_blank');
+        if (!w) this.$message.warning('Popup blocked');
       },
-      openAdd() {
-        this.modal = this.blankModal();
-        this.modal.visible = true;
-      },
-      openEdit(row) {
-        this.modal = {
-          visible: true, id: row.id, name: row.name, direction: row.direction || 'reverse',
-          transport: row.transport || 'tcp', tuning: row.tuning || 'balance',
-          host: row.serverAddr ? row.serverAddr.host : '', port: row.serverAddr ? row.serverAddr.port : null,
-          token: row.token || '', ports: this.portsFromRow(row), fingerprint: row.tlsFingerprint || '',
-          proxyV2: !!row.proxyProtoV2,
-          saving: false,
-        };
-      },
-      // The port list is stored as a JSON array on the row; the form edits it
-      // as the human-readable "443 / 53/udp / 443=127.0.0.1:2096" text the
-      // wizard shows, then re-marshals it on save.
-      portsFromRow(row) {
-        let maps = [];
-        if (row.forwardedPorts) {
-          try { maps = JSON.parse(row.forwardedPorts); } catch (e) { maps = []; }
-        }
-        // Compress consecutive ports sharing backend+protocol back into
-        // range text ("443-450=5201") so a wide forward stays readable
-        // — and re-saves identically — in the edit form.
-        const parts = [];
-        let run = null;
-        const flush = () => {
-          if (!run) return;
-          let s = run.start === run.end ? String(run.start) : run.start + '-' + run.end;
-          if (run.backend) s += '=' + run.backend;
-          if (run.udp) s += '/udp';
-          parts.push(s);
-          run = null;
-        };
-        for (const m of maps) {
-          if (run && m.local === run.end + 1 && m.backend === run.backend && !!m.udp === !!run.udp) {
-            run.end = m.local;
-          } else {
-            flush();
-            run = { start: m.local, end: m.local, backend: m.backend || '', udp: !!m.udp };
-          }
-        }
-        flush();
-        return parts.join(' , ');
-      },
-      // BackHaul/BackPack port syntax: "443", "53/udp", "443=5201",
-      // "443-450", "443-450=5201", "443-450/udp". A range with one
-      // backend forwards EVERY listen port in it to that backend
-      // (BackHaul semantics); a bare numeric backend is loopback, as
-      // the engine dials the stored string verbatim. Expansion is
-      // capped: beyond 1024 maps the save aborts with a message
-      // instead of silently truncating what the operator typed.
-      // Returns null on overflow; save() turns that into the error.
-      portsToRow(text) {
-        if (!text || !text.trim()) return '[]';
-        const maps = [];
-        let overflow = false;
-        for (let spec of text.split(',')) {
-          spec = spec.trim();
-          if (!spec) continue;
-          let udp = false;
-          if (/\/udp$/i.test(spec)) { udp = true; spec = spec.slice(0, -4); }
-          let backend = '';
-          let localPart = spec;
-          const eq = spec.indexOf('=');
-          if (eq >= 0) {
-            localPart = spec.slice(0, eq).trim();
-            backend = spec.slice(eq + 1).trim();
-            if (/^\d+$/.test(backend)) backend = '127.0.0.1:' + backend;
-          }
-          const rm = localPart.match(/^(\d+)(?:-(\d+))?$/);
-          if (!rm) continue;
-          const lo = parseInt(rm[1], 10);
-          const hi = rm[2] ? parseInt(rm[2], 10) : lo;
-          if (lo < 1 || lo > 65535 || hi < lo || hi > 65535) continue;
-          if (hi - lo + 1 > 1024 || maps.length + (hi - lo + 1) > 1024) { overflow = true; break; }
-          for (let p = lo; p <= hi; p++) maps.push({ local: p, backend, udp });
-        }
-        if (overflow) return null;
-        return JSON.stringify(maps);
-      },
-      async save() {
-        const m = this.modal;
-        if (!m.name.trim()) {
-          this.$message.error(this.labels.required);
+      async create() {
+        const f = this.form;
+        if (!f.name.trim() || !f.iranIp.trim() || !f.kharejIp.trim()) {
+          this.$message.error(this.labels.fillRequired);
           return;
         }
-        m.saving = true;
-        const forwardedPorts = this.portsToRow(m.ports);
-        if (forwardedPorts === null) {
-          this.$message.error(this.labels.portsTooMany);
-          m.saving = false;
-          return;
-        }
+        f.saving = true;
         const payload = {
-          name: m.name, direction: m.direction, transport: m.transport, tuning: m.tuning,
-          serverAddr: { host: m.host || '', port: m.port || 0 },
-          // No local/source address and no peer panel API fields are sent:
-          // the panel auto-detects everything else from the peer address
-          // and this tunnel's own shared token (see discoverTunnelPeer).
-          // The panel posts url-encoded (axios-init.js), where the nested
-          // serverAddr object cannot ride one field — the controller reads
-          // these flat fields instead, so the peer address survives the trip.
-          host: m.host || '', port: m.port || 0,
-          forwardedPorts,
-          token: m.token, tlsFingerprint: m.fingerprint, proxyProtoV2: m.proxyV2,
+          name: f.name.trim(), transport: f.transport,
+          iranIp: f.iranIp.trim(), kharejIp: f.kharejIp.trim(),
+          tunnelPort: f.tunnelPort || 0,
+          forwardedPorts: f.forwardedPorts.trim(),
+          udpForward: f.udpForward, preset: f.preset,
+          trafficLimitGb: f.trafficLimitGb || 0,
+          restartHours: f.restartHours || 0,
+          backupHosts: f.backupHosts.trim(),
         };
-        const url = m.id ? `/panel/api/tunnels/update/${m.id}` : '/panel/api/tunnels/add';
-        // Bounded: an unbounded POST against a restarting panel left the
-        // modal on its Saving spinner forever, reading as a dead page.
-        const msg = await HttpUtil.post(url, payload, { timeout: 20000 });
-        m.saving = false;
-        if (msg && msg.success) {
-          m.visible = false;
-          await this.load();
+        const msg = await HttpUtil.post('/panel/api/tunnels/add', payload, { timeout: 20000 });
+        f.saving = false;
+        if (!msg || !msg.success) return;
+        const tunnel = (msg.obj && msg.obj.tunnel) || {};
+        const tokenOnce = msg.obj && msg.obj.tokenOnce;
+        if (tokenOnce) {
+          if (await this.copyText(tokenOnce)) {
+            this.$message.success(this.labels.tokenCopied);
+          } else {
+            window.prompt(this.labels.tokenOncePrompt, tokenOnce);
+          }
+        }
+        this.$message.success(this.labels.createdGuide);
+        // The two numbers go back to their defaults, not to "", so a
+        // second tunnel never silently inherits the first one's cap or
+        // restart schedule (Zefira's own reset).
+        const keep = { transport: f.transport, preset: f.preset };
+        this.form = this.blankForm();
+        this.form.transport = keep.transport;
+        this.form.preset = keep.preset;
+        await this.loadRows();
+        if (tunnel.id) setTimeout(() => this.openGuide(tunnel.id), 500);
+      },
+      async check(row) {
+        const msg = await HttpUtil.post('/panel/api/tunnels/' + row.id + '/check', {}, { timeout: 20000 });
+        if (msg && msg.success && msg.obj) {
+          const n = msg.obj;
+          if (n.status === 'online') {
+            this.$message.success(this.labels.online + ' ' + n.iranIp + ':' + n.tunnelPort +
+              (n.latencyMs != null ? ' (' + n.latencyMs + 'ms)' : ''));
+          } else {
+            this.$message.error(this.labels.offline + (n.reason ? ' (' + n.reason + ')' : ''));
+          }
+        }
+        await this.loadRows();
+      },
+      async copyToken(row) {
+        const msg = await HttpUtil.post('/panel/api/tunnels/' + row.id + '/reveal-token', {}, { timeout: 15000 });
+        if (msg && msg.success && msg.obj && msg.obj.token) {
+          if (await this.copyText(msg.obj.token)) {
+            this.$message.success(this.labels.tokenCopied);
+          } else {
+            window.prompt(this.labels.tokenOncePrompt, msg.obj.token);
+          }
+        }
+      },
+      async regen(row) {
+        const msg = await HttpUtil.post('/panel/api/tunnels/' + row.id + '/regen-token', {}, { timeout: 15000 });
+        if (msg && msg.success && msg.obj && msg.obj.token) {
+          if (await this.copyText(msg.obj.token)) {
+            this.$message.success(this.labels.tokenCopied);
+          } else {
+            window.prompt(this.labels.tokenOncePrompt, msg.obj.token);
+          }
+          await this.loadRows();
+          setTimeout(() => this.openGuide(row.id), 500);
         }
       },
       async del(row) {
-        const msg = await HttpUtil.post(`/panel/api/tunnels/del/${row.id}`, {}, { timeout: 15000 });
-        if (msg && msg.success) await this.load();
+        const msg = await HttpUtil.post('/panel/api/tunnels/del/' + row.id, {}, { timeout: 15000 });
+        if (msg && msg.success) await this.loadRows();
       },
-      async toggleEnable(row) {
-        const msg = await HttpUtil.post(`/panel/api/tunnels/enable/${row.id}`, { enable: !row.enable }, { timeout: 15000 });
-        if (msg && msg.success) await this.load();
-      },
-      // Setup link (the BackPack flow): this half's full spec as one
-      // string the operator pastes into the OTHER panel, whose import
-      // builds the mirror half instantly — no panel-to-panel request,
-      // no peer detection, no TLS to trip over. The automatic approval
-      // handshake stays as a convenience; pairing never depends on it.
-      async openSetupLink(row) {
-        this.setupLinkModal.visible = true;
-        this.setupLinkModal.text = '';
-        const msg = await HttpUtil.get('/panel/api/tunnels/' + row.id + '/setup-link', null, { timeout: 15000 });
-        if (msg && msg.success && msg.obj) this.setupLinkModal.text = msg.obj.link || '';
-      },
-      async copySetupLink() {
-        const text = this.setupLinkModal.text || '';
-        if (!text) return;
-        try {
-          await navigator.clipboard.writeText(text);
-          this.$message.success(this.labels.copied);
-          return;
-        } catch (e) { /* fall through to the textarea select/copy path */ }
-        const el = this.$refs.setupLinkText;
-        const ta = el && el.$el ? el.$el.querySelector('textarea') : el;
-        if (ta) { ta.select(); document.execCommand('copy'); this.$message.success(this.labels.copied); }
-      },
-      openImport() {
-        this.importModal.visible = true;
-        this.importModal.text = '';
-        this.importModal.saving = false;
-      },
-      async doImportLink() {
-        const link = (this.importModal.text || '').trim();
-        if (!link || this.importModal.saving) return;
-        this.importModal.saving = true;
-        const msg = await HttpUtil.post('/panel/api/tunnels/import-setup-link', { link }, { timeout: 30000 });
-        this.importModal.saving = false;
-        if (msg && msg.success) {
-          this.importModal.visible = false;
-          this.$message.success(this.labels.imported + (msg.obj && msg.obj.name ? ': ' + msg.obj.name : ''));
-          await this.load();
-        }
-      },
-      async runLinkTest(row) {
-        this.ltModal.visible = true;
-        this.ltModal.result = null;
-        const host = row.serverAddr ? row.serverAddr.host : '';
-        const port = row.serverAddr ? row.serverAddr.port : 0;
-        const msg = await HttpUtil.post('/panel/api/tunnels/linkTest', { host, port }, { timeout: 20000 });
-        if (msg && msg.success && msg.obj) this.ltModal.result = msg.obj;
-      },
-      // openHealth loads the last N state transitions the watchdog recorded
-      // for one tunnel, newest first. The operator opens it to answer "when
-      // did this tunnel last stall, and what did the engine say" without the
-      // log. An empty list is a valid answer: a tunnel that has never
-      // transitioned since boot has no events to show.
-      async openHealth(row) {
-        this.healthModal.visible = true;
-        this.healthModal.loading = true;
-        this.healthModal.events = [];
-        const msg = await HttpUtil.get('/panel/api/tunnels/' + row.id + '/health?limit=50');
-        this.healthModal.loading = false;
-        if (msg && msg.success) this.healthModal.events = msg.obj || [];
-      },
-      // healthStateLabel renders a raw state string as the operator's label.
-      healthStateLabel(state) {
-        switch (state) {
-          case 'up': return '{{ i18n "pages.tunnels.up" }}';
-          case 'stalled': return '{{ i18n "pages.tunnels.stalled" }}';
-          case 'error': return '{{ i18n "pages.tunnels.error" }}';
-          case 'down': return '{{ i18n "pages.tunnels.down" }}';
-          default: return state;
-        }
-      },
-      // fmtTs renders a UnixMilli timestamp as "YYYY-MM-DD HH:mm".
       fmtTs(ms) {
         if (!ms) return '';
         const d = new Date(ms);
@@ -808,70 +363,12 @@
           '-' + String(d.getDate()).padStart(2, '0') + ' ' +
           String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
       },
-      async genToken() {
-        this.genTok = true;
-        const msg = await HttpUtil.post('/panel/api/tunnels/token/generate', {}, { timeout: 15000 });
-        this.genTok = false;
-        if (msg && msg.success && msg.obj) this.modal.token = msg.obj.token || '';
-      },
-      statusBadge(row) {
-        if (!row.enable) return 'default';
-        switch (row.status) {
-          case 'up': return 'success';
-          case 'stalled': return 'warning';
-          case 'error': return 'error';
-          default: return 'processing';
-        }
-      },
-      statusLabel(row) {
-        if (!row.enable) return '{{ i18n "pages.tunnels.disabled" }}';
-        switch (row.status) {
-          case 'up': return '{{ i18n "pages.tunnels.up" }}';
-          case 'stalled': return '{{ i18n "pages.tunnels.stalled" }}';
-          case 'error': return '{{ i18n "pages.tunnels.error" }}';
-          case 'down': return '{{ i18n "pages.tunnels.down" }}';
-          default: return '{{ i18n "pages.tunnels.pending" }}';
-        }
-      },
-      fmtBytes(b) {
-        if (!b) return '0 B';
-        const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-        const i = Math.min(units.length - 1, Math.floor(Math.log(b) / Math.log(1024)));
-        return (b / Math.pow(1024, i)).toFixed(2) + ' ' + units[i];
-      },
-      portSummary(row) {
-        let maps = [];
-        if (row.forwardedPorts) {
-          try { maps = JSON.parse(row.forwardedPorts); } catch (e) { maps = []; }
-        }
-        if (!maps.length) return '—';
-        return maps.map(m => m.local + (m.udp ? '/udp' : '')).join(', ');
-      },
     },
     async mounted() {
-      // Silent refresh FIRST, before the initial load: a tunnel request
-      // filed by a peer panel — or a handshake state flipping on a card —
-      // should appear without a manual reload, and a transient load
-      // failure self-heals on the next tick. Starting the interval after
-      // an awaited load meant one wedged first sweep (slow panel, cold
-      // DB) postponed every refresh behind it. No spinner: rows and
-      // requests swap in place.
-      this._refreshTimer = setInterval(() => {
-        this.loadRows();
-        this.loadRequests();
-      }, 15000);
-      // A background tab has its timers throttled hard (Chrome clamps
-      // them to minutes): the load watchdog above then fires far too
-      // late when the operator comes back, leaving the spinner — and
-      // its click-blocking overlay — up over perfectly good data.
-      // Returning to the tab always lifts it and refreshes instead.
-      document.addEventListener('visibilitychange', () => {
-        if (!document.hidden && this.spinning) {
-          this.spinning = false;
-          this.loadRows();
-        }
-      });
-      await this.load();
+      // Silent refresh: a Check result or a token regen lands without a
+      // manual reload.
+      this._refreshTimer = setInterval(() => { this.loadRows(); }, 15000);
+      await this.loadRows();
     },
   });
 </script>

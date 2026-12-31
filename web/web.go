@@ -30,7 +30,6 @@ import (
 	"github.com/mhsanaei/3x-ui/v2/web/middleware"
 	"github.com/mhsanaei/3x-ui/v2/web/network"
 	"github.com/mhsanaei/3x-ui/v2/web/service"
-	"github.com/mhsanaei/3x-ui/v2/web/service/tunnel"
 	"github.com/mhsanaei/3x-ui/v2/web/websocket"
 
 	"github.com/gin-contrib/gzip"
@@ -552,16 +551,12 @@ func (s *Server) startTask() {
 	// panel with no nodes still pays nothing.
 	s.schedule.AddJob("@every 5s", job.NewCheckNodesJob())
 
-	// Native tunnel engine: bring up every ENABLED tunnel this panel owns,
-	// then run the watchdog that marks a wedged link "stalled". Both are no-ops
-	// when no tunnel row exists, so single-node installs pay nothing for them.
-	if err := tunnel.DefaultManager().StartAll(); err != nil {
-		logger.Warning("tunnel engine start:", err)
-	}
-	// Approval handshakes whose poll goroutine died with a previous
-	// process get re-asked now, so a row cannot sit on "pending" forever.
-	(&service.TunnelService{}).ReaskPendingApprovals(false)
-	s.schedule.AddJob("@every 30s", job.NewTunnelWatchdogJob())
+	// Tunnels are BackPack records since 3.3.6 (the Zefira model): the
+	// panel stores the record, mints the token and renders the setup
+	// guide; the external BackPack binary on the two servers runs the
+	// tunnel itself. The retired native engine is no longer started and
+	// its watchdog no longer runs — old tunnel_pairs rows stay in the
+	// database untouched for a rollback, they are simply never started.
 
 	// Node heartbeat: the PUSH side of the same telemetry. This panel, when
 	// configured as a node of a hub, reports its gauges every 30s instead of

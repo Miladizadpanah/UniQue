@@ -312,7 +312,7 @@ func (s *BackpackService) RevealToken(id int) (string, error) {
 // RegenToken mints a fresh token and resets the probe state: the far end
 // is being reconfigured, so the old result describes nothing.
 func (s *BackpackService) RegenToken(id int) (string, error) {
-	t, err := s.get(id)
+	_, err := s.get(id)
 	if err != nil {
 		return "", err
 	}
@@ -386,7 +386,7 @@ func bpProbe(host string, port int, timeout time.Duration) (bool, *int, string) 
 	if bpHostBlocked(host) {
 		return false, nil, "blocked"
 	}
-	ips, err := net.DefaultResolver.LookupIPAddr(context_Background(), host)
+	ips, err := net.DefaultResolver.LookupIPAddr(context.Background(), host)
 	if err != nil {
 		return false, nil, "dns"
 	}

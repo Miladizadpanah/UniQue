@@ -174,7 +174,7 @@ func kcpDial(target, token, tuning string) (net.Conn, error) {
 		return nil, err
 	}
 	applyKCPSettings(sess, p)
-	return &lockedConn{Conn: sess}, nil
+	return newLockedConn(sess), nil
 }
 
 // kcpListen opens the KCP listener on bindAddr. The FEC shard counts are

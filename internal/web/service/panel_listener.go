@@ -6,11 +6,11 @@ import (
 	"net"
 	"strconv"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/entity"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/common"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/entity"
 
 	"gorm.io/gorm"
 )
@@ -31,7 +31,7 @@ const (
 type settingLookup func(key string) (string, error)
 
 // panelListenersFrom derives the sockets a set of settings opens the way web.Server
-// and sub.Server read them: XUI_PORT beats webPort, subEnable gates the second.
+// and sub.Server read them: UQUI_PORT beats webPort, subEnable gates the second.
 func panelListenersFrom(get settingLookup) ([]panelListener, error) {
 	read := func(key string) (string, error) {
 		value, err := get(key)

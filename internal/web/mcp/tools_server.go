@@ -22,7 +22,7 @@ type logsInput struct {
 	Source      string `json:"source" jsonschema:"panel (panel log) or xray (parsed access log)"`
 	Count       int    `json:"count,omitempty" jsonschema:"trailing lines, e.g. 200; default 100"`
 	Level       string `json:"level,omitempty" jsonschema:"panel only: minimum level debug, info, notice, warning or error; default info"`
-	Syslog      bool   `json:"syslog,omitempty" jsonschema:"panel only: read the x-ui systemd journal instead (Linux)"`
+	Syslog      bool   `json:"syslog,omitempty" jsonschema:"panel only: read the uq-ui systemd journal instead (Linux)"`
 	Filter      string `json:"filter,omitempty" jsonschema:"xray only: keep lines containing this text, e.g. a client email"`
 	HideDirect  bool   `json:"hide_direct,omitempty" jsonschema:"xray only: drop lines routed to freedom outbounds"`
 	HideBlocked bool   `json:"hide_blocked,omitempty" jsonschema:"xray only: drop lines routed to blackhole outbounds"`

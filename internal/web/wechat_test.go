@@ -6,15 +6,15 @@ import (
 
 	"github.com/robfig/cron/v3"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service/wechat"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service/wechat"
 )
 
 func TestWechatSettingsReloadSchedulesReportsAndMetricsWithoutTelegram(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	save := func(key, value string) {
 		t.Helper()
 		row := model.Setting{Key: key, Value: value}

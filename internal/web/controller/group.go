@@ -8,9 +8,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/common"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 
 	"github.com/gin-gonic/gin"
 )
@@ -268,7 +268,7 @@ func (a *GroupController) exportSubLinks(c *gin.Context) {
 }
 
 func serveGroupSubscriptionExport(c *gin.Context, links service.PanelSubscriptionLinks, walk func(func(email, subID string) error) error) {
-	file, err := os.CreateTemp("", "x-ui-group-links-*.txt")
+	file, err := os.CreateTemp("", "uq-ui-group-links-*.txt")
 	if err != nil {
 		groupSubscriptionExportFailed(c, err)
 		return

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	xuilogger "github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
+	uquilogger "github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/json_util"
 
 	"github.com/op/go-logging"
 	"github.com/xtls/xray-core/proxy/shadowsocks"
@@ -15,7 +15,7 @@ import (
 func TestMain(m *testing.M) {
 	// ComputeHotDiff logs the section that blocks a hot apply; the package
 	// logger must exist before any test exercises a blocked path.
-	xuilogger.InitLogger(logging.ERROR)
+	uquilogger.InitLogger(logging.ERROR)
 	os.Exit(m.Run())
 }
 
@@ -418,7 +418,7 @@ func TestComputeHotDiff_RealityClientOnlyChangeStaysHot(t *testing.T) {
 // nowhere until the next full restart -- confirmed directly on a real box
 // (iptables TPROXY counters incrementing, but `ss` showing nothing listening
 // on the bridge port; the listener only appeared after `systemctl restart
-// x-ui`). This must force a restart instead of a hot add.
+// uq-ui`). This must force a restart instead of a hot add.
 func TestComputeHotDiff_NewTproxyInboundNeedsRestart(t *testing.T) {
 	oldCfg := makeHotConfig()
 	newCfg := makeHotConfig()

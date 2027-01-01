@@ -10,14 +10,14 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/robfig/cron/v3"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/global"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/global"
 )
 
 func TestPanelDomainValidatorCanonicalizesSavedExpandedIPv6(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	if err := database.GetDB().Create(&model.Setting{Key: "webDomain", Value: "2001:0db8:0:0:0:0:0:1"}).Error; err != nil {
 		t.Fatal(err)
 	}

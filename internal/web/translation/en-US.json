@@ -146,7 +146,8 @@
         "emptyPassword": "Password is required",
         "wrongUsernameOrPassword": "Invalid username or password or two-factor code.",
         "successLogin": "You have successfully logged into your account."
-      }
+      },
+      "brand": "UniQue Panel"
     },
     "index": {
       "cpu": "CPU",
@@ -165,7 +166,7 @@
       "xrayUpdates": "Xray Updates",
       "xraySwitchClickDesk": "Choose carefully, as older versions may not be compatible with current configurations.",
       "updatePanel": "Update Panel",
-      "panelUpdateDesc": "This will update 3X-UI itself to the latest release and restart the panel service.",
+      "panelUpdateDesc": "This will update UQ-UI itself to the latest release and restart the panel service.",
       "panelUpdateDockerNotice": "This panel runs from a Docker image and cannot update itself in place. Pull your configured image and tag and recreate the container on the host, or update your source checkout and rebuild for build-based Compose.",
       "currentPanelVersion": "Current panel version",
       "latestPanelVersion": "Latest panel version",
@@ -231,10 +232,10 @@
       "xraySwitchVersionDialogDesc": "This will change the Xray version to #version#.",
       "xraySwitchVersionPopover": "Xray updated successfully",
       "panelUpdateDialog": "Do you really want to update the panel?",
-      "panelUpdateDialogDesc": "This will update 3X-UI to #version# and restart the panel service.",
+      "panelUpdateDialogDesc": "This will update UQ-UI to #version# and restart the panel service.",
       "panelUpdateStartedPopover": "Panel update started",
       "panelUpdateFailedTitle": "Panel update failed",
-      "panelUpdateFailedDesc": "The update did not finish successfully. Check the server logs, or run 'x-ui update' from the command line.",
+      "panelUpdateFailedDesc": "The update did not finish successfully. Check the server logs, or run 'uq-ui update' from the command line.",
       "panelUpdateUnknownTitle": "Couldn't confirm the update finished",
       "panelUpdateUnknownDesc": "The panel didn't report a result in time. Reload to check the current version, or check the server logs.",
       "geofileUpdateDialog": "Do you really want to update the geofile?",
@@ -1013,7 +1014,7 @@
       "unblockHwidConfirm": "Allow this device to fetch this subscription again?",
       "hwidBlockHint": "Device bans apply to this subscription even when the HWID limit is 0. Clearing the list keeps bans.",
       "clearHwidsConfirm": "Remove all unblocked devices? They will re-register on their next subscription fetch. Blocked devices will stay blocked.",
-      "limitIpFail2banMissing": "Fail2ban is not installed, so the IP limit cannot be enforced. Install Fail2ban from the x-ui bash menu to enable this option.",
+      "limitIpFail2banMissing": "Fail2ban is not installed, so the IP limit cannot be enforced. Install Fail2ban from the uq-ui bash menu to enable this option.",
       "limitIpFail2banWindows": "Fail2ban is not available on Windows, so the IP limit cannot be enforced.",
       "limitIpDisabled": "The IP limit feature is disabled on this server.",
       "password": "Password",
@@ -1790,7 +1791,7 @@
       "subAnnounce": "Announce",
       "subAnnounceDesc": "The announcement text displayed in the VPN client. Supports client identity tokens: {{EMAIL}}, {{ID}}, {{SHORT_ID}}, {{SUB_ID}}, {{TELEGRAM_ID}}.",
       "subThemeDir": "Sub Theme Directory",
-      "subThemeDirDesc": "Absolute path to a folder containing a custom index.html/sub.html subscription page template (e.g. /etc/3x-ui/sub_templates/my-theme/). Leave empty to use the default page.",
+      "subThemeDirDesc": "Absolute path to a folder containing a custom index.html/sub.html subscription page template (e.g. /etc/uq-ui/sub_templates/my-theme/). Leave empty to use the default page.",
       "subThemeDirDocs": "Template guide ↗",
       "subEnableRouting": "Enable routing",
       "happLinkEnable": "Encrypted subscription links",
@@ -2384,7 +2385,7 @@
       "postgresMaintenance": {
         "title": "PostgreSQL Maintenance",
         "descriptionText": "The switch sets the desired state; the badge shows verified host readiness. Runs only when public.clients exceeds all bloat thresholds and host safety checks pass, using the server's local timezone.",
-        "setupHint": "To provision and enroll this host, run sudo x-ui -> PostgreSQL Management -> Setup & Enable Automatic Maintenance.",
+        "setupHint": "To provision and enroll this host, run sudo uq-ui -> PostgreSQL Management -> Setup & Enable Automatic Maintenance.",
         "time": "Maintenance time",
         "timeDesc": "Daily server-local HH:mm window with a 5 minute grace. Changes apply without restarting the panel.",
         "status": {
@@ -3049,12 +3050,12 @@
     },
     "sponsors": {
       "title": "Sponsors",
-      "intro": "Companies that support 3X-UI development. Sponsored links open in a new tab.",
+      "intro": "Companies that support UQ-UI development. Sponsored links open in a new tab.",
       "become": "Become a sponsor",
       "tag": "Sponsor",
       "visit": "Visit",
       "yourBrand": "Your brand here",
-      "yourBrandText": "Put your company in front of thousands of server admins who open 3X-UI every day."
+      "yourBrandText": "Put your company in front of thousands of server admins who open UQ-UI every day."
     }
   },
   "tgbot": {
@@ -3098,7 +3099,7 @@
       "report": "🕰 Scheduled Reports: {{ .RunTime }}\r\n",
       "datetime": "⏰ Date&Time: {{ .DateTime }}\r\n",
       "hostname": "💻 Host: {{ .Hostname }}\r\n",
-      "version": "🚀 3X-UI Version: {{ .Version }}\r\n",
+      "version": "🚀 UQ-UI Version: {{ .Version }}\r\n",
       "xrayVersion": "📡 Xray Version: {{ .XrayVersion }}\r\n",
       "ipv6": "🌐 IPv6: {{ .IPv6 }}\r\n",
       "ipv4": "🌐 IPv4: {{ .IPv4 }}\r\n",
@@ -3336,10 +3337,10 @@
   },
   "discord": {
     "test": {
-      "title": "3x-ui Discord Notification Test",
+      "title": "uq-ui Discord Notification Test",
       "body": "This is a test notification confirming that Discord notifications are configured correctly."
     },
-    "footer": "3x-ui Panel",
+    "footer": "uq-ui Panel",
     "fields": {
       "panelVersion": "Panel Version",
       "xrayCore": "Xray Core",
@@ -3374,13 +3375,13 @@
       "loginFailed": "Login Failed"
     },
     "report": {
-      "title": "📊 3x-ui Status Report",
+      "title": "📊 uq-ui Status Report",
       "summary": "Periodic server and proxy status report for **{{ .Host }}**",
-      "footer": "3x-ui Scheduled Report • Schedule: {{ .RunTime }}"
+      "footer": "uq-ui Scheduled Report • Schedule: {{ .RunTime }}"
     },
     "commands": {
-      "helpTitle": "🤖 3x-ui Discord Bot Commands",
-      "helpDescription": "Available commands for monitoring and managing the 3x-ui server:",
+      "helpTitle": "🤖 uq-ui Discord Bot Commands",
+      "helpDescription": "Available commands for monitoring and managing the uq-ui server:",
       "helpStatus": "Display system load, RAM, CPU, connections, and online users",
       "helpReport": "Generate a full status report (with DB backup if configured)",
       "helpBackup": "Send the database backup file immediately",
@@ -3388,10 +3389,10 @@
       "helpInbounds": "List all configured inbounds with ports and client stats",
       "helpRestart": "Restart the Xray core",
       "helpHelp": "Display this list of available commands",
-      "statusTitle": "⚡ 3x-ui Server Status",
+      "statusTitle": "⚡ uq-ui Server Status",
       "statusDescription": "Current operational metrics for **{{ .Host }}**",
       "backupTitle": "🗄️ Database Backup",
-      "backupDescription": "Backup archive for 3x-ui generated at `{{ .Time }}`",
+      "backupDescription": "Backup archive for uq-ui generated at `{{ .Time }}`",
       "backupUnavailable": "❌ Backup service unavailable",
       "backupFailed": "❌ Failed to read database backup: {{ .Error }}",
       "usageHint": "⚠️ Usage: `!usage <email>` or `/usage <email>`",
@@ -3441,14 +3442,14 @@
   },
   "wechat": {
     "test": {
-      "title": "3x-ui WeChat Notification Test",
-      "body": "This is a test notification from 3x-ui. No database or configuration files are included."
+      "title": "uq-ui WeChat Notification Test",
+      "body": "This is a test notification from uq-ui. No database or configuration files are included."
     },
     "report": {
-      "title": "3x-ui Status Report",
+      "title": "uq-ui Status Report",
       "counts": "Total: {{ .Total }} | Disabled: {{ .Disabled }} | Expired: {{ .Expired }} | Depleted: {{ .Depleted }}",
-      "trafficUsed": "3x-ui used traffic",
-      "trafficRemaining": "3x-ui remaining traffic",
+      "trafficUsed": "uq-ui used traffic",
+      "trafficRemaining": "uq-ui remaining traffic",
       "trafficQuotaUnset": "Quota not configured"
     }
   },

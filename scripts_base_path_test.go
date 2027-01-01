@@ -118,8 +118,8 @@ func runScriptConfig(t *testing.T, script, path string, defaults bool, mode stri
 	}
 	for name, value := range map[string]string{
 		"path": path, "username": username, "password": password,
-		"default": fmt.Sprint(defaults), "port": "54321", "x-ui": settingsCLIMock,
-		"writes": "", "path-writes": "", "restarts": "", "lifecycle": "", "x-ui.service": "test unit",
+		"default": fmt.Sprint(defaults), "port": "54321", "uq-ui": settingsCLIMock,
+		"writes": "", "path-writes": "", "restarts": "", "lifecycle": "", "uq-ui.service": "test unit",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0o700); err != nil {
 			t.Fatal(err)
@@ -129,13 +129,13 @@ func runScriptConfig(t *testing.T, script, path string, defaults bool, mode stri
 	switch script {
 	case "install.sh":
 		function = "config_after_install"
-	case "x-ui.sh":
+	case "uq-ui.sh":
 		function = "check_config"
 	}
 	driver := `set -u
 red= green= yellow= blue= plain=
-xui_folder=$TEST_SETTINGS_DIR
-xui_service=$TEST_SETTINGS_DIR
+uqui_folder=$TEST_SETTINGS_DIR
+uqui_service=$TEST_SETTINGS_DIR
 tag_version=test
 script_ref=main
 NONINTERACTIVE=1
@@ -144,7 +144,7 @@ SSL_SCHEME=https
 SSL_HOST=panel.example
 LOGI() { printf '%s\n' "$1"; }
 LOGE() { printf '%s\n' "$1"; }
-xui_env_file_path() { echo "$TEST_SETTINGS_DIR/x-ui.env"; }
+uqui_env_file_path() { echo "$TEST_SETTINGS_DIR/uq-ui.env"; }
 curl() {
     if [[ "$TEST_READ_MODE" == no_ip ]]; then return 7; fi
     printf '203.0.113.10\n200\n'
@@ -167,7 +167,7 @@ install_postgres_local() { echo 'unexpected PostgreSQL installation' >&2; exit 9
 chown() { :; }
 chmod() { :; }
 [() { if [[ "${2:-}" == /etc/* ]]; then return 1; fi; builtin [ "$@"; }
-_install_xui_service_unit() { printf 'unit\n' >> "$TEST_SETTINGS_DIR/lifecycle"; }
+_install_uqui_service_unit() { printf 'unit\n' >> "$TEST_SETTINGS_DIR/lifecycle"; }
 setup_fail2ban() { printf 'fail2ban\n' >> "$TEST_SETTINGS_DIR/lifecycle"; }
 fail2ban_mode=install
 `
@@ -177,13 +177,13 @@ fail2ban_mode=install
 			driver += scriptFunction(t, script, helper)
 		}
 	}
-	if script == "x-ui.sh" {
+	if script == "uq-ui.sh" {
 		driver += scriptFunction(t, script, "ip_ssl_ipv4") + scriptFunction(t, script, "prompt_server_ipv4")
 	}
 	if continueSetup {
-		parent := "update_x-ui"
+		parent := "update_uq-ui"
 		if script == "install.sh" {
-			parent = "install_x-ui"
+			parent = "install_uq-ui"
 		}
 		body := scriptFunction(t, script, parent)
 		startCall := function
@@ -206,12 +206,12 @@ fail2ban_mode=install
 	cmd.WaitDelay = time.Second
 	cmd.Dir = dir
 	for _, value := range os.Environ() {
-		if !strings.HasPrefix(value, "XUI_") && !strings.HasPrefix(value, "TEST_") {
+		if !strings.HasPrefix(value, "UQUI_") && !strings.HasPrefix(value, "TEST_") {
 			cmd.Env = append(cmd.Env, value)
 		}
 	}
 	cmd.Env = append(cmd.Env, "TEST_SETTINGS_DIR="+dir, "TEST_READ_MODE="+mode,
-		"XUI_DB_TYPE=sqlite", "XUI_PANEL_PORT=41234")
+		"UQUI_DB_TYPE=sqlite", "UQUI_PANEL_PORT=41234")
 	out, err := cmd.CombinedOutput()
 	return dir, string(out), err
 }
@@ -226,7 +226,7 @@ func readScriptState(t *testing.T, dir, name string) string {
 }
 
 func TestScriptsShowSettingsWithoutIgnoredArguments(t *testing.T) {
-	for _, script := range []string{"update.sh", "x-ui.sh"} {
+	for _, script := range []string{"update.sh", "uq-ui.sh"} {
 		t.Run(script, func(t *testing.T) {
 			_, out, err := runScriptConfig(t, script, "/panel/", false, "", 1, false)
 			if err != nil || !strings.Contains(out, "port: 54321\nwebBasePath: /panel/") {
@@ -239,9 +239,9 @@ func TestScriptsShowSettingsWithoutIgnoredArguments(t *testing.T) {
 	}
 }
 
-// Without a terminal, "x-ui settings" used to ask for the server's IP forever at full CPU.
+// Without a terminal, "uq-ui settings" used to ask for the server's IP forever at full CPU.
 func TestMenuSettingsEndWithoutInputOrServerIP(t *testing.T) {
-	_, out, err := runScriptConfig(t, "x-ui.sh", "/panel/", false, "no_ip", 1, false)
+	_, out, err := runScriptConfig(t, "uq-ui.sh", "/panel/", false, "no_ip", 1, false)
 	if err != nil {
 		t.Fatalf("settings did not end: %v\n%.400s", err, out)
 	}
@@ -255,8 +255,8 @@ func TestMenuSettingsEndWithoutInputOrServerIP(t *testing.T) {
 
 func TestPromptServerIPv4(t *testing.T) {
 	bash := requireBash(t)
-	driver := "red= plain=\nLOGE() { printf '%s\\n' \"$1\"; }\n" + scriptFunction(t, "x-ui.sh", "ip_ssl_ipv4") +
-		scriptFunction(t, "x-ui.sh", "prompt_server_ipv4") +
+	driver := "red= plain=\nLOGE() { printf '%s\\n' \"$1\"; }\n" + scriptFunction(t, "uq-ui.sh", "ip_ssl_ipv4") +
+		scriptFunction(t, "uq-ui.sh", "prompt_server_ipv4") +
 		"caller() { local server_ip=; prompt_server_ipv4 > /dev/null; echo \"$?:$server_ip\"; }\ncaller\n"
 	for _, tc := range []struct{ name, input, want string }{
 		{"asks again after an invalid answer", "nope\n999.1.1.1\n 203.0.113.7 \n", "0:203.0.113.7\n"},
@@ -318,7 +318,7 @@ func TestScriptConfigPreservesCustomBasePaths(t *testing.T) {
 					}
 					wantRestarts := ""
 					if initialize && script == "update.sh" {
-						wantRestarts = "restart x-ui\n"
+						wantRestarts = "restart uq-ui\n"
 					}
 					if actual := readScriptState(t, dir, "restarts"); actual != wantRestarts {
 						t.Errorf("path-related restarts = %q, want %q", actual, wantRestarts)
@@ -373,9 +373,9 @@ func TestScriptConfigReadFailureKeepsServiceSetup(t *testing.T) {
 			if err != nil || !strings.Contains(out, "Unable to read webBasePath") {
 				t.Errorf("service setup should continue after the settings warning: %v\n%s", err, out)
 			}
-			wantLifecycle, wantServices := "migrate\nfail2ban\nunit\n", "daemon-reload\nenable x-ui\nstart x-ui\n"
+			wantLifecycle, wantServices := "migrate\nfail2ban\nunit\n", "daemon-reload\nenable uq-ui\nstart uq-ui\n"
 			if script == "install.sh" {
-				wantServices = "daemon-reload\nenable x-ui\nrestart x-ui\n"
+				wantServices = "daemon-reload\nenable uq-ui\nrestart uq-ui\n"
 			}
 			for name, want := range map[string]string{
 				"path": "/a/", "username": "admin", "password": "admin", "writes": "",
@@ -398,7 +398,7 @@ func TestInstallerSSLFailureKeepsServiceSetup(t *testing.T) {
 		t.Fatalf("SSL setup was not attempted: %v\n%s", err, out)
 	}
 	for name, want := range map[string]string{
-		"lifecycle": "ssl\nmigrate\nfail2ban\nunit\n", "restarts": "daemon-reload\nenable x-ui\nrestart x-ui\n",
+		"lifecycle": "ssl\nmigrate\nfail2ban\nunit\n", "restarts": "daemon-reload\nenable uq-ui\nrestart uq-ui\n",
 	} {
 		if actual := readScriptState(t, dir, name); actual != want {
 			t.Errorf("%s after a failed certificate = %q, want %q: the panel must still be installed and started", name, actual, want)
@@ -444,12 +444,12 @@ func TestUpdateMigrationFailureKeepsServiceUnitForRetry(t *testing.T) {
 	for _, distro := range []struct {
 		name, unit, stopped, started string
 	}{
-		{"ubuntu", "systemd/x-ui.service", "systemctl stop x-ui\nsystemctl disable x-ui\n", "systemctl daemon-reload\nsystemctl enable x-ui\nsystemctl start x-ui\n"},
-		{"alpine", "init.d/x-ui", "rc-service x-ui stop\nrc-update del x-ui\n", "rc-update add x-ui\nrc-service x-ui start\n"},
+		{"ubuntu", "systemd/uq-ui.service", "systemctl stop uq-ui\nsystemctl disable uq-ui\n", "systemctl daemon-reload\nsystemctl enable uq-ui\nsystemctl start uq-ui\n"},
+		{"alpine", "init.d/uq-ui", "rc-service uq-ui stop\nrc-update del uq-ui\n", "rc-update add uq-ui\nrc-service uq-ui start\n"},
 	} {
 		t.Run(distro.name, func(t *testing.T) {
 			dir := t.TempDir()
-			for _, folder := range []string{"x-ui", "systemd", "init.d", "release/x-ui", "bin"} {
+			for _, folder := range []string{"uq-ui", "systemd", "init.d", "release/uq-ui", "bin"} {
 				if err := os.MkdirAll(filepath.Join(dir, folder), 0o700); err != nil {
 					t.Fatal(err)
 				}
@@ -463,31 +463,31 @@ else
 fi
 `
 			for name, value := range map[string]string{
-				distro.unit: "old unit\n", "x-ui/x-ui": binary, "release/x-ui/x-ui": binary,
-				"release/x-ui/x-ui.sh": "#!/bin/bash\n", "release/x-ui/x-ui.service": "new unit\n",
+				distro.unit: "old unit\n", "uq-ui/uq-ui": binary, "release/uq-ui/uq-ui": binary,
+				"release/uq-ui/uq-ui.sh": "#!/bin/bash\n", "release/uq-ui/uq-ui.service": "new unit\n",
 			} {
 				if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0o700); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if distro.name == "ubuntu" {
-				if err := os.Link(filepath.Join(dir, distro.unit), filepath.Join(dir, "x-ui/x-ui.service")); err != nil {
+				if err := os.Link(filepath.Join(dir, distro.unit), filepath.Join(dir, "uq-ui/uq-ui.service")); err != nil {
 					t.Fatal(err)
 				}
 			}
 			driver := `red= green= yellow= blue= plain=
-xui_folder="$TEST_ROOT/x-ui"
-xui_service="$TEST_ROOT/systemd"
+uqui_folder="$TEST_ROOT/uq-ui"
+uqui_service="$TEST_ROOT/systemd"
 release="$TEST_DISTRO"
-XUI_UPDATE_TAG=test
-XUI_ALLOW_UNVERIFIED_UPDATE=true
+UQUI_UPDATE_TAG=test
+UQUI_ALLOW_UNVERIFIED_UPDATE=true
 curl_cmd=(fake_curl)
 require_repo_files() { :; }
-load_xui_env() { :; }
+load_uqui_env() { :; }
 setup_fail2ban() { :; }
 config_after_update() { :; }
-_xui_service_write_paths_dropin() { :; }
-_xui_warn_unsupported_hardening() { :; }
+_uqui_service_write_paths_dropin() { :; }
+_uqui_warn_unsupported_hardening() { :; }
 chown() { :; }
 pkill() { :; }
 systemctl() { printf 'systemctl %s\n' "$*" >> "$TEST_ROOT/events"; }
@@ -496,34 +496,34 @@ rc-update() { printf 'rc-update %s\n' "$*" >> "$TEST_ROOT/events"; }
 fake_curl() {
     case "$*" in
         *.sha256) printf 404 ;;
-        */x-ui.rc) printf 'new unit\n' > "$2" ;;
-        *) tar -czf "$2" -C "$TEST_ROOT/release" x-ui ;;
+        */uq-ui.rc) printf 'new unit\n' > "$2" ;;
+        *) tar -czf "$2" -C "$TEST_ROOT/release" uq-ui ;;
     esac
 }
 `
-			driver += scriptFunction(t, "update.sh", "_fail") + scriptFunction(t, "update.sh", "_install_xui_service_unit") +
+			driver += scriptFunction(t, "update.sh", "_fail") + scriptFunction(t, "update.sh", "_install_uqui_service_unit") +
 				scriptFunction(t, "update.sh", "is_nonempty_regular_file") +
 				scriptFunction(t, "update.sh", "is_legacy_checksum_tag") +
 				scriptFunction(t, "update.sh", "verify_release_checksum") +
 				scriptFunction(t, "update.sh", "_report_update_exit") +
 				scriptFunction(t, "update.sh", "_write_update_status") +
 				strings.NewReplacer(
-					"/etc/init.d/x-ui", "$TEST_ROOT/init.d/x-ui",
+					"/etc/init.d/uq-ui", "$TEST_ROOT/init.d/uq-ui",
 					"/.dockerenv", "$TEST_ROOT/.dockerenv",
 					"/run/.containerenv", "$TEST_ROOT/.containerenv",
 				).Replace(scriptFunction(t, "update.sh", "require_service_unit"))
 			driver += strings.NewReplacer(
-				"/etc/init.d/x-ui", "$TEST_ROOT/init.d/x-ui",
-				"/usr/bin/x-ui", "$TEST_ROOT/bin/x-ui",
-				"/var/log/x-ui", "$TEST_ROOT/log",
-			).Replace(scriptFunction(t, "update.sh", "update_x-ui"))
-			driver += "xui_update_run_id=1\nxui_update_status_file=\"$TEST_ROOT/status.json\"\ntrap _report_update_exit EXIT\nupdate_x-ui\n"
+				"/etc/init.d/uq-ui", "$TEST_ROOT/init.d/uq-ui",
+				"/usr/bin/uq-ui", "$TEST_ROOT/bin/uq-ui",
+				"/var/log/uq-ui", "$TEST_ROOT/log",
+			).Replace(scriptFunction(t, "update.sh", "update_uq-ui"))
+			driver += "uqui_update_run_id=1\nuqui_update_status_file=\"$TEST_ROOT/status.json\"\ntrap _report_update_exit EXIT\nupdate_uq-ui\n"
 
 			run := func(failMigration string) (string, error) {
 				t.Helper()
 				cmd := exec.Command(bash, "-c", driver)
 				cmd.Dir = dir
-				cmd.Env = append(filterEnv(os.Environ(), "XUI_", "TEST_"), "TEST_ROOT="+dir, "TEST_DISTRO="+distro.name, "TEST_FAIL_MIGRATION="+failMigration)
+				cmd.Env = append(filterEnv(os.Environ(), "UQUI_", "TEST_"), "TEST_ROOT="+dir, "TEST_DISTRO="+distro.name, "TEST_FAIL_MIGRATION="+failMigration)
 				out, err := cmd.CombinedOutput()
 				return string(out), err
 			}

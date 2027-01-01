@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/inboundmove"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/inboundmove"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
 )
 
 // The zone is not configuration: the panel keeps its own on every node inbound, and sends it only with a schedule.

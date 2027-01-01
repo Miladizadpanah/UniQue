@@ -157,7 +157,7 @@ ip_ssl_select_ipv6() {
     local -a candidates=() labels=()
     if [[ -n "$configured" ]]; then
         if ! ip_ssl_public_ipv6 "$configured"; then
-            printf 'Invalid public IPv6 in XUI_SSL_IPV6: %s\n' "$configured" >&2
+            printf 'Invalid public IPv6 in UQUI_SSL_IPV6: %s\n' "$configured" >&2
             return 1
         fi
         printf '%s\n' "$configured"
@@ -216,7 +216,7 @@ ip_ssl_select_ipv6() {
 
 ip_ssl_dual_stack_probe() (
     local port="$1" probe_dir pid4='' pid6='' attempt body4 body6 serve
-    local marker="xui-acme-$$-$RANDOM"
+    local marker="uqui-acme-$$-$RANDOM"
     [[ "$port" =~ ^[0-9]{1,5}$ ]] && ((10#$port >= 1 && 10#$port <= 65535)) || return 1
     command -v socat > /dev/null 2>&1 && command -v curl > /dev/null 2>&1 || return 1
     probe_dir=$(mktemp -d) || return 1
@@ -286,7 +286,7 @@ ip_ssl_link() {
 }
 
 ip_ssl_lock() {
-    local dir="$1" state="$1/.xui-ip-ssl"
+    local dir="$1" state="$1/.uqui-ip-ssl"
     command -v flock >/dev/null || { printf 'IP certificates require flock. Install it and retry.\n' >&2; return 1; }
     umask 077
     mkdir -p -- "$dir" || return 1
@@ -363,7 +363,7 @@ ip_ssl_retire_legacy() {
         [[ -d "$home/$name" ]] || continue
         # Journal before the same-directory rename so a crash can restore it.
         printf '%s\n' "$name" >> "$state/pending/legacy" &&
-            mv -T -- "$home/$name" "$home/.xui-retired-$gen-$name" || return 1
+            mv -T -- "$home/$name" "$home/.uqui-retired-$gen-$name" || return 1
     done
     if ip_ssl_legacy_busy "$acme"; then
         printf 'An existing acme.sh command started during migration. Retry IP certificate setup after it exits.\n' >&2
@@ -372,7 +372,7 @@ ip_ssl_retire_legacy() {
 }
 
 ip_ssl_recover() {
-    local dir="$1" state="$1/.xui-ip-ssl" pending="$1/.xui-ip-ssl/pending"
+    local dir="$1" state="$1/.uqui-ip-ssl" pending="$1/.uqui-ip-ssl/pending"
     local gen home='' current='' entry held file name failed=0 previous=''
     # These directories are unpublished work or journals already detached from recovery.
     if ! rm -rf -- "$state/pending-init" "$state/pending-cleanup"; then
@@ -396,7 +396,7 @@ ip_ssl_recover() {
         if [[ -f "$pending/legacy" ]]; then
             while IFS= read -r entry; do
                 ip_ssl_ipv4 "${entry%_ecc}" && [[ -n "$home" ]] &&
-                    rm -rf -- "$home/.xui-retired-$gen-$entry" || failed=1
+                    rm -rf -- "$home/.uqui-retired-$gen-$entry" || failed=1
             done < "$pending/legacy"
         fi
         if [[ -f "$state/$gen/previous" ]]; then IFS= read -r previous < "$state/$gen/previous" || failed=1; fi
@@ -422,7 +422,7 @@ ip_ssl_recover() {
         if ((!failed)) && [[ -f "$pending/legacy" ]]; then
             while IFS= read -r entry; do
                 if ! ip_ssl_ipv4 "${entry%_ecc}" || [[ -z "$home" ]]; then failed=1; continue; fi
-                held="$home/.xui-retired-$gen-$entry"
+                held="$home/.uqui-retired-$gen-$entry"
                 if [[ -e "$held" ]]; then
                     if [[ -e "$home/$entry" || -L "$home/$entry" ]] ||
                         ! mv -T -- "$held" "$home/$entry"; then
@@ -453,11 +453,11 @@ ip_ssl_recover() {
 }
 
 ip_ssl_aliases() {
-    local dir="$1" state="$1/.xui-ip-ssl" pending="$1/.xui-ip-ssl/pending"
+    local dir="$1" state="$1/.uqui-ip-ssl" pending="$1/.uqui-ip-ssl/pending"
     local file seed
     if [[ -f "$state/current/config" ]]; then
         for file in fullchain.pem privkey.pem; do
-            [[ "$(readlink -- "$dir/$file")" == ".xui-ip-ssl/current/$file" ]] || return 1
+            [[ "$(readlink -- "$dir/$file")" == ".uqui-ip-ssl/current/$file" ]] || return 1
         done
         return 0
     fi
@@ -473,7 +473,7 @@ ip_ssl_aliases() {
     ip_ssl_link "$state" "${seed##*/}" "$state/current" &&
         touch "$pending/live-changing" || return 1
     for file in fullchain.pem privkey.pem; do
-        ip_ssl_link "$state" ".xui-ip-ssl/current/$file" "$dir/$file" || return 1
+        ip_ssl_link "$state" ".uqui-ip-ssl/current/$file" "$dir/$file" || return 1
     done
 }
 
@@ -502,9 +502,9 @@ ip_ssl_schedule() (
     local state="$1" home="$2" command line existing
     [[ "$state" != *[$'\n\r%']* ]] || return 1
     # Different destinations share the user's crontab, but can order and stage in parallel.
-    exec 8>>"$home/.xui-ip-crontab.lock" && flock -x 8 || return 1
+    exec 8>>"$home/.uqui-ip-crontab.lock" && flock -x 8 || return 1
     command=$(ip_ssl_shell_quote "$state/renew-v1")
-    line="19 * * * * $command # x-ui managed IP certificate"
+    line="19 * * * * $command # uq-ui managed IP certificate"
     if ! existing=$(LC_ALL=C crontab -l 2>&1); then
         case "$existing" in
             *"no crontab for "*|*"No such file or directory"*) existing='' ;;
@@ -543,7 +543,7 @@ ip_ssl_legacy_home() (
 
 ip_ssl_transaction() (
     local action="$1" acme="$2" ipv4="$3" ipv6="$4" port="$5" dir="$6" reload="$7"
-    local state="$dir/.xui-ip-ssl" pending="$dir/.xui-ip-ssl/pending" home="${acme%/*}"
+    local state="$dir/.uqui-ip-ssl" pending="$dir/.uqui-ip-ssl/pending" home="${acme%/*}"
     local work gen file previous rc legacy_home stage="$state/staging" pending_init="$state/pending-init"
     local -a scope domains=(-d "$ipv4")
     mkdir -- "$pending_init" || return 1
@@ -625,7 +625,7 @@ ip_ssl_transaction() (
 )
 
 ip_ssl_scheduled() (
-    local dir="$1" state="$1/.xui-ip-ssl" action="${2:-renew}"
+    local dir="$1" state="$1/.uqui-ip-ssl" action="${2:-renew}"
     local managed_acme managed_ipv4 managed_ipv6 managed_reload
     ip_ssl_lock "$dir" && ip_ssl_recover "$dir" || return 1
     [[ -f "$state/current/config" ]] || return 0
@@ -637,7 +637,7 @@ ip_ssl_scheduled() (
 )
 
 ip_ssl_revoke_managed() (
-    local dir="$1" state="$1/.xui-ip-ssl" managed_acme managed_ipv4 gen account
+    local dir="$1" state="$1/.uqui-ip-ssl" managed_acme managed_ipv4 gen account
     ip_ssl_lock "$dir" && ip_ssl_recover "$dir" || return 1
     [[ -f "$state/current/config" ]] || return 1
     # shellcheck disable=SC1091
@@ -656,7 +656,7 @@ ip_ssl_write_runner() {
     local state="$1" temp
     temp=$(mktemp "$state/.runner.XXXXXX") || return 1
     if {
-        printf '#!/bin/bash\n# x-ui managed IP certificate deployment v1\n'
+        printf '#!/bin/bash\n# uq-ui managed IP certificate deployment v1\n'
         # The OpenRC service commands live in /sbin on Alpine.
         # shellcheck disable=SC2016
         printf 'export PATH="${PATH:+$PATH:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"\n'
@@ -674,7 +674,7 @@ ip_ssl_write_runner() {
 
 # The renewal job runs the helpers it was written with, so an update has to rewrite it.
 ip_ssl_refresh_runner() {
-    local state="$1/.xui-ip-ssl"
+    local state="$1/.uqui-ip-ssl"
     [[ ! -f "$state/renew-v1" ]] || ip_ssl_write_runner "$state"
 }
 
@@ -690,7 +690,7 @@ ip_ssl_issue_and_install() (
     ip_ssl_lock "$dir" && dir=$(cd -- "$dir" && pwd -P) && acme=$(readlink -f -- "$acme") &&
         ip_ssl_recover "$dir" || return 1
     ip_ssl_prepare_listener "$acme" "$port" "$ipv6" &&
-        ip_ssl_write_runner "$dir/.xui-ip-ssl" &&
+        ip_ssl_write_runner "$dir/.uqui-ip-ssl" &&
         ip_ssl_transaction issue "$acme" "$ipv4" "$ipv6" "$port" "$dir" "$reload"
 )
 # END GENERATED IP SSL HELPERS
@@ -733,22 +733,22 @@ os_version=""
 os_version=$(grep "^VERSION_ID" /etc/os-release | cut -d '=' -f2 | tr -d '"' | tr -d '.')
 
 running_in_docker="false"
-if [[ -f /.dockerenv ]] || [[ "${XUI_IN_DOCKER}" == "true" ]]; then
+if [[ -f /.dockerenv ]] || [[ "${UQUI_IN_DOCKER}" == "true" ]]; then
     running_in_docker="true"
 fi
 
 # Declare Variables
 if [[ "${running_in_docker}" == "true" ]]; then
-    xui_folder="${XUI_MAIN_FOLDER:=/app}"
+    uqui_folder="${UQUI_MAIN_FOLDER:=/app}"
 else
-    xui_folder="${XUI_MAIN_FOLDER:=/usr/local/x-ui}"
+    uqui_folder="${UQUI_MAIN_FOLDER:=/usr/local/uq-ui}"
 fi
-xui_service="${XUI_SERVICE:=/etc/systemd/system}"
+uqui_service="${UQUI_SERVICE:=/etc/systemd/system}"
 ufw_rules_folder="/etc/ufw"
-log_folder="${XUI_LOG_FOLDER:=/var/log/x-ui}"
+log_folder="${UQUI_LOG_FOLDER:=/var/log/uq-ui}"
 mkdir -p "${log_folder}"
-iplimit_log_path="${log_folder}/3xipl.log"
-iplimit_banned_log_path="${log_folder}/3xipl-banned.log"
+iplimit_log_path="${log_folder}/uqipl.log"
+iplimit_banned_log_path="${log_folder}/uqipl-banned.log"
 
 confirm() {
     if [[ $# -gt 1 ]]; then
@@ -781,7 +781,7 @@ before_show_menu() {
 }
 
 install_panel() {
-    bash <(curl -Ls https://raw.githubusercontent.com/MHSanaei/3x-ui/main/install.sh)
+    bash <(curl -Ls https://raw.githubusercontent.com/Miladizadpanah/UniQue/main/install.sh)
     if [[ $? == 0 ]]; then
         if [[ $# == 0 ]]; then
             start
@@ -793,7 +793,7 @@ install_panel() {
 
 # The image owns the panel files, so update.sh and install.sh must not replace them.
 refuse_update_in_docker_image() {
-    [[ "${XUI_IN_DOCKER:-}" == "true" ]] || return 1
+    [[ "${UQUI_IN_DOCKER:-}" == "true" ]] || return 1
     LOGE "This panel runs from a Docker image and cannot be updated in place."
     LOGI "Update the image and recreate the container on the host:"
     LOGI "  docker compose pull && docker compose up -d"
@@ -807,7 +807,7 @@ refuse_update_in_docker_image() {
 
 update() {
     refuse_update_in_docker_image "$@" && return 1
-    confirm "This function will update all x-ui components to the latest version, and the data will not be lost. Do you want to continue?" "y"
+    confirm "This function will update all uq-ui components to the latest version, and the data will not be lost. Do you want to continue?" "y"
     if [[ $? != 0 ]]; then
         LOGE "Cancelled"
         if [[ $# == 0 ]]; then
@@ -815,7 +815,7 @@ update() {
         fi
         return 0
     fi
-    bash <(curl -Ls https://raw.githubusercontent.com/MHSanaei/3x-ui/main/update.sh)
+    bash <(curl -Ls https://raw.githubusercontent.com/Miladizadpanah/UniQue/main/update.sh)
     if [[ $? == 0 ]]; then
         LOGI "Update is complete, Panel has automatically restarted "
         before_show_menu
@@ -824,7 +824,7 @@ update() {
 
 update_dev() {
     refuse_update_in_docker_image "$@" && return 1
-    confirm "This will update x-ui to the latest DEV commit (the rolling 'dev-latest' build, not a stable release). Your data is preserved. Continue?" "y"
+    confirm "This will update uq-ui to the latest DEV commit (the rolling 'dev-latest' build, not a stable release). Your data is preserved. Continue?" "y"
     if [[ $? != 0 ]]; then
         LOGE "Cancelled"
         if [[ $# == 0 ]]; then
@@ -832,23 +832,23 @@ update_dev() {
         fi
         return 0
     fi
-    # XUI_UPDATE_TAG tells update.sh to install the dev-latest pre-release
+    # UQUI_UPDATE_TAG tells update.sh to install the dev-latest pre-release
     # instead of the latest stable tag.
-    XUI_UPDATE_TAG="dev-latest" bash <(curl -Ls https://raw.githubusercontent.com/MHSanaei/3x-ui/main/update.sh)
+    UQUI_UPDATE_TAG="dev-latest" bash <(curl -Ls https://raw.githubusercontent.com/Miladizadpanah/UniQue/main/update.sh)
     if [[ $? == 0 ]]; then
         LOGI "Dev update is complete, Panel has automatically restarted "
         before_show_menu
     fi
 }
 
-replace_xui_script() {
+replace_uqui_script() {
     local url="$1"
     local use_if_modified_since="$2"
-    local temp_file="/usr/bin/x-ui-temp.$$"
+    local temp_file="/usr/bin/uq-ui-temp.$$"
 
     rm -f "$temp_file"
     if [[ "$use_if_modified_since" == "true" ]]; then
-        curl -fLRo "$temp_file" -z /usr/bin/x-ui "$url"
+        curl -fLRo "$temp_file" -z /usr/bin/uq-ui "$url"
     else
         curl -fLRo "$temp_file" "$url"
     fi
@@ -859,20 +859,20 @@ replace_xui_script() {
 
     if [[ ! -s "$temp_file" ]]; then
         rm -f "$temp_file"
-        # -z above means "not modified since /usr/bin/x-ui" rather than a
+        # -z above means "not modified since /usr/bin/uq-ui" rather than a
         # real failure, so an empty download here is success, not an error.
         [[ "$use_if_modified_since" == "true" ]] && return 0
         return 1
     fi
 
-    mv -f "$temp_file" /usr/bin/x-ui
+    mv -f "$temp_file" /usr/bin/uq-ui
     if [[ $? != 0 ]]; then
         rm -f "$temp_file"
         return 1
     fi
     # The move already landed the new script; a transient chmod failure here
     # shouldn't make callers think the whole replace failed.
-    chmod +x /usr/bin/x-ui
+    chmod +x /usr/bin/uq-ui
     return 0
 }
 
@@ -880,12 +880,12 @@ replace_xui_script() {
 # tag; fall back to main only when no script is published for the version.
 installed_script_url() {
     local ver
-    ver=$("${xui_folder}/x-ui" -v 2> /dev/null | tr -d '[:space:]')
-    if [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && curl -fsIL -o /dev/null "https://raw.githubusercontent.com/MHSanaei/3x-ui/v${ver}/x-ui.sh"; then
-        echo "https://raw.githubusercontent.com/MHSanaei/3x-ui/v${ver}/x-ui.sh"
+    ver=$("${uqui_folder}/uq-ui" -v 2> /dev/null | tr -d '[:space:]')
+    if [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && curl -fsIL -o /dev/null "https://raw.githubusercontent.com/Miladizadpanah/UniQue/v${ver}/uq-ui.sh"; then
+        echo "https://raw.githubusercontent.com/Miladizadpanah/UniQue/v${ver}/uq-ui.sh"
     else
-        echo -e "${yellow}No x-ui.sh published for the installed version (${ver:-unknown}), using main${plain}" >&2
-        echo "https://raw.githubusercontent.com/MHSanaei/3x-ui/main/x-ui.sh"
+        echo -e "${yellow}No uq-ui.sh published for the installed version (${ver:-unknown}), using main${plain}" >&2
+        echo "https://raw.githubusercontent.com/Miladizadpanah/UniQue/main/uq-ui.sh"
     fi
 }
 
@@ -900,8 +900,8 @@ update_menu() {
         return 0
     fi
 
-    if replace_xui_script "$(installed_script_url)" "false"; then
-        chmod +x ${xui_folder}/x-ui.sh
+    if replace_uqui_script "$(installed_script_url)" "false"; then
+        chmod +x ${uqui_folder}/uq-ui.sh
         echo -e "${green}Update successful. The panel has automatically restarted.${plain}"
         exit 0
     else
@@ -925,7 +925,7 @@ legacy_version() {
     fi
 
     echo "Downloading and installing panel version ${tag_version}..."
-    bash <(curl -Ls "https://raw.githubusercontent.com/mhsanaei/3x-ui/v${tag_version}/install.sh") "v${tag_version}"
+    bash <(curl -Ls "https://raw.githubusercontent.com/miladizadpanah/uq-ui/v${tag_version}/install.sh") "v${tag_version}"
 }
 
 # Function to handle the deletion of the script file
@@ -934,16 +934,16 @@ delete_script() {
     exit 1
 }
 
-xui_env_file_path() {
+uqui_env_file_path() {
     case "${release}" in
         ubuntu | debian | armbian)
-            echo "/etc/default/x-ui"
+            echo "/etc/default/uq-ui"
             ;;
         arch | manjaro | parch | alpine)
-            echo "/etc/conf.d/x-ui"
+            echo "/etc/conf.d/uq-ui"
             ;;
         *)
-            echo "/etc/sysconfig/x-ui"
+            echo "/etc/sysconfig/uq-ui"
             ;;
     esac
 }
@@ -958,40 +958,40 @@ uninstall() {
     fi
 
     if [[ $release == "alpine" ]]; then
-        rc-service x-ui stop
-        rc-update del x-ui
-        rm /etc/init.d/x-ui -f
+        rc-service uq-ui stop
+        rc-update del uq-ui
+        rm /etc/init.d/uq-ui -f
     else
-        if [[ -e /etc/systemd/system/3x-ui-pg-maintenance.timer || -e /etc/systemd/system/3x-ui-pg-maintenance.service ]]; then
-            if [[ -f /usr/local/x-ui/scripts/install-postgres-maintenance.sh ]]; then
-                bash /usr/local/x-ui/scripts/install-postgres-maintenance.sh --uninstall || return 1
+        if [[ -e /etc/systemd/system/uq-ui-pg-maintenance.timer || -e /etc/systemd/system/uq-ui-pg-maintenance.service ]]; then
+            if [[ -f /usr/local/uq-ui/scripts/install-postgres-maintenance.sh ]]; then
+                bash /usr/local/uq-ui/scripts/install-postgres-maintenance.sh --uninstall || return 1
             else
-                echo "Remove PostgreSQL maintenance with its host installer before uninstalling x-ui." >&2
+                echo "Remove PostgreSQL maintenance with its host installer before uninstalling uq-ui." >&2
                 return 1
             fi
         fi
-        systemctl stop x-ui
-        systemctl disable x-ui
-        rm ${xui_service}/x-ui.service -f
+        systemctl stop uq-ui
+        systemctl disable uq-ui
+        rm ${uqui_service}/uq-ui.service -f
         # The sandbox drop-in generated by install.sh/update.sh lives beside the
-        # unit; leaving it behind would keep an empty x-ui.service.d around and
+        # unit; leaving it behind would keep an empty uq-ui.service.d around and
         # silently re-apply on a later install of another unit of the same name.
         # Local drop-ins the operator added go with it, which is what an
         # uninstall is expected to do.
-        rm -rf -- "${xui_service}/x-ui.service.d"
+        rm -rf -- "${uqui_service}/uq-ui.service.d"
         systemctl daemon-reload
         systemctl reset-failed
     fi
 
     local panel_used_postgres="false"
     local db_env_file
-    db_env_file="$(xui_env_file_path)"
-    if [[ -r "$db_env_file" ]] && grep -q '^XUI_DB_TYPE=postgres' "$db_env_file"; then
+    db_env_file="$(uqui_env_file_path)"
+    if [[ -r "$db_env_file" ]] && grep -q '^UQUI_DB_TYPE=postgres' "$db_env_file"; then
         panel_used_postgres="true"
     fi
 
-    rm /etc/x-ui/ -rf
-    rm ${xui_folder}/ -rf
+    rm /etc/uq-ui/ -rf
+    rm ${uqui_folder}/ -rf
     rm -f "$db_env_file"
 
     if [[ "$panel_used_postgres" == "true" ]] && postgresql_installed; then
@@ -1001,7 +1001,7 @@ uninstall() {
     echo ""
     echo -e "Uninstalled Successfully.\n"
     echo "If you need to install this panel again, you can use below command:"
-    echo -e "${green}bash <(curl -Ls https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.sh)${plain}"
+    echo -e "${green}bash <(curl -Ls https://raw.githubusercontent.com/miladizadpanah/uq-ui/master/install.sh)${plain}"
     echo ""
     # Trap the SIGTERM signal
     trap delete_script SIGTERM
@@ -1024,15 +1024,15 @@ reset_user() {
 
     read -rp "Do you want to disable currently configured two-factor authentication? (y/n): " twoFactorConfirm
     if [[ $twoFactorConfirm != "y" && $twoFactorConfirm != "Y" ]]; then
-        ${xui_folder}/x-ui setting -username "${config_account}" -password "${config_password}" > /dev/null 2>&1
+        ${uqui_folder}/uq-ui setting -username "${config_account}" -password "${config_password}" > /dev/null 2>&1
     else
-        ${xui_folder}/x-ui setting -username "${config_account}" -password "${config_password}" -resetTwoFactor=true > /dev/null 2>&1
+        ${uqui_folder}/uq-ui setting -username "${config_account}" -password "${config_password}" -resetTwoFactor=true > /dev/null 2>&1
         echo -e "Two factor authentication has been disabled."
     fi
 
     echo -e "Panel login username has been reset to: ${green} ${config_account} ${plain}"
     echo -e "Panel login password has been reset to: ${green} ${config_password} ${plain}"
-    echo -e "${green} Please use the new login username and password to access the X-UI panel. Also remember them! ${plain}"
+    echo -e "${green} Please use the new login username and password to access the UQ-UI panel. Also remember them! ${plain}"
     confirm_restart
 }
 
@@ -1068,7 +1068,7 @@ confirm_menu_webbasepath() {
 # absolute, normalized path record and reject reported getter failures as well.
 read_menu_webbasepath() {
     local settings path
-    settings=$("${xui_folder}/x-ui" setting -show 2>&1) || return 1
+    settings=$("${uqui_folder}/uq-ui" setting -show 2>&1) || return 1
     path=$(awk '
         /^(Database initialization failed:|get .* failed, error info:)/ {failed = 1}
         /^webBasePath: / {count++; value = $0; sub(/^webBasePath: /, "", value)}
@@ -1136,7 +1136,7 @@ reset_webbasepath() {
         return 0
     fi
 
-    if ! settings_output=$("${xui_folder}/x-ui" setting -webBasePath "${config_webBasePath}" 2>&1) ||
+    if ! settings_output=$("${uqui_folder}/uq-ui" setting -webBasePath "${config_webBasePath}" 2>&1) ||
         ! grep -Fxq 'Base URI path set successfully' <<< "$settings_output"; then
         printf '%s\n' "$settings_output" >&2
         echo 'Failed to update the Web Base Path; the panel was not restarted.' >&2
@@ -1159,7 +1159,7 @@ reset_config() {
         fi
         return 0
     fi
-    ${xui_folder}/x-ui setting -reset
+    ${uqui_folder}/uq-ui setting -reset
     echo -e "All panel settings have been reset to default."
     restart
 }
@@ -1182,7 +1182,7 @@ prompt_server_ipv4() {
 }
 
 check_config() {
-    local info=$(${xui_folder}/x-ui setting -show)
+    local info=$(${uqui_folder}/uq-ui setting -show)
     if [[ $? != 0 ]]; then
         LOGE "get current settings error, please check logs"
         show_menu
@@ -1191,20 +1191,20 @@ check_config() {
     LOGI "${info}"
 
     local db_env_file
-    db_env_file="$(xui_env_file_path)"
-    if [[ -r "$db_env_file" ]] && grep -q '^XUI_DB_TYPE=postgres' "$db_env_file"; then
+    db_env_file="$(uqui_env_file_path)"
+    if [[ -r "$db_env_file" ]] && grep -q '^UQUI_DB_TYPE=postgres' "$db_env_file"; then
         local dsn
-        dsn="$(grep -E '^XUI_DB_DSN=' "$db_env_file" | head -1 | cut -d= -f2-)"
+        dsn="$(grep -E '^UQUI_DB_DSN=' "$db_env_file" | head -1 | cut -d= -f2-)"
         local dsn_safe
         dsn_safe="$(echo "$dsn" | sed -E 's|(://[^:/@]+:)[^@]+@|\1****@|')"
         echo -e "${green}Database: PostgreSQL — ${dsn_safe}${plain}"
     else
-        echo -e "${green}Database: SQLite (/etc/x-ui/x-ui.db)${plain}"
+        echo -e "${green}Database: SQLite (/etc/uq-ui/uq-ui.db)${plain}"
     fi
 
     local existing_webBasePath=$(echo "$info" | grep -Eo 'webBasePath: .+' | awk '{print $2}')
     local existing_port=$(echo "$info" | grep -Eo 'port: .+' | awk '{print $2}')
-    local existing_cert=$(${xui_folder}/x-ui setting -getCert | grep 'cert:' | awk -F': ' '{print $2}' | tr -d '[:space:]')
+    local existing_cert=$(${uqui_folder}/uq-ui setting -getCert | grep 'cert:' | awk -F': ' '{print $2}' | tr -d '[:space:]')
     local URL_lists=(
         "https://api4.ipify.org"
         "https://ipv4.icanhazip.com"
@@ -1283,7 +1283,7 @@ set_port() {
         before_show_menu
     else
         local output
-        output=$(${xui_folder}/x-ui setting -port "${port}" 2>&1)
+        output=$(${uqui_folder}/uq-ui setting -port "${port}" 2>&1)
         echo "${output}"
         # The panel refuses a port one of its own inbounds listens on.
         if ! grep -Fxq "Port set successfully: ${port}" <<< "${output}"; then
@@ -1312,14 +1312,14 @@ start() {
             return 0
         fi
         if [[ $release == "alpine" ]]; then
-            rc-service x-ui start
+            rc-service uq-ui start
         else
-            systemctl start x-ui
+            systemctl start uq-ui
         fi
         sleep 2
         check_status
         if [[ $? == 0 ]]; then
-            LOGI "x-ui Started Successfully"
+            LOGI "uq-ui Started Successfully"
         else
             LOGE "panel Failed to start, Probably because it takes longer than two seconds to start, Please check the log information later"
         fi
@@ -1346,14 +1346,14 @@ stop() {
             return 0
         fi
         if [[ $release == "alpine" ]]; then
-            rc-service x-ui stop
+            rc-service uq-ui stop
         else
-            systemctl stop x-ui
+            systemctl stop uq-ui
         fi
         sleep 2
         check_status
         if [[ $? == 1 ]]; then
-            LOGI "x-ui and xray stopped successfully"
+            LOGI "uq-ui and xray stopped successfully"
         else
             LOGE "Panel stop failed, Probably because the stop time exceeds two seconds, Please check the log information later"
         fi
@@ -1366,9 +1366,9 @@ stop() {
 
 restart() {
     if [[ "${running_in_docker}" == "true" ]]; then
-        if signal_xui HUP; then
+        if signal_uqui HUP; then
             sleep 1
-            signal_xui USR1
+            signal_uqui USR1
             LOGI "Restart signal sent to the panel and xray-core."
         else
             LOGE "Could not find the running panel process to signal."
@@ -1376,7 +1376,7 @@ restart() {
         sleep 2
         check_status
         if [[ $? == 0 ]]; then
-            LOGI "x-ui and xray Restarted successfully"
+            LOGI "uq-ui and xray Restarted successfully"
         else
             LOGE "Panel restart failed, Please check the log information later"
         fi
@@ -1386,14 +1386,14 @@ restart() {
         return 0
     fi
     if [[ $release == "alpine" ]]; then
-        rc-service x-ui restart
+        rc-service uq-ui restart
     else
-        systemctl restart x-ui
+        systemctl restart uq-ui
     fi
     sleep 2
     check_status
     if [[ $? == 0 ]]; then
-        LOGI "x-ui and xray Restarted successfully"
+        LOGI "uq-ui and xray Restarted successfully"
     else
         LOGE "Panel restart failed, Probably because it takes longer than two seconds to start, Please check the log information later"
     fi
@@ -1404,7 +1404,7 @@ restart() {
 
 restart_xray() {
     if [[ "${running_in_docker}" == "true" ]]; then
-        if signal_xui USR1; then
+        if signal_uqui USR1; then
             LOGI "xray-core Restart signal sent successfully, Please check the log information to confirm whether xray restarted successfully"
         else
             LOGE "Could not find the running panel process to signal."
@@ -1417,9 +1417,9 @@ restart_xray() {
         return 0
     fi
     if [[ $release == "alpine" ]]; then
-        rc-service x-ui reload
+        rc-service uq-ui reload
     else
-        systemctl reload x-ui
+        systemctl reload uq-ui
     fi
     LOGI "xray-core Restart signal sent successfully, Please check the log information to confirm whether xray restarted successfully"
     sleep 2
@@ -1438,9 +1438,9 @@ status() {
         return 0
     fi
     if [[ $release == "alpine" ]]; then
-        rc-service x-ui status
+        rc-service uq-ui status
     else
-        systemctl status x-ui -l
+        systemctl status uq-ui -l
     fi
     if [[ $# == 0 ]]; then
         before_show_menu
@@ -1457,14 +1457,14 @@ enable() {
         return 0
     fi
     if [[ $release == "alpine" ]]; then
-        rc-update add x-ui default
+        rc-update add uq-ui default
     else
-        systemctl enable x-ui
+        systemctl enable uq-ui
     fi
     if [[ $? == 0 ]]; then
-        LOGI "x-ui Set to boot automatically on startup successfully"
+        LOGI "uq-ui Set to boot automatically on startup successfully"
     else
-        LOGE "x-ui Failed to set Autostart"
+        LOGE "uq-ui Failed to set Autostart"
     fi
 
     if [[ $# == 0 ]]; then
@@ -1482,14 +1482,14 @@ disable() {
         return 0
     fi
     if [[ $release == "alpine" ]]; then
-        rc-update del x-ui
+        rc-update del uq-ui
     else
-        systemctl disable x-ui
+        systemctl disable uq-ui
     fi
     if [[ $? == 0 ]]; then
-        LOGI "x-ui Autostart Cancelled successfully"
+        LOGI "uq-ui Autostart Cancelled successfully"
     else
-        LOGE "x-ui Failed to cancel autostart"
+        LOGE "uq-ui Failed to cancel autostart"
     fi
 
     if [[ $# == 0 ]]; then
@@ -1508,7 +1508,7 @@ show_log() {
                 show_menu
                 ;;
             1)
-                grep -F 'x-ui[' /var/log/messages
+                grep -F 'uq-ui[' /var/log/messages
                 if [[ $# == 0 ]]; then
                     before_show_menu
                 fi
@@ -1529,7 +1529,7 @@ show_log() {
                 show_menu
                 ;;
             1)
-                journalctl -u x-ui -e --no-pager -f -p debug
+                journalctl -u uq-ui -e --no-pager -f -p debug
                 if [[ $# == 0 ]]; then
                     before_show_menu
                 fi
@@ -1579,14 +1579,14 @@ disable_bbr() {
         before_show_menu
     fi
 
-    if [ -f "/etc/sysctl.d/99-bbr-x-ui.conf" ]; then
-        old_settings=$(head -1 /etc/sysctl.d/99-bbr-x-ui.conf | tr -d '#')
+    if [ -f "/etc/sysctl.d/99-bbr-uq-ui.conf" ]; then
+        old_settings=$(head -1 /etc/sysctl.d/99-bbr-uq-ui.conf | tr -d '#')
         # sysctl -w already restores the live values, so no `sysctl --system`
         # afterwards — it would re-apply every sysctl file on the host and
         # surface unrelated errors from the distro's own defaults (see issue #5160)
         sysctl -w net.core.default_qdisc="${old_settings%:*}"
         sysctl -w net.ipv4.tcp_congestion_control="${old_settings#*:}"
-        rm /etc/sysctl.d/99-bbr-x-ui.conf
+        rm /etc/sysctl.d/99-bbr-uq-ui.conf
     else
         # Replace BBR with CUBIC configurations
         if [ -f "/etc/sysctl.conf" ]; then
@@ -1615,7 +1615,7 @@ enable_bbr() {
             echo "#$(sysctl -n net.core.default_qdisc):$(sysctl -n net.ipv4.tcp_congestion_control)"
             echo "net.core.default_qdisc = fq"
             echo "net.ipv4.tcp_congestion_control = bbr"
-        } > "/etc/sysctl.d/99-bbr-x-ui.conf"
+        } > "/etc/sysctl.d/99-bbr-uq-ui.conf"
         if [ -f "/etc/sysctl.conf" ]; then
             # Backup old settings from sysctl.conf, if any
             sed -i 's/^net.core.default_qdisc/# &/' /etc/sysctl.conf
@@ -1624,7 +1624,7 @@ enable_bbr() {
         # Apply only our config file; `sysctl --system` would re-apply every
         # sysctl file on the host and surface unrelated errors from the distro's
         # own defaults (see issue #5160)
-        sysctl -p /etc/sysctl.d/99-bbr-x-ui.conf
+        sysctl -p /etc/sysctl.d/99-bbr-uq-ui.conf
     else
         sed -i '/net.core.default_qdisc/d' /etc/sysctl.conf
         sed -i '/net.ipv4.tcp_congestion_control/d' /etc/sysctl.conf
@@ -1642,7 +1642,7 @@ enable_bbr() {
 }
 
 update_shell() {
-    if replace_xui_script "$(installed_script_url)" "true"; then
+    if replace_uqui_script "$(installed_script_url)" "true"; then
         LOGI "Upgrade script succeeded, Please rerun the script"
         before_show_menu
     else
@@ -1652,13 +1652,13 @@ update_shell() {
     fi
 }
 
-xui_pid() {
-    ps -ef 2> /dev/null | grep -F "${xui_folder}/x-ui" | grep -v grep | awk 'NR==1 {print $1}'
+uqui_pid() {
+    ps -ef 2> /dev/null | grep -F "${uqui_folder}/uq-ui" | grep -v grep | awk 'NR==1 {print $1}'
 }
 
-signal_xui() {
+signal_uqui() {
     local sig="$1" pid
-    pid="$(xui_pid)"
+    pid="$(uqui_pid)"
     if [[ -z "${pid}" ]]; then
         return 1
     fi
@@ -1668,29 +1668,29 @@ signal_xui() {
 # 0: running, 1: not running, 2: not installed
 check_status() {
     if [[ "${running_in_docker}" == "true" ]]; then
-        if [[ ! -x "${xui_folder}/x-ui" ]]; then
+        if [[ ! -x "${uqui_folder}/uq-ui" ]]; then
             return 2
         fi
-        if [[ -n "$(xui_pid)" ]]; then
+        if [[ -n "$(uqui_pid)" ]]; then
             return 0
         else
             return 1
         fi
     fi
     if [[ $release == "alpine" ]]; then
-        if [[ ! -f /etc/init.d/x-ui ]]; then
+        if [[ ! -f /etc/init.d/uq-ui ]]; then
             return 2
         fi
-        if [[ $(rc-service x-ui status | grep -F 'status: started' -c) == 1 ]]; then
+        if [[ $(rc-service uq-ui status | grep -F 'status: started' -c) == 1 ]]; then
             return 0
         else
             return 1
         fi
     else
-        if [[ ! -f ${xui_service}/x-ui.service ]]; then
+        if [[ ! -f ${uqui_service}/uq-ui.service ]]; then
             return 2
         fi
-        temp=$(systemctl show --property=SubState x-ui)
+        temp=$(systemctl show --property=SubState uq-ui)
         temp=${temp#SubState=}
         if [[ "${temp}" == "running" ]]; then
             return 0
@@ -1702,13 +1702,13 @@ check_status() {
 
 check_enabled() {
     if [[ $release == "alpine" ]]; then
-        if [[ $(rc-update show | grep -F 'x-ui' | grep default -c) == 1 ]]; then
+        if [[ $(rc-update show | grep -F 'uq-ui' | grep default -c) == 1 ]]; then
             return 0
         else
             return 1
         fi
     else
-        temp=$(systemctl is-enabled x-ui)
+        temp=$(systemctl is-enabled uq-ui)
         if [[ "${temp}" == "enabled" ]]; then
             return 0
         else
@@ -1798,7 +1798,7 @@ show_xray_status() {
 # show_mtproto_status reports each mtproto inbound's mtg sidecar (one process per
 # inbound, run outside xray). Silent when no mtproto inbound is configured.
 show_mtproto_status() {
-    local cfg_dir="${xui_folder}/bin/mtproto"
+    local cfg_dir="${uqui_folder}/bin/mtproto"
     local cfgs=()
     if [[ -d "${cfg_dir}" ]]; then
         for f in "${cfg_dir}"/mtg-*.toml; do
@@ -2118,7 +2118,7 @@ update_geofiles() {
     for dat in "${dat_files[@]}"; do
         # Remove suffix for remote filename (e.g., geoip_IR -> geoip)
         remote_file="${dat%%_*}"
-        local dest="${xui_folder}/bin/${dat}.dat"
+        local dest="${uqui_folder}/bin/${dat}.dat"
         local temp_file="${dest}.tmp.$$"
         rm -f "$temp_file"
         # -z (against the live file, not the temp file) skips the download
@@ -2251,7 +2251,7 @@ ssl_cert_issue_main() {
                     # tracks the cert under the actual IP address(es). Resolve those so renewal
                     # state is torn down too; otherwise the acme.sh cron re-creates the deleted cert.
                     local acme_ids="${domain}"
-                    if [[ "${domain}" == "ip" && -f /root/cert/ip/.xui-ip-ssl/current/config ]]; then
+                    if [[ "${domain}" == "ip" && -f /root/cert/ip/.uqui-ip-ssl/current/config ]]; then
                         if ! ip_ssl_revoke_managed /root/cert/ip; then
                             LOGE "Could not remove the managed IP certificate."
                             return 1
@@ -2269,16 +2269,16 @@ ssl_cert_issue_main() {
                         rm -rf -- ~/.acme.sh/"${id}" ~/.acme.sh/"${id}_ecc"
                     done
                     # Delete the local certificate files for this domain.
-                    if [[ "${domain}" != "ip" || ! -d /root/cert/ip/.xui-ip-ssl ]]; then
+                    if [[ "${domain}" != "ip" || ! -d /root/cert/ip/.uqui-ip-ssl ]]; then
                         rm -rf -- "/root/cert/${domain}"
                     fi
                     LOGI "Certificate revoked and removed for domain: ${domain}"
 
                     # If the panel currently serves this domain's cert, clear the stored paths
                     # so it stops loading the now-deleted files, then restart.
-                    local existing_cert=$(${xui_folder}/x-ui setting -getCert | grep 'cert:' | awk -F': ' '{print $2}' | tr -d '[:space:]')
+                    local existing_cert=$(${uqui_folder}/uq-ui setting -getCert | grep 'cert:' | awk -F': ' '{print $2}' | tr -d '[:space:]')
                     if [[ "${existing_cert}" == "/root/cert/${domain}/"* ]]; then
-                        ${xui_folder}/x-ui cert -reset
+                        ${uqui_folder}/uq-ui cert -reset
                         LOGI "Cleared panel certificate paths referencing ${domain}; restarting panel."
                         restart
                     fi
@@ -2297,7 +2297,7 @@ ssl_cert_issue_main() {
                 echo "$domains"
                 read -rp "Please enter a domain from the list to renew the SSL certificate: " domain
                 if [[ -n "$domain" ]] && printf '%s\n' "$domains" | grep -Fxq -- "$domain"; then
-                    if [[ "$domain" == ip && -f /root/cert/ip/.xui-ip-ssl/current/config ]]; then
+                    if [[ "$domain" == ip && -f /root/cert/ip/.uqui-ip-ssl/current/config ]]; then
                         if ip_ssl_scheduled /root/cert/ip renew-force; then
                             LOGI "IP certificate renewed."
                         else
@@ -2333,7 +2333,7 @@ ssl_cert_issue_main() {
             fi
             # The panel's configured certificate may live outside /root/cert
             # (e.g. certbot under /etc/letsencrypt) — show it too (#5070).
-            local panel_cert=$(${xui_folder}/x-ui setting -getCert | grep 'cert:' | awk -F': ' '{print $2}' | tr -d '[:space:]')
+            local panel_cert=$(${uqui_folder}/uq-ui setting -getCert | grep 'cert:' | awk -F': ' '{print $2}' | tr -d '[:space:]')
             if [[ -n "${panel_cert}" && "${panel_cert}" != /root/cert/* ]]; then
                 echo -e "Panel certificate (custom path): ${panel_cert}"
                 if [[ -f "${panel_cert}" ]] && command -v openssl > /dev/null 2>&1; then
@@ -2352,7 +2352,7 @@ ssl_cert_issue_main() {
                 read -rp "Certificate file path (fullchain): " webCertFile
                 read -rp "Private key file path: " webKeyFile
                 if [[ -f "${webCertFile}" && -f "${webKeyFile}" ]]; then
-                    ${xui_folder}/x-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
+                    ${uqui_folder}/uq-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
                     echo "Panel certificate paths set:"
                     echo "  - Certificate File: $webCertFile"
                     echo "  - Private Key File: $webKeyFile"
@@ -2376,7 +2376,7 @@ ssl_cert_issue_main() {
                     local webKeyFile="/root/cert/${domain}/privkey.pem"
 
                     if [[ -f "${webCertFile}" && -f "${webKeyFile}" ]]; then
-                        ${xui_folder}/x-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
+                        ${uqui_folder}/uq-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
                         echo "Panel paths set for domain: $domain"
                         echo "  - Certificate File: $webCertFile"
                         echo "  - Private Key File: $webKeyFile"
@@ -2387,7 +2387,7 @@ ssl_cert_issue_main() {
                             ~/.acme.sh/acme.sh --installcert --force -d "${domain}" \
                                 --key-file "${webKeyFile}" \
                                 --fullchain-file "${webCertFile}" \
-                                --reloadcmd "x-ui restart" 2>&1 || true
+                                --reloadcmd "uq-ui restart" 2>&1 || true
                             echo "Registered acme.sh auto-renewal hook for ${domain}."
                         fi
                         restart
@@ -2424,8 +2424,8 @@ ssl_cert_issue_for_ip() {
     LOGI "Starting automatic SSL certificate generation for server IP..."
     LOGI "Using Let's Encrypt shortlived profile (~6 days validity, auto-renews)"
 
-    local existing_webBasePath=$(${xui_folder}/x-ui setting -show | grep -Eo 'webBasePath: .+' | awk '{print $2}')
-    local existing_port=$(${xui_folder}/x-ui setting -show | grep -Eo 'port: .+' | awk '{print $2}')
+    local existing_webBasePath=$(${uqui_folder}/uq-ui setting -show | grep -Eo 'webBasePath: .+' | awk '{print $2}')
+    local existing_port=$(${uqui_folder}/uq-ui setting -show | grep -Eo 'port: .+' | awk '{print $2}')
 
     # Get server IP
     local URL_lists=(
@@ -2542,7 +2542,7 @@ ssl_cert_issue_for_ip() {
     fi
 
     # Reload command - restarts panel after renewal
-    local reloadCmd="systemctl restart x-ui 2>/dev/null || rc-service x-ui restart 2>/dev/null"
+    local reloadCmd="systemctl restart uq-ui 2>/dev/null || rc-service uq-ui restart 2>/dev/null"
 
     ip_ssl_enable_openrc_cron "$release" || return 1
     if ! ip_ssl_issue_and_install "$HOME/.acme.sh/acme.sh" "$server_ip" "$ipv6_addr" "$WebPort" "$certPath" "$reloadCmd"; then
@@ -2558,11 +2558,11 @@ ssl_cert_issue_for_ip() {
     read -rp "Would you like to set this certificate for the panel? (y/n): " setPanel
     if [[ "$setPanel" == "y" || "$setPanel" == "Y" ]]; then
         if [[ -f "$webCertFile" && -f "$webKeyFile" ]]; then
-            ${xui_folder}/x-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
+            ${uqui_folder}/uq-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
             LOGI "Panel paths set for IP: $server_ip"
             LOGI "  - Certificate File: $webCertFile"
             LOGI "  - Private Key File: $webKeyFile"
-            LOGI "  - Validity: ~6 days (auto-renews via the x-ui IP certificate job)"
+            LOGI "  - Validity: ~6 days (auto-renews via the uq-ui IP certificate job)"
             echo -e "${green}Access URL: https://${server_ip}:${existing_port}${existing_webBasePath}${plain}"
             if [[ -n "$ipv6_addr" ]]; then
                 echo -e "${green}IPv6 access URL: https://[${ipv6_addr}]:${existing_port}${existing_webBasePath}${plain}"
@@ -2581,8 +2581,8 @@ ssl_cert_issue_for_ip() {
 }
 
 ssl_cert_issue() {
-    local existing_webBasePath=$(${xui_folder}/x-ui setting -show | grep -Eo 'webBasePath: .+' | awk '{print $2}')
-    local existing_port=$(${xui_folder}/x-ui setting -show | grep -Eo 'port: .+' | awk '{print $2}')
+    local existing_webBasePath=$(${uqui_folder}/uq-ui setting -show | grep -Eo 'webBasePath: .+' | awk '{print $2}')
+    local existing_port=$(${uqui_folder}/uq-ui setting -show | grep -Eo 'port: .+' | awk '{print $2}')
     # check for acme.sh first
     if ! command -v ~/.acme.sh/acme.sh &> /dev/null; then
         echo "acme.sh could not be found. we will install it"
@@ -2711,24 +2711,24 @@ ssl_cert_issue() {
         LOGI "Using existing certificate, installing certificates..."
     fi
 
-    reloadCmd="x-ui restart"
+    reloadCmd="uq-ui restart"
 
-    LOGI "Default --reloadcmd for ACME is: ${yellow}x-ui restart"
+    LOGI "Default --reloadcmd for ACME is: ${yellow}uq-ui restart"
     LOGI "This command will run on every certificate issue and renew."
     read -rp "Would you like to modify --reloadcmd for ACME? (y/n): " setReloadcmd
     if [[ "$setReloadcmd" == "y" || "$setReloadcmd" == "Y" ]]; then
-        echo -e "\n${green}\t1.${plain} Preset: systemctl reload nginx ; x-ui restart"
+        echo -e "\n${green}\t1.${plain} Preset: systemctl reload nginx ; uq-ui restart"
         echo -e "${green}\t2.${plain} Input your own command"
         echo -e "${green}\t0.${plain} Keep default reloadcmd"
         read -rp "Choose an option: " choice
         case "$choice" in
             1)
-                LOGI "Reloadcmd is: systemctl reload nginx ; x-ui restart"
-                reloadCmd="systemctl reload nginx ; x-ui restart"
+                LOGI "Reloadcmd is: systemctl reload nginx ; uq-ui restart"
+                reloadCmd="systemctl reload nginx ; uq-ui restart"
                 ;;
             2)
-                LOGD "It's recommended to put x-ui restart at the end, so it won't raise an error if other services fails"
-                read -rp "Please enter your reloadcmd (example: systemctl reload nginx ; x-ui restart): " reloadCmd
+                LOGD "It's recommended to put uq-ui restart at the end, so it won't raise an error if other services fails"
+                read -rp "Please enter your reloadcmd (example: systemctl reload nginx ; uq-ui restart): " reloadCmd
                 LOGI "Your reloadcmd is: ${reloadCmd}"
                 ;;
             *)
@@ -2782,7 +2782,7 @@ ssl_cert_issue() {
         local webKeyFile="/root/cert/${domain}/privkey.pem"
 
         if [[ -f "$webCertFile" && -f "$webKeyFile" ]]; then
-            ${xui_folder}/x-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
+            ${uqui_folder}/uq-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
             LOGI "Panel paths set for domain: $domain"
             LOGI "  - Certificate File: $webCertFile"
             LOGI "  - Private Key File: $webKeyFile"
@@ -2797,8 +2797,8 @@ ssl_cert_issue() {
 }
 
 ssl_cert_issue_CF() {
-    local existing_webBasePath=$(${xui_folder}/x-ui setting -show | grep -Eo 'webBasePath: .+' | awk '{print $2}')
-    local existing_port=$(${xui_folder}/x-ui setting -show | grep -Eo 'port: .+' | awk '{print $2}')
+    local existing_webBasePath=$(${uqui_folder}/uq-ui setting -show | grep -Eo 'webBasePath: .+' | awk '{print $2}')
+    local existing_port=$(${uqui_folder}/uq-ui setting -show | grep -Eo 'port: .+' | awk '{print $2}')
     LOGI "****** Instructions for Use ******"
     LOGI "Follow the steps below to complete the process:"
     LOGI "1. A Cloudflare API Token (recommended, scoped to Zone:DNS:Edit) or the Global API Key + registered email."
@@ -2876,24 +2876,24 @@ ssl_cert_issue_CF() {
             exit 1
         fi
 
-        reloadCmd="x-ui restart"
+        reloadCmd="uq-ui restart"
 
-        LOGI "Default --reloadcmd for ACME is: ${yellow}x-ui restart"
+        LOGI "Default --reloadcmd for ACME is: ${yellow}uq-ui restart"
         LOGI "This command will run on every certificate issue and renew."
         read -rp "Would you like to modify --reloadcmd for ACME? (y/n): " setReloadcmd
         if [[ "$setReloadcmd" == "y" || "$setReloadcmd" == "Y" ]]; then
-            echo -e "\n${green}\t1.${plain} Preset: systemctl reload nginx ; x-ui restart"
+            echo -e "\n${green}\t1.${plain} Preset: systemctl reload nginx ; uq-ui restart"
             echo -e "${green}\t2.${plain} Input your own command"
             echo -e "${green}\t0.${plain} Keep default reloadcmd"
             read -rp "Choose an option: " choice
             case "$choice" in
                 1)
-                    LOGI "Reloadcmd is: systemctl reload nginx ; x-ui restart"
-                    reloadCmd="systemctl reload nginx ; x-ui restart"
+                    LOGI "Reloadcmd is: systemctl reload nginx ; uq-ui restart"
+                    reloadCmd="systemctl reload nginx ; uq-ui restart"
                     ;;
                 2)
-                    LOGD "It's recommended to put x-ui restart at the end, so it won't raise an error if other services fails"
-                    read -rp "Please enter your reloadcmd (example: systemctl reload nginx ; x-ui restart): " reloadCmd
+                    LOGD "It's recommended to put uq-ui restart at the end, so it won't raise an error if other services fails"
+                    read -rp "Please enter your reloadcmd (example: systemctl reload nginx ; uq-ui restart): " reloadCmd
                     LOGI "Your reloadcmd is: ${reloadCmd}"
                     ;;
                 *)
@@ -2931,7 +2931,7 @@ ssl_cert_issue_CF() {
             local webKeyFile="${certPath}/privkey.pem"
 
             if [[ -f "$webCertFile" && -f "$webKeyFile" ]]; then
-                ${xui_folder}/x-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
+                ${uqui_folder}/uq-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
                 LOGI "Panel paths set for domain: $CF_Domain"
                 LOGI "  - Certificate File: $webCertFile"
                 LOGI "  - Private Key File: $webKeyFile"
@@ -3216,13 +3216,13 @@ iplimit_main() {
 read_fail2ban_preference() {
     (
         local envfile
-        envfile=$(xui_env_file_path)
+        envfile=$(uqui_env_file_path)
         if [[ -e "$envfile" ]]; then
             # shellcheck disable=SC1090
             source "$envfile" || return 1
         fi
-        if [[ ${XUI_ENABLE_FAIL2BAN+x} ]]; then
-            if [[ "$XUI_ENABLE_FAIL2BAN" == "true" ]]; then
+        if [[ ${UQUI_ENABLE_FAIL2BAN+x} ]]; then
+            if [[ "$UQUI_ENABLE_FAIL2BAN" == "true" ]]; then
                 printf 'true\n'
             else
                 printf 'false\n'
@@ -3233,7 +3233,7 @@ read_fail2ban_preference() {
 
 persist_fail2ban_preference() {
     local choice="$1" envfile temp
-    envfile=$(xui_env_file_path)
+    envfile=$(uqui_env_file_path)
     if [[ -L "$envfile" ]]; then
         envfile=$(readlink -f -- "$envfile") || return 1
     fi
@@ -3241,12 +3241,12 @@ persist_fail2ban_preference() {
     temp=$(mktemp "${envfile}.XXXXXX") || return 1
     if [[ -e "$envfile" ]] && ! {
         cp -p -- "$envfile" "$temp" &&
-            awk '!/^[[:space:]]*(export[[:space:]]+)?XUI_ENABLE_FAIL2BAN=/' "$envfile" > "$temp"
+            awk '!/^[[:space:]]*(export[[:space:]]+)?UQUI_ENABLE_FAIL2BAN=/' "$envfile" > "$temp"
     }; then
         rm -f -- "$temp"
         return 1
     fi
-    if ! printf 'XUI_ENABLE_FAIL2BAN=%s\n' "$choice" >> "$temp" || ! mv -f -- "$temp" "$envfile"; then
+    if ! printf 'UQUI_ENABLE_FAIL2BAN=%s\n' "$choice" >> "$temp" || ! mv -f -- "$temp" "$envfile"; then
         rm -f -- "$temp"
         return 1
     fi
@@ -3285,7 +3285,7 @@ setup_fail2ban_for_lifecycle() {
         fail2ban-client status 3x-ipl > /dev/null 2>&1 || start_iplimit_jail
         return
     fi
-    XUI_ENABLE_FAIL2BAN=true setup_fail2ban_iplimit
+    UQUI_ENABLE_FAIL2BAN=true setup_fail2ban_iplimit
 }
 
 setup_fail2ban_iplimit() {
@@ -3447,7 +3447,7 @@ apply_iplimit_preference() {
         LOGE "Could not save the IP Limit preference."
         return 1
     }
-    export XUI_ENABLE_FAIL2BAN="$choice"
+    export UQUI_ENABLE_FAIL2BAN="$choice"
 }
 
 install_iplimit() {
@@ -3619,7 +3619,7 @@ EOF
     ssh_ports=$(grep -oP '^[[:space:]]*Port[[:space:]]+\K[0-9]+' /etc/ssh/sshd_config 2>/dev/null | paste -sd, -)
     [[ -z "${ssh_ports}" ]] && ssh_ports="22"
     local panel_port
-    panel_port=$(${xui_folder}/x-ui setting -show 2>/dev/null | grep -Eo 'port: .+' | awk '{print $2}')
+    panel_port=$(${uqui_folder}/uq-ui setting -show 2>/dev/null | grep -Eo 'port: .+' | awk '{print $2}')
     local exempt_ports="${ssh_ports}"
     [[ -n "${panel_port}" ]] && exempt_ports="${exempt_ports},${panel_port}"
 
@@ -3704,11 +3704,11 @@ SSH_port_forwarding() {
         prompt_server_ipv4 || return 1
     fi
 
-    local existing_webBasePath=$(${xui_folder}/x-ui setting -show | grep -Eo 'webBasePath: .+' | awk '{print $2}')
-    local existing_port=$(${xui_folder}/x-ui setting -show | grep -Eo 'port: .+' | awk '{print $2}')
-    local existing_listenIP=$(${xui_folder}/x-ui setting -getListen | grep -Eo 'listenIP: .+' | awk '{print $2}')
-    local existing_cert=$(${xui_folder}/x-ui setting -getCert | grep -Eo 'cert: .+' | awk '{print $2}')
-    local existing_key=$(${xui_folder}/x-ui setting -getCert | grep -Eo 'key: .+' | awk '{print $2}')
+    local existing_webBasePath=$(${uqui_folder}/uq-ui setting -show | grep -Eo 'webBasePath: .+' | awk '{print $2}')
+    local existing_port=$(${uqui_folder}/uq-ui setting -show | grep -Eo 'port: .+' | awk '{print $2}')
+    local existing_listenIP=$(${uqui_folder}/uq-ui setting -getListen | grep -Eo 'listenIP: .+' | awk '{print $2}')
+    local existing_cert=$(${uqui_folder}/uq-ui setting -getCert | grep -Eo 'cert: .+' | awk '{print $2}')
+    local existing_key=$(${uqui_folder}/uq-ui setting -getCert | grep -Eo 'key: .+' | awk '{print $2}')
 
     local config_listenIP=""
     local listen_choice=""
@@ -3750,7 +3750,7 @@ SSH_port_forwarding() {
                 [[ "$listen_choice" == "2" ]] && read -rp "Enter custom IP to listen on: " config_listenIP
 
                 local set_output set_status=0
-                set_output=$(${xui_folder}/x-ui setting -listenIP "${config_listenIP}" 2>&1) || set_status=$?
+                set_output=$(${uqui_folder}/uq-ui setting -listenIP "${config_listenIP}" 2>&1) || set_status=$?
                 # The CLI refuses an address this server does not have, or one an inbound holds.
                 if [[ "$set_status" != 0 ]] || ! grep -Fxq "listen ${config_listenIP} set successfully" <<< "${set_output}"; then
                     echo "${set_output}"
@@ -3773,7 +3773,7 @@ SSH_port_forwarding() {
             ;;
         2)
             local cleared clear_status=0
-            cleared=$(${xui_folder}/x-ui setting -listenIP 0.0.0.0 2>&1) || clear_status=$?
+            cleared=$(${uqui_folder}/uq-ui setting -listenIP 0.0.0.0 2>&1) || clear_status=$?
             # Listening on every address is refused when an inbound holds the panel's port on one.
             if [[ "$clear_status" == 0 ]] && grep -Fxq "listen 0.0.0.0 set successfully" <<< "${cleared}"; then
                 echo -e "${green}Listen IP has been cleared.${plain}"
@@ -3794,7 +3794,7 @@ SSH_port_forwarding() {
     esac
 }
 
-# PostgreSQL service management (for panels configured with XUI_DB_TYPE=postgres).
+# PostgreSQL service management (for panels configured with UQUI_DB_TYPE=postgres).
 
 postgresql_installed() {
     command -v pg_lsclusters > /dev/null 2>&1 || command -v psql > /dev/null 2>&1 || command -v postgres > /dev/null 2>&1
@@ -3990,7 +3990,7 @@ pg_ensure_hba_password_auth() {
     local tmp
     tmp=$(mktemp) || return 1
     {
-        echo "# Added by 3x-ui: allow password logins for the panel database."
+        echo "# Added by uq-ui: allow password logins for the panel database."
         echo "host    ${pg_db}    all    127.0.0.1/32    md5"
         echo "host    ${pg_db}    all    ::1/128         md5"
         cat "${hba_file}"
@@ -4060,14 +4060,14 @@ pg_el_install_pgdg_server() {
     return 1
 }
 
-# Installs a local PostgreSQL server and creates a dedicated xui user/database.
+# Installs a local PostgreSQL server and creates a dedicated uqui user/database.
 # Progress goes to stderr; on success the connection DSN is printed to stdout so
 # callers can capture it. Mirrors install_postgres_local() from install.sh, so the
 # panel can be set up without re-running the remote install script.
 pg_install_local() {
     local pg_user pg_pass pg_db pg_host pg_port
     pg_pass=$(gen_random_string 24)
-    pg_db="xui"
+    pg_db="uqui"
     pg_host="127.0.0.1"
     pg_port="5432"
 
@@ -4206,7 +4206,7 @@ pg_client_major() {
 # major version is at least $1 (e.g. 17); with no argument any installed version
 # is accepted. Falls back to the official PostgreSQL package repository when the
 # distribution one is too old. Restoring a panel backup made by a newer pg_dump
-# needs this:   x-ui pgclient <major>
+# needs this:   uq-ui pgclient <major>
 pg_upgrade_client() {
     local want="$1" have
     if [[ -n "$want" && ! "$want" =~ ^[0-9]+$ ]]; then
@@ -4294,16 +4294,16 @@ pg_upgrade_client() {
     return 0
 }
 
-# Writes XUI_DB_TYPE/XUI_DB_DSN into the service env file, preserving other entries.
+# Writes UQUI_DB_TYPE/UQUI_DB_DSN into the service env file, preserving other entries.
 pg_write_env() {
     local dsn="$1" envfile
-    envfile="$(xui_env_file_path)"
+    envfile="$(uqui_env_file_path)"
     command install -d -m 755 "$(dirname "$envfile")"
     touch "$envfile"
-    sed -i '/^XUI_DB_TYPE=/d; /^XUI_DB_DSN=/d' "$envfile"
+    sed -i '/^UQUI_DB_TYPE=/d; /^UQUI_DB_DSN=/d' "$envfile"
     {
-        echo "XUI_DB_TYPE=postgres"
-        echo "XUI_DB_DSN=${dsn}"
+        echo "UQUI_DB_TYPE=postgres"
+        echo "UQUI_DB_DSN=${dsn}"
     } >> "$envfile"
     chmod 600 "$envfile"
 }
@@ -4311,7 +4311,7 @@ pg_write_env() {
 pg_install_server_action() {
     if postgresql_installed; then
         LOGI "PostgreSQL already appears to be installed on this system."
-        confirm "Run setup anyway (ensures the xui database/user exist)?" "n" || return 0
+        confirm "Run setup anyway (ensures the uqui database/user exist)?" "n" || return 0
     fi
     LOGI "Installing PostgreSQL server and creating a dedicated user/database..."
     local dsn
@@ -4330,8 +4330,8 @@ pg_install_server_action() {
 
 # Copies the current SQLite data into PostgreSQL, then switches the panel over.
 migrate_to_postgres() {
-    if [[ ! -x "${xui_folder}/x-ui" ]]; then
-        LOGE "x-ui is not installed."
+    if [[ ! -x "${uqui_folder}/uq-ui" ]]; then
+        LOGE "uq-ui is not installed."
         return 1
     fi
     echo ""
@@ -4376,14 +4376,14 @@ migrate_to_postgres() {
 
     echo ""
     LOGI "Migrating data into PostgreSQL..."
-    if ! ${xui_folder}/x-ui migrate-db --dsn "$dsn"; then
+    if ! ${uqui_folder}/uq-ui migrate-db --dsn "$dsn"; then
         LOGE "Migration failed. The panel was NOT switched to PostgreSQL."
         start 0 > /dev/null 2>&1
         return 1
     fi
 
     pg_write_env "$dsn"
-    LOGI "Wrote database settings to $(xui_env_file_path) (XUI_DB_TYPE=postgres)."
+    LOGI "Wrote database settings to $(uqui_env_file_path) (UQUI_DB_TYPE=postgres)."
     LOGI "Restarting panel on PostgreSQL..."
     restart 0
     sleep 1
@@ -4396,21 +4396,21 @@ migrate_to_postgres() {
 
 pg_setup_auto_maintenance() {
     if [[ $EUID -ne 0 ]]; then
-        LOGE "Run this option as root (sudo x-ui)."
+        LOGE "Run this option as root (sudo uq-ui)."
         return 1
     fi
-    if [[ ! -x "${xui_folder}/x-ui" ]]; then
-        LOGE "x-ui is not installed at ${xui_folder}/x-ui."
+    if [[ ! -x "${uqui_folder}/uq-ui" ]]; then
+        LOGE "uq-ui is not installed at ${uqui_folder}/uq-ui."
         return 1
     fi
-    local setup_script="${xui_folder}/scripts/install-postgres-maintenance.sh"
+    local setup_script="${uqui_folder}/scripts/install-postgres-maintenance.sh"
     if [[ ! -f "$setup_script" ]]; then
         local self_dir
         self_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
         if [[ -f "${self_dir}/scripts/install-postgres-maintenance.sh" ]]; then
             setup_script="${self_dir}/scripts/install-postgres-maintenance.sh"
         else
-            LOGE "Maintenance setup script not found at ${setup_script}. Update x-ui first."
+            LOGE "Maintenance setup script not found at ${setup_script}. Update uq-ui first."
             return 1
         fi
     fi
@@ -4424,7 +4424,7 @@ pg_setup_auto_maintenance() {
     echo "  - Verifies the active local PostgreSQL target and restricted owner role"
     echo "  - Installs matching pg_repack (>=1.5.3) and pgstattuple from configured apt sources if missing"
     echo "  - Applies restricted owner-mode grants, data-directory helper, and minimal --x traversal ACLs"
-    echo "  - Enrolls the unprivileged xui-pg-maintenance runner, enables the 1-minute systemd timer,"
+    echo "  - Enrolls the unprivileged uqui-pg-maintenance runner, enables the 1-minute systemd timer,"
     echo "    verifies runner readiness, and enables automatic maintenance (preserving schedule, default 03:00)"
     echo -e "${yellow}No compaction is forced during setup; scheduled compaction runs only when thresholds are met.${plain}"
     echo ""
@@ -4441,7 +4441,7 @@ pg_setup_auto_maintenance() {
 }
 
 postgresql_menu() {
-    echo -e "${green}\t1.${plain} ${green}Install${plain} PostgreSQL (server + client + xui db)"
+    echo -e "${green}\t1.${plain} ${green}Install${plain} PostgreSQL (server + client + uqui db)"
     echo -e "${green}\t2.${plain} Migrate SQLite ${green}->${plain} PostgreSQL"
     echo -e "${green}\t3.${plain} Status (clusters & port 5432)"
     echo -e "${green}\t4.${plain} ${green}Start${plain} PostgreSQL"
@@ -4511,30 +4511,30 @@ postgresql_menu() {
 }
 
 # Convert between the panel's SQLite database and a portable .dump (SQL text)
-# file using the bundled x-ui binary. With no arguments it dumps the installed
+# file using the bundled uq-ui binary. With no arguments it dumps the installed
 # panel database; an optional second argument overrides the output path.
-#   x-ui migrateDB [file.db|file.dump] [output]
+#   uq-ui migrateDB [file.db|file.dump] [output]
 migrate_db() {
     local input="$1" output="$2"
-    local default_db="/etc/x-ui/x-ui.db"
-    local bin="${xui_folder}/x-ui"
+    local default_db="/etc/uq-ui/uq-ui.db"
+    local bin="${uqui_folder}/uq-ui"
 
     [[ -z "$input" ]] && input="$default_db"
 
     if [[ ! -x "$bin" ]]; then
-        LOGE "x-ui binary not found at ${bin}. Is the panel installed?"
+        LOGE "uq-ui binary not found at ${bin}. Is the panel installed?"
         return 1
     fi
 
     if ! "$bin" migrate-db -h 2>&1 | grep -q -- '-dump'; then
-        LOGE "This x-ui build does not support .db <-> .dump conversion yet."
-        LOGE "Update the panel first (x-ui update) to a version with 'migrate-db --dump/--restore'."
+        LOGE "This uq-ui build does not support .db <-> .dump conversion yet."
+        LOGE "Update the panel first (uq-ui update) to a version with 'migrate-db --dump/--restore'."
         return 1
     fi
 
     if [[ ! -f "$input" ]]; then
         LOGE "Input file not found: ${input}"
-        echo -e "Usage: ${green}x-ui migrateDB [file.db|file.dump] [output]${plain}"
+        echo -e "Usage: ${green}uq-ui migrateDB [file.db|file.dump] [output]${plain}"
         return 1
     fi
 
@@ -4571,8 +4571,8 @@ migrate_db() {
     else
         [[ -z "$output" ]] && output="${input%.*}.db"
         if [[ "$output" == "$default_db" ]] && check_status > /dev/null 2>&1; then
-            LOGE "Refusing to restore into the live database (${default_db}) while x-ui is running."
-            LOGE "Stop the panel first (x-ui stop) or choose a different output path."
+            LOGE "Refusing to restore into the live database (${default_db}) while uq-ui is running."
+            LOGE "Stop the panel first (uq-ui stop) or choose a different output path."
             return 1
         fi
         if [[ -f "$output" ]]; then
@@ -4594,7 +4594,7 @@ migrate_db() {
 # Interactive wrapper around migrate_db for the menu: prompts for the paths and
 # lets migrate_db auto-detect the direction.
 migrate_db_prompt() {
-    local default_db="/etc/x-ui/x-ui.db"
+    local default_db="/etc/uq-ui/uq-ui.db"
     local input output
     echo -e "Convert between a SQLite ${green}.db${plain} and a portable ${green}.dump${plain} (direction auto-detected)."
     read -rp "Input file [${default_db}]: " input
@@ -4605,34 +4605,34 @@ migrate_db_prompt() {
 
 show_usage() {
     echo -e "┌────────────────────────────────────────────────────────────────┐
-│  ${blue}x-ui control menu usages (subcommands):${plain}                       │
+│  ${blue}uq-ui control menu usages (subcommands):${plain}                       │
 │                                                                │
-│  ${blue}x-ui${plain}                       - Admin Management Script          │
-│  ${blue}x-ui start${plain}                 - Start                            │
-│  ${blue}x-ui stop${plain}                  - Stop                             │
-│  ${blue}x-ui restart${plain}               - Restart                          │
-|  ${blue}x-ui restart-xray${plain}          - Restart Xray                     │
-│  ${blue}x-ui status${plain}                - Current Status                   │
-│  ${blue}x-ui settings${plain}              - Current Settings                 │
-│  ${blue}x-ui enable${plain}                - Enable Autostart on OS Startup   │
-│  ${blue}x-ui disable${plain}               - Disable Autostart on OS Startup  │
-│  ${blue}x-ui log${plain}                   - Check logs                       │
-│  ${blue}x-ui banlog${plain}                - Check Fail2ban ban logs          │
-│  ${blue}x-ui update${plain}                - Update                           │
-│  ${blue}x-ui update-dev${plain}            - Update to Dev channel (latest)   │
-│  ${blue}x-ui update-all-geofiles${plain}   - Update all geo files             │
-│  ${blue}x-ui migrateDB [file]${plain}      - Convert .db <-> .dump (SQLite)   │
-│  ${blue}x-ui pgclient [ver]${plain}        - Upgrade pg_dump/pg_restore tools │
-│  ${blue}x-ui legacy${plain}                - Legacy version                   │
-│  ${blue}x-ui install${plain}               - Install                          │
-│  ${blue}x-ui uninstall${plain}             - Uninstall                        │
+│  ${blue}uq-ui${plain}                       - Admin Management Script          │
+│  ${blue}uq-ui start${plain}                 - Start                            │
+│  ${blue}uq-ui stop${plain}                  - Stop                             │
+│  ${blue}uq-ui restart${plain}               - Restart                          │
+|  ${blue}uq-ui restart-xray${plain}          - Restart Xray                     │
+│  ${blue}uq-ui status${plain}                - Current Status                   │
+│  ${blue}uq-ui settings${plain}              - Current Settings                 │
+│  ${blue}uq-ui enable${plain}                - Enable Autostart on OS Startup   │
+│  ${blue}uq-ui disable${plain}               - Disable Autostart on OS Startup  │
+│  ${blue}uq-ui log${plain}                   - Check logs                       │
+│  ${blue}uq-ui banlog${plain}                - Check Fail2ban ban logs          │
+│  ${blue}uq-ui update${plain}                - Update                           │
+│  ${blue}uq-ui update-dev${plain}            - Update to Dev channel (latest)   │
+│  ${blue}uq-ui update-all-geofiles${plain}   - Update all geo files             │
+│  ${blue}uq-ui migrateDB [file]${plain}      - Convert .db <-> .dump (SQLite)   │
+│  ${blue}uq-ui pgclient [ver]${plain}        - Upgrade pg_dump/pg_restore tools │
+│  ${blue}uq-ui legacy${plain}                - Legacy version                   │
+│  ${blue}uq-ui install${plain}               - Install                          │
+│  ${blue}uq-ui uninstall${plain}             - Uninstall                        │
 └────────────────────────────────────────────────────────────────┘"
 }
 
 show_menu() {
     echo -e "
 ╔────────────────────────────────────────────────╗
-│  ${green}3X-UI Panel Management Script${plain}                │
+│  ${green}UQ-UI Panel Management Script${plain}                │
 │  ${green}0.${plain} Exit Script                               │
 │────────────────────────────────────────────────│
 │  ${green}1.${plain} Install                                   │

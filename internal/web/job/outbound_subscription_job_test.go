@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/global"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/websocket"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/global"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/websocket"
 )
 
 type outboundSubJobWebServer struct {
@@ -31,7 +31,7 @@ const (
 // Issue #7437: the pending-restart flag and the outbounds invalidate may only be
 // signalled when at least one subscription's fetched content changed.
 func TestOutboundSubscriptionJobQueuesRestartOnlyWhenContentChanges(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	db := database.GetDB()
 
 	var rotating atomic.Bool

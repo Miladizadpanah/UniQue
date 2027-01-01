@@ -9,9 +9,9 @@ import (
 	"github.com/xtls/xray-core/app/proxyman/inbound"
 	"github.com/xtls/xray-core/core"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // localRuntimeOnCore wires the panel's own runtime deps to an in-process core, whose

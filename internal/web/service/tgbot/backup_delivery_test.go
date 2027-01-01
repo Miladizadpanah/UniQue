@@ -9,8 +9,8 @@ import (
 
 	"github.com/mymmrac/telego"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 const (
@@ -22,9 +22,9 @@ const (
 func backupFixture(t *testing.T) (*Tgbot, func() []apiCall) {
 	t.Helper()
 	_, calls := newScreenTgbot(t, false)
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
 	binFolder := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", binFolder)
+	t.Setenv("UQUI_BIN_FOLDER", binFolder)
 	if err := os.WriteFile(filepath.Join(binFolder, "config.json"), []byte(testXrayConfig), 0o600); err != nil {
 		t.Fatal(err)
 	}

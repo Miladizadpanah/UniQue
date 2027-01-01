@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/common"
 
 	xnet "github.com/xtls/xray-core/common/net"
 )

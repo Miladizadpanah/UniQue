@@ -15,7 +15,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const testBasePath = "/xui/"
+const testBasePath = "/uqui/"
 
 // toolCase drives one tool through MCP and names the API request it must send.
 // wantBody, when set, is compared as JSON with the forwarded request body.

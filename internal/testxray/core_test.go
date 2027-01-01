@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/testxray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testxray"
 )
 
 // Catches a stand-in core that is built into TempDir and never removed (27 MB per test

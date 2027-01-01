@@ -28,7 +28,7 @@ vi.mock('@/utils', async (importOriginal) => {
   return { ...original, HttpUtil: { get, post: vi.fn().mockResolvedValue({ success: false }) } };
 });
 
-const key = '3x-ui:overview-range:/test/';
+const key = 'uq-ui:overview-range:/test/';
 const rangeControl = () => screen.getByRole('combobox', { name: 'Time range' });
 const historyRequests = () =>
   get.mock.calls
@@ -36,7 +36,7 @@ const historyRequests = () =>
     .filter((path) => /\/(overviewHistory|history)\//.test(path));
 
 beforeEach(() => {
-  vi.stubGlobal('X_UI_BASE_PATH', '/test/');
+  vi.stubGlobal('UQ_UI_BASE_PATH', '/test/');
   window.localStorage.clear();
   get.mockReset();
   chart.mockClear();
@@ -97,7 +97,7 @@ it('restores a saved range on mount without querying the default history window'
 
 it.each([null, '2', '90', 'bad'])('uses the live range for %s', async (saved) => {
   if (saved !== null) window.localStorage.setItem(key, saved);
-  window.localStorage.setItem('3x-ui:overview-range:/another-panel/', '720');
+  window.localStorage.setItem('uq-ui:overview-range:/another-panel/', '720');
   renderWithProviders(<IndexPage />);
   expect(rangeControl()).toBeTruthy();
   await waitFor(() => expect(historyRequests()).toContain('/panel/api/server/history/cpu/2'));

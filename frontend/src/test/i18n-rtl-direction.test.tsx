@@ -28,7 +28,7 @@ describe('direction of RTL translations', () => {
     expect(t('pages.clients.hostRuleDisabled', { label: 'cdn' })).toBe('\u200fcdn (غیرفعال)');
   });
 
-  // Between Persian words a leading @ or / jumped to the far side: "BotFather@", "etc/x-ui/".
+  // Between Persian words a leading @ or / jumped to the far side: "BotFather@", "etc/uq-ui/".
   it('keeps a handle, command, path or chat ID in its own order', async () => {
     const t = await translator('fa-IR');
 
@@ -36,7 +36,7 @@ describe('direction of RTL translations', () => {
       'توکن را می‌توانید از \u2066@BotFather\u2069 دریافت کنید.',
     );
     expect(t('pages.settings.subThemeDirDesc')).toContain(
-      '(مثلاً \u2066/etc/3x-ui/sub_templates/my-theme/\u2069)',
+      '(مثلاً \u2066/etc/uq-ui/sub_templates/my-theme/\u2069)',
     );
     expect(t('pages.settings.telegramChatIdDesc')).toContain(
       "'\u2066:topicId\u2069' را اضافه کنید، مثلاً \u2066-1001234567890:42\u2069",

@@ -9,7 +9,7 @@ import (
 // The real test is the gate before every switch: it must pass on a site REALITY works with
 // and fail when the target is unreachable. Needs an xray binary and internet:
 //
-//	XRAY_E2E_BINARY=/usr/local/x-ui/bin/xray-linux-amd64 go test ./internal/web/service -run TestRealityRealTestAgainstRealXray
+//	XRAY_E2E_BINARY=/usr/local/uq-ui/bin/xray-linux-amd64 go test ./internal/web/service -run TestRealityRealTestAgainstRealXray
 func TestRealityRealTestAgainstRealXray(t *testing.T) {
 	bin := os.Getenv("XRAY_E2E_BINARY")
 	if bin == "" {

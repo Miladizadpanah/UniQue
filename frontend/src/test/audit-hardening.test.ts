@@ -226,7 +226,7 @@ describe('audit hardening — #37.1 numeric routing rule port coercion', () => {
 describe('audit hardening — #38.2 CSRF 403 refresh coalescing & meta tag sync', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-    delete window.X_UI_BASE_PATH;
+    delete window.UQ_UI_BASE_PATH;
   });
 
   it('coalesces concurrent 403 CSRF refreshes and updates the meta tag', async () => {
@@ -240,7 +240,7 @@ describe('audit hardening — #38.2 CSRF 403 refresh coalescing & meta tag sync'
     vi.stubGlobal('document', {
       querySelector: (sel: string) => (sel === 'meta[name="csrf-token"]' ? metaEl : null),
     });
-    window.X_UI_BASE_PATH = ORIGIN;
+    window.UQ_UI_BASE_PATH = ORIGIN;
     setupHttp();
 
     let csrfFetches = 0;

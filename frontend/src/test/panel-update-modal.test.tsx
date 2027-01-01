@@ -54,7 +54,7 @@ describe('panel update modal', () => {
 
     expect(
       screen.getByText(
-        'This will update 3X-UI itself to the latest release and restart the panel service.',
+        'This will update UQ-UI itself to the latest release and restart the panel service.',
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/cannot update itself in place/i)).toBeNull();
@@ -93,7 +93,7 @@ describe('panel update modal', () => {
 
     expect(
       screen.getByText(
-        'This will update 3X-UI itself to the latest release and restart the panel service.',
+        'This will update UQ-UI itself to the latest release and restart the panel service.',
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/cannot update itself in place/i)).toBeNull();
@@ -172,7 +172,7 @@ describe('panel update modal', () => {
       ).toBeTruthy();
       expect(
         screen.queryByText(
-          'This will update 3X-UI itself to the latest release and restart the panel service.',
+          'This will update UQ-UI itself to the latest release and restart the panel service.',
         ),
       ).toBeNull();
 

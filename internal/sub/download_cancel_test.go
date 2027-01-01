@@ -15,8 +15,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
 )
 
 func blockQueriesOnTable(t *testing.T, table string, want int, entered chan struct{}, release <-chan struct{}, respectContext bool) {
@@ -68,7 +68,7 @@ func waitForActiveRenders(t *testing.T, srv *Server, want int) {
 }
 
 func TestServerRenderSubscriptionDownload_CancelsBlockedSettingsRead(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	seedDownloadClient(t, "sub-cancel-settings", "cancel-settings@e", 0)
 	srv, _ := startTestSubServer(t, nil)
 
@@ -103,7 +103,7 @@ func TestServerRenderSubscriptionDownload_CancelsBlockedSettingsRead(t *testing.
 }
 
 func TestServerRenderSubscriptionDownload_StopCancelsBlockedRead(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	seedDownloadClient(t, "sub-stop-cancel", "stop-cancel@e", 0)
 	srv, port := startTestSubServer(t, nil)
 
@@ -157,7 +157,7 @@ func TestServerRenderSubscriptionDownload_StopCancelsBlockedRead(t *testing.T) {
 }
 
 func TestServerRenderSubscriptionDownload_StopDrainDeadlineIsTruthful(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	seedDownloadClient(t, "sub-stop-timeout", "stop-timeout@e", 0)
 	srv, port := startTestSubServer(t, nil)
 
@@ -235,7 +235,7 @@ func TestServerRenderSubscriptionDownload_StopDrainDeadlineIsTruthful(t *testing
 }
 
 func TestServerRenderSubscriptionDownload_StopDrainsHTTPAndInternalOverlap(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	seedDownloadClient(t, "sub-overlap", "overlap@e", 0)
 	srv, port := startTestSubServer(t, nil)
 
@@ -299,7 +299,7 @@ func TestServerRenderSubscriptionDownload_StopDrainsHTTPAndInternalOverlap(t *te
 }
 
 func TestServerRenderSubscriptionDownload_CancelsBlockedInboundRead(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	seedDownloadClient(t, "sub-cancel-inbounds", "cancel-inbounds@e", 0)
 	srv, _ := startTestSubServer(t, nil)
 

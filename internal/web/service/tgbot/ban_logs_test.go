@@ -13,14 +13,14 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func TestSendBanLogsFile(t *testing.T) {
 	const (
-		previous = "3xipl-banned.prev.log"
-		current  = "3xipl-banned.log"
+		previous = "uqipl-banned.prev.log"
+		current  = "uqipl-banned.log"
 	)
 	for _, tt := range []struct {
 		name        string
@@ -46,16 +46,16 @@ func TestSendBanLogsFile(t *testing.T) {
 		{name: "only current upload fails", files: map[string]string{current: "today\n"}, failUpload: current, wantFiles: []string{current}, wantWarning: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+			t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 			localizeWithRealBundle(t)
 			for name, contents := range tt.files {
-				if err := os.WriteFile(filepath.Join(os.Getenv("XUI_LOG_FOLDER"), name), []byte(contents), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(os.Getenv("UQUI_LOG_FOLDER"), name), []byte(contents), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
 			// A directory is deterministically unreadable as a document, even as root.
 			if tt.directory != "" {
-				if err := os.Mkdir(filepath.Join(os.Getenv("XUI_LOG_FOLDER"), tt.directory), 0o700); err != nil {
+				if err := os.Mkdir(filepath.Join(os.Getenv("UQUI_LOG_FOLDER"), tt.directory), 0o700); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -192,7 +192,7 @@ func TestSendBanLogsFile(t *testing.T) {
 				}
 			}
 			for name, contents := range tt.files {
-				path := filepath.Join(os.Getenv("XUI_LOG_FOLDER"), name)
+				path := filepath.Join(os.Getenv("UQUI_LOG_FOLDER"), name)
 				body, err := os.ReadFile(path)
 				if err != nil || string(body) != contents {
 					t.Errorf("log %q changed: contents = %q, error = %v", name, body, err)
@@ -207,7 +207,7 @@ func TestSendBanLogsFile(t *testing.T) {
 }
 
 func TestSendBanLogsFileWithoutBot(t *testing.T) {
-	t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+	t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 	path := xray.GetIPLimitBannedLogPath()
 	if err := os.WriteFile(path, []byte("today\n"), 0o600); err != nil {
 		t.Fatal(err)

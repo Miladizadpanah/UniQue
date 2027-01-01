@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package wirecodec.nodepb.v1;
 
-option go_package = "github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec/nodepb";
+option go_package = "github.com/Miladizadpanah/UniQue/v3/internal/util/wirecodec/nodepb";
 
 // Common containers preserving nil vs empty semantics where significant.
 message StringList {

@@ -1,4 +1,4 @@
-// Package version compares 3x-ui release versions ("v3.8.0" or "3.8.0") and dev commits.
+// Package version compares uq-ui release versions ("v3.8.0" or "3.8.0") and dev commits.
 package version
 
 import (

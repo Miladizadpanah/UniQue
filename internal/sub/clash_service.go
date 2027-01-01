@@ -15,11 +15,11 @@ import (
 	"github.com/goccy/go-json"
 	yaml "github.com/goccy/go-yaml"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/amneziawg"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
-	wgutil "github.com/mhsanaei/3x-ui/v3/internal/util/wireguard"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/amneziawg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/common"
+	wgutil "github.com/Miladizadpanah/UniQue/v3/internal/util/wireguard"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 type SubClashService struct {
@@ -1152,7 +1152,7 @@ func (s *SubClashService) buildAmneziaWGProxy(subReq *SubService, inbound *model
 	return proxy
 }
 
-// buildXhttpClashOpts converts xhttpSettings from 3x-ui's camelCase JSON
+// buildXhttpClashOpts converts xhttpSettings from uq-ui's camelCase JSON
 // storage into the kebab-case map that Mihomo expects under xhttp-opts.
 //
 // Only client-relevant fields are included (allowlist approach).

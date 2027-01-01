@@ -13,13 +13,13 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testxray"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/entity"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testxray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/entity"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // The heartbeat persists the held-back cause a node reports in its status,
@@ -32,8 +32,8 @@ func TestNodeHeartbeatPersistsHeldBackXrayError(t *testing.T) {
 	db := database.GetDB()
 
 	binDir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", binDir)
-	t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+	t.Setenv("UQUI_BIN_FOLDER", binDir)
+	t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 	if err := os.WriteFile(xray.GetBinaryPath(), []byte(testxray.CoreScript("26.11.9", true)), 0o755); err != nil {
 		t.Fatal(err)
 	}

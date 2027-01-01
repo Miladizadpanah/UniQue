@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 // The core reads "users" as well as the older names. The panel reads only those, so an HTTP proxy

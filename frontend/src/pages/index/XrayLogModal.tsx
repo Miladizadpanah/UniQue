@@ -145,7 +145,7 @@ export default function XrayLogModal({ open, onClose }: XrayLogModalProps) {
 
   function download() {
     if (!Array.isArray(logs) || logs.length === 0) {
-      FileManager.downloadTextFile('', 'x-ui.log');
+      FileManager.downloadTextFile('', 'uq-ui.log');
       return;
     }
     const lines = logs
@@ -161,7 +161,7 @@ export default function XrayLogModal({ open, onClose }: XrayLogModalProps) {
         }
       })
       .join('\n');
-    FileManager.downloadTextFile(lines, 'x-ui.log');
+    FileManager.downloadTextFile(lines, 'uq-ui.log');
   }
 
   return (

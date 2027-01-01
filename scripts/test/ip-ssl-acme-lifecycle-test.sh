@@ -102,7 +102,7 @@ WRAPPER
     cmp "$temp/good.key" "$managed/privkey.pem"
     cmp "$temp/account.conf" "$acme_home/account.conf"
     cmp "$temp/invalid.fullchain" "$legacy/fullchain.pem"
-    state="$managed/.xui-ip-ssl"
+    state="$managed/.uqui-ip-ssl"
     entry="$state/current/acme/${ipv4}_ecc"
     grep -Fxq "Le_RealKeyPath='staging/privkey.pem'" "$entry/$ipv4.conf"
     seed_order "$entry" invalid

@@ -1,4 +1,4 @@
-// Package service provides business logic services for the 3x-ui web panel,
+// Package service provides business logic services for the uq-ui web panel,
 // including inbound/outbound management, user administration, settings, and Xray integration.
 package service
 
@@ -19,21 +19,21 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/amneziawg"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/inboundmove"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/mtproto"
-	"github.com/mhsanaei/3x-ui/v3/internal/tuic"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/maskcompat"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/netsafe"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/streamcompat"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec"
-	wgutil "github.com/mhsanaei/3x-ui/v3/internal/util/wireguard"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/amneziawg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/inboundmove"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/mtproto"
+	"github.com/Miladizadpanah/UniQue/v3/internal/tuic"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/common"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/maskcompat"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/netsafe"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/streamcompat"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/wirecodec"
+	wgutil "github.com/Miladizadpanah/UniQue/v3/internal/util/wireguard"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"

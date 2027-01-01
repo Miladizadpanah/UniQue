@@ -17,12 +17,12 @@ import (
 	"google.golang.org/grpc/status"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
-	panelruntime "github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/json_util"
+	panelruntime "github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 const testedTargetedCutoffDigest = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
@@ -152,8 +152,8 @@ func setupCutoffFixture(t *testing.T, specs []cutoffInboundSpec) *cutoffFixture 
 	if err := (&SettingService{}).saveSetting(restartOnDepletedKey, "true"); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("XUI_BIN_FOLDER", t.TempDir())
-	t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+	t.Setenv("UQUI_BIN_FOLDER", t.TempDir())
+	t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 	if err := writeFakeCutoffCore(); err != nil {
 		t.Fatal(err)
 	}

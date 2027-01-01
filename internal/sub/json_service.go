@@ -11,16 +11,16 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/link"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/maskcompat"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/outboundcompat"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/random"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/streamcompat"
-	wgutil "github.com/mhsanaei/3x-ui/v3/internal/util/wireguard"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/json_util"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/link"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/maskcompat"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/outboundcompat"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/random"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/streamcompat"
+	wgutil "github.com/Miladizadpanah/UniQue/v3/internal/util/wireguard"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 //go:embed default.json

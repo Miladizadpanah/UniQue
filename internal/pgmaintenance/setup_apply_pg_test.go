@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
 )
 
 type fakeTimerController struct {
@@ -83,9 +83,9 @@ func (f *fakeTimerController) DaemonReload(_ context.Context) error {
 func writeTestBundleSources(t *testing.T, version string) (panelBin, serviceSrc, timerSrc string) {
 	t.Helper()
 	srcDir := t.TempDir()
-	panelBin = filepath.Join(srcDir, "x-ui")
-	serviceSrc = filepath.Join(srcDir, "3x-ui-pg-maintenance.service")
-	timerSrc = filepath.Join(srcDir, "3x-ui-pg-maintenance.timer")
+	panelBin = filepath.Join(srcDir, "uq-ui")
+	serviceSrc = filepath.Join(srcDir, "uq-ui-pg-maintenance.service")
+	timerSrc = filepath.Join(srcDir, "uq-ui-pg-maintenance.timer")
 	if err := os.WriteFile(panelBin, []byte("#!/bin/sh\necho runner-"+version+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestApplySetupContinuousCoordinationAndRollback(t *testing.T) {
 	}
 
 	unitDir := filepath.Join(t.TempDir(), "systemd")
-	runnerBin := filepath.Join(t.TempDir(), "libexec", "3x-ui-pg-maintenance")
+	runnerBin := filepath.Join(t.TempDir(), "libexec", "uq-ui-pg-maintenance")
 	panelV1, svcV1, timerV1 := writeTestBundleSources(t, "v1")
 	panelV2, svcV2, timerV2 := writeTestBundleSources(t, "v2")
 
@@ -377,7 +377,7 @@ func TestApplySetupContinuousCoordinationAndRollback(t *testing.T) {
 			if err != nil || !strings.Contains(string(runnerBytes), "runner-v1") {
 				t.Fatalf("step %s did not restore runner v1: %q, %v", failStep, string(runnerBytes), err)
 			}
-			svcBytes, err := os.ReadFile(filepath.Join(unitDir, "3x-ui-pg-maintenance.service"))
+			svcBytes, err := os.ReadFile(filepath.Join(unitDir, "uq-ui-pg-maintenance.service"))
 			if err != nil || !strings.Contains(string(svcBytes), "svc-v1") {
 				t.Fatalf("step %s did not restore service v1: %q, %v", failStep, string(svcBytes), err)
 			}
@@ -420,8 +420,8 @@ func TestApplySetupContinuousCoordinationAndRollback(t *testing.T) {
 		wantContains string
 		wantMode     os.FileMode
 	}{
-		{step: "publish_runner", backupDir: filepath.Dir(runnerBin), backupGlob: ".3x-ui-pg-maintenance.bak.*", wantContains: "runner-v1", wantMode: 0o755},
-		{step: "publish_env", backupDir: stateDir, backupGlob: ".runner.env.bak.*", wantContains: "XUI_PG_MAINTENANCE_DATA_DIR=", wantMode: 0o640},
+		{step: "publish_runner", backupDir: filepath.Dir(runnerBin), backupGlob: ".uq-ui-pg-maintenance.bak.*", wantContains: "runner-v1", wantMode: 0o755},
+		{step: "publish_env", backupDir: stateDir, backupGlob: ".runner.env.bak.*", wantContains: "UQUI_PG_MAINTENANCE_DATA_DIR=", wantMode: 0o640},
 		{step: "publish_state", backupDir: stateDir, backupGlob: ".state.json.bak.*", wantContains: `"completed_verified"`, wantMode: 0o640},
 	} {
 		t.Run("incomplete_rollback_retains_backup_"+tc.step, func(t *testing.T) {
@@ -540,7 +540,7 @@ func TestApplySetupContinuousCoordinationAndRollback(t *testing.T) {
 		if !strings.Contains(se.Guidance, "failed to verify") || !errors.Is(err, disableFailTimer.failDisable) {
 			t.Fatalf("guidance falsely claimed timer disabled or dropped disableErr: guidance=%q err=%v", se.Guidance, err)
 		}
-		if matches, _ := filepath.Glob(filepath.Join(filepath.Dir(runnerBin), ".3x-ui-pg-maintenance.bak.*")); len(matches) > 0 {
+		if matches, _ := filepath.Glob(filepath.Join(filepath.Dir(runnerBin), ".uq-ui-pg-maintenance.bak.*")); len(matches) > 0 {
 			for _, m := range matches {
 				_ = os.Remove(m)
 			}
@@ -601,7 +601,7 @@ func TestApplySetupContinuousCoordinationAndRollback(t *testing.T) {
 		}
 		// Clean up retained backups from Case A before Case B.
 		for _, pat := range []string{
-			filepath.Join(filepath.Dir(runnerBin), ".3x-ui-pg-maintenance.bak.*"),
+			filepath.Join(filepath.Dir(runnerBin), ".uq-ui-pg-maintenance.bak.*"),
 			filepath.Join(stateDir, ".*.bak.*"),
 			filepath.Join(unitDir, ".*.bak.*"),
 		} {
@@ -733,7 +733,7 @@ func TestApplySetupContinuousCoordinationAndRollback(t *testing.T) {
 			t.Fatal(err)
 		}
 		freshUnitDir := filepath.Join(t.TempDir(), "systemd")
-		freshRunner := filepath.Join(t.TempDir(), "libexec", "3x-ui-pg-maintenance")
+		freshRunner := filepath.Join(t.TempDir(), "libexec", "uq-ui-pg-maintenance")
 		_, err = ApplySetup(ctx, ApplySetupRequest{
 			PanelDSN:        panelDSN,
 			MaintainDSN:     panelDSN,
@@ -811,23 +811,23 @@ func (c fileTimerController) DisableAndStopTimer(_ context.Context) error {
 func (c fileTimerController) DaemonReload(_ context.Context) error { return nil }
 
 func TestApplySetupCrashHelper(t *testing.T) {
-	if os.Getenv("XUI_TEST_APPLY_CRASH_HELPER") != "1" {
+	if os.Getenv("UQUI_TEST_APPLY_CRASH_HELPER") != "1" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	panelDSN := os.Getenv("XUI_TEST_CRASH_DSN")
-	dataDir := os.Getenv("XUI_TEST_CRASH_DATADIR")
-	fakeRepack := os.Getenv("XUI_TEST_CRASH_REPACK")
-	sysID := os.Getenv("XUI_TEST_CRASH_SYSID")
+	panelDSN := os.Getenv("UQUI_TEST_CRASH_DSN")
+	dataDir := os.Getenv("UQUI_TEST_CRASH_DATADIR")
+	fakeRepack := os.Getenv("UQUI_TEST_CRASH_REPACK")
+	sysID := os.Getenv("UQUI_TEST_CRASH_SYSID")
 	stateDir := os.Getenv(StateDirEnv)
-	runnerBin := os.Getenv("XUI_TEST_CRASH_RUNNER")
-	unitDir := os.Getenv("XUI_TEST_CRASH_UNITDIR")
-	panelBin := os.Getenv("XUI_TEST_CRASH_PANELBIN")
-	svcSrc := os.Getenv("XUI_TEST_CRASH_SVCSRC")
-	timerSrc := os.Getenv("XUI_TEST_CRASH_TIMERSRC")
-	timerFile := os.Getenv("XUI_TEST_CRASH_TIMERFILE")
-	readyFile := os.Getenv("XUI_TEST_CRASH_READYFILE")
+	runnerBin := os.Getenv("UQUI_TEST_CRASH_RUNNER")
+	unitDir := os.Getenv("UQUI_TEST_CRASH_UNITDIR")
+	panelBin := os.Getenv("UQUI_TEST_CRASH_PANELBIN")
+	svcSrc := os.Getenv("UQUI_TEST_CRASH_SVCSRC")
+	timerSrc := os.Getenv("UQUI_TEST_CRASH_TIMERSRC")
+	timerFile := os.Getenv("UQUI_TEST_CRASH_TIMERFILE")
+	readyFile := os.Getenv("UQUI_TEST_CRASH_READYFILE")
 
 	_, err := ApplySetup(ctx, ApplySetupRequest{
 		PanelDSN:    panelDSN,
@@ -896,7 +896,7 @@ func TestApplySetupAbruptKillFailClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	unitDir := filepath.Join(t.TempDir(), "systemd")
-	runnerBin := filepath.Join(t.TempDir(), "libexec", "3x-ui-pg-maintenance")
+	runnerBin := filepath.Join(t.TempDir(), "libexec", "uq-ui-pg-maintenance")
 	panelV1, svcV1, timerV1 := writeTestBundleSources(t, "v1")
 	panelV2, svcV2, timerV2 := writeTestBundleSources(t, "v2")
 	timerFile := filepath.Join(t.TempDir(), "timer-state.json")
@@ -964,19 +964,19 @@ func TestApplySetupAbruptKillFailClosed(t *testing.T) {
 	readyFile := filepath.Join(t.TempDir(), "ready")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestApplySetupCrashHelper$")
 	cmd.Env = append(os.Environ(),
-		"XUI_TEST_APPLY_CRASH_HELPER=1",
-		"XUI_TEST_CRASH_DSN="+panelDSN,
-		"XUI_TEST_CRASH_DATADIR="+dataDir,
-		"XUI_TEST_CRASH_REPACK="+fakeRepack,
-		"XUI_TEST_CRASH_SYSID="+sysID,
+		"UQUI_TEST_APPLY_CRASH_HELPER=1",
+		"UQUI_TEST_CRASH_DSN="+panelDSN,
+		"UQUI_TEST_CRASH_DATADIR="+dataDir,
+		"UQUI_TEST_CRASH_REPACK="+fakeRepack,
+		"UQUI_TEST_CRASH_SYSID="+sysID,
 		StateDirEnv+"="+stateDir,
-		"XUI_TEST_CRASH_RUNNER="+runnerBin,
-		"XUI_TEST_CRASH_UNITDIR="+unitDir,
-		"XUI_TEST_CRASH_PANELBIN="+panelV2,
-		"XUI_TEST_CRASH_SVCSRC="+svcV2,
-		"XUI_TEST_CRASH_TIMERSRC="+timerV2,
-		"XUI_TEST_CRASH_TIMERFILE="+timerFile,
-		"XUI_TEST_CRASH_READYFILE="+readyFile,
+		"UQUI_TEST_CRASH_RUNNER="+runnerBin,
+		"UQUI_TEST_CRASH_UNITDIR="+unitDir,
+		"UQUI_TEST_CRASH_PANELBIN="+panelV2,
+		"UQUI_TEST_CRASH_SVCSRC="+svcV2,
+		"UQUI_TEST_CRASH_TIMERSRC="+timerV2,
+		"UQUI_TEST_CRASH_TIMERFILE="+timerFile,
+		"UQUI_TEST_CRASH_READYFILE="+readyFile,
 	)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start crash helper: %v", err)
@@ -1013,15 +1013,15 @@ func TestApplySetupAbruptKillFailClosed(t *testing.T) {
 	if err := WithVerifiedEnrollment(ctx, panelDSN, "", func() error { return nil }); err == nil || !strings.Contains(err.Error(), "publication is incomplete") {
 		t.Fatalf("activation accepted incomplete publication: %v", err)
 	}
-	envPath := filepath.Join(t.TempDir(), "x-ui")
-	if err := os.WriteFile(envPath, []byte("XUI_DB_TYPE=postgres\nXUI_DB_DSN="+panelDSN+"\n"), 0o600); err != nil {
+	envPath := filepath.Join(t.TempDir(), "uq-ui")
+	if err := os.WriteFile(envPath, []byte("UQUI_DB_TYPE=postgres\nUQUI_DB_DSN="+panelDSN+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	hostSt := InspectHostStatus(ctx, envPath)
 	if hostSt.PreflightOK || hostSt.PreflightReason != "setup_publication_incomplete" || hostSt.EnrollmentHealthy || hostSt.PanelStatus == StatusReady {
 		t.Fatalf("status did not report incomplete publication: %+v", hostSt)
 	}
-	runnerBaks, _ := filepath.Glob(filepath.Join(filepath.Dir(runnerBin), ".3x-ui-pg-maintenance.bak.*"))
+	runnerBaks, _ := filepath.Glob(filepath.Join(filepath.Dir(runnerBin), ".uq-ui-pg-maintenance.bak.*"))
 	if len(runnerBaks) == 0 {
 		t.Fatal("v1 runner backup missing after abrupt kill")
 	}

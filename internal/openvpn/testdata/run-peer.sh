@@ -80,7 +80,7 @@ if ! grep -q 'Initialization Sequence Completed' server.log; then
   cat server.log >&2
   exit 1
 fi
-if ! runuser -u "$OPENVPN_TEST_USER" -- env XUI_OPENVPN_E2E_PROFILE="$workspace/client.ovpn" \
+if ! runuser -u "$OPENVPN_TEST_USER" -- env UQUI_OPENVPN_E2E_PROFILE="$workspace/client.ovpn" \
   XRAY_E2E_BINARY="$XRAY_E2E_BINARY" "$OPENVPN_TEST_RUNNER" -test.run '^TestOpenVPNRealPeer$' -test.v; then
   tail -30 server.log >&2
   exit 1

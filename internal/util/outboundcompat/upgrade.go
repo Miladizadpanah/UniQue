@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/util/streamcompat"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/streamcompat"
 )
 
 // Upgrade applies every rewrite one outbound needs before the pinned core may load it.

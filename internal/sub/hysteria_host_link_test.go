@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 // A Host in front of a Hysteria2 inbound can have its own certificate, hop range and obfuscation;

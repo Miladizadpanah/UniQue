@@ -11,9 +11,9 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
 )
 
 type lifecycleBenchMetrics struct {
@@ -100,7 +100,7 @@ func (t *lifecycleBenchTx) Commit() error {
 }
 
 func BenchmarkInboundTrafficLifecycleEdit(b *testing.B) {
-	if os.Getenv("XUI_DB_TYPE") != "postgres" || os.Getenv("XUI_DB_DSN") == "" {
+	if os.Getenv("UQUI_DB_TYPE") != "postgres" || os.Getenv("UQUI_DB_DSN") == "" {
 		b.Skip("requires a dedicated disposable PostgreSQL server for WAL measurement")
 	}
 	for _, size := range []int{1000, 10000, 20000} {

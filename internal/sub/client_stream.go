@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/util/maskcompat"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/maskcompat"
 )
 
 // streamTransport is one xray-core transport in this package's spelling, with the

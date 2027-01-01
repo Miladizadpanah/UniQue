@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
 
 	"github.com/mymmrac/telego"
 )
@@ -12,7 +12,7 @@ import (
 // Regression test: keying the add-client wizard by chat alone left the two
 // admins of a group chat filling in one client between them.
 func TestAddClientDraftIsPerAdminInGroupChat(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	seedRealityInbound(t, "seed-1", "one", 4460)
 	seedRealityInbound(t, "seed-2", "two", 4461)
 

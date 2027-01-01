@@ -19,12 +19,12 @@ function openApiTokenTab(mcpEnable: boolean) {
 
 describe('MCP endpoint in the API Token tab', () => {
   afterEach(() => {
-    delete window.X_UI_BASE_PATH;
+    delete window.UQ_UI_BASE_PATH;
   });
 
   // A panel behind a custom URI path serves MCP under it; the bare /panel/api/mcp 404s.
   it('shows the endpoint under the panel base path when the MCP server is on', async () => {
-    window.X_UI_BASE_PATH = '/secret-path/';
+    window.UQ_UI_BASE_PATH = '/secret-path/';
     openApiTokenTab(true);
 
     expect(

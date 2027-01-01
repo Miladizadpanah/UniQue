@@ -16,8 +16,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func TestXrayLifecycleReportsActualReplacement(t *testing.T) {
@@ -25,8 +25,8 @@ func TestXrayLifecycleReportsActualReplacement(t *testing.T) {
 		t.Skip("the fake core is a shell script")
 	}
 	setupSettingTestDB(t)
-	t.Setenv("XUI_BIN_FOLDER", t.TempDir())
-	t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+	t.Setenv("UQUI_BIN_FOLDER", t.TempDir())
+	t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 	binary := xray.GetBinaryPath()
 	if err := os.WriteFile(binary, []byte(fakeXrayCore("26.10.21", true)), 0o755); err != nil {
 		t.Fatal(err)
@@ -181,8 +181,8 @@ func TestXrayLifecycleIdentifiesRejectedHotApply(t *testing.T) {
 		t.Skip("the fake core is a shell script")
 	}
 	setupSettingTestDB(t)
-	t.Setenv("XUI_BIN_FOLDER", t.TempDir())
-	t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+	t.Setenv("UQUI_BIN_FOLDER", t.TempDir())
+	t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 	if err := os.WriteFile(xray.GetBinaryPath(), []byte(fakeXrayCore("26.10.21", true)), 0o755); err != nil {
 		t.Fatal(err)
 	}

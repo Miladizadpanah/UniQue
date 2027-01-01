@@ -4,14 +4,14 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
 )
 
 func TestDefaultSettingsAnswerBeforeXrayEverLaunched(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dir)
-	t.Setenv("XUI_BIN_FOLDER", dir)
-	dbtest.InitDB(t, filepath.Join(dir, "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
+	dbtest.InitDB(t, filepath.Join(dir, "uq-ui.db"))
 
 	defaults, err := (&SettingService{}).GetDefaultSettings("panel.example")
 	if err != nil {

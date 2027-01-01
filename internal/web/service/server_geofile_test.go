@@ -23,10 +23,10 @@ import (
 	xraygeodata "github.com/xtls/xray-core/common/geodata"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/testxray"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testxray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // Loyalsoldier and runetfreedom write "<hash>  geoip.dat"; FDeghy writes
@@ -188,11 +188,11 @@ func geofileTestEnv(t *testing.T, entries map[string]geofileEntry) string {
 	t.Helper()
 
 	dbDir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dbDir)
-	dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", dbDir)
+	dbtest.InitDB(t, filepath.Join(dbDir, "uq-ui.db"))
 
 	binFolder := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", binFolder)
+	t.Setenv("UQUI_BIN_FOLDER", binFolder)
 
 	originalAllowlist := geofileAllowlist
 	geofileAllowlist = entries
@@ -580,7 +580,7 @@ func TestMissingGeofiles(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			binFolder := t.TempDir()
-			t.Setenv("XUI_BIN_FOLDER", binFolder)
+			t.Setenv("UQUI_BIN_FOLDER", binFolder)
 			unsetXrayAssetLocation(t)
 			if tc.assetMoved {
 				t.Setenv("XRAY_LOCATION_ASSET", t.TempDir())
@@ -647,7 +647,7 @@ func TestPreflightRefusalNamesMissingGeofiles(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			assets := t.TempDir()
-			t.Setenv("XUI_BIN_FOLDER", t.TempDir())
+			t.Setenv("UQUI_BIN_FOLDER", t.TempDir())
 			t.Setenv("XRAY_LOCATION_ASSET", assets)
 			for _, name := range tc.onDisk {
 				if err := os.WriteFile(filepath.Join(assets, name), []byte("db"), 0o600); err != nil {
@@ -673,7 +673,7 @@ const (
 
 func TestCandidateDependenciesFollowScheduledGeodata(t *testing.T) {
 	binFolder := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", binFolder)
+	t.Setenv("UQUI_BIN_FOLDER", binFolder)
 	unsetXrayAssetLocation(t)
 	cfg := &xray.Config{Geodata: []byte(scheduledGeoipIR)}
 	path := filepath.Join(binFolder, "geoip_IR.dat")
@@ -761,7 +761,7 @@ func TestCandidateDependenciesFollowUnscheduledGeodataOnACoreThatStatsIt(t *test
 		t.Skip("the fake core is a shell script")
 	}
 	binFolder := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", binFolder)
+	t.Setenv("UQUI_BIN_FOLDER", binFolder)
 	unsetXrayAssetLocation(t)
 	cfg := &xray.Config{Geodata: []byte(unscheduledGeoipIR)}
 	asset := filepath.Join(binFolder, "geoip_IR.dat")
@@ -1313,7 +1313,7 @@ func TestLegacyUnscheduledGeodataClassificationMatrix(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			binFolder := t.TempDir()
-			t.Setenv("XUI_BIN_FOLDER", binFolder)
+			t.Setenv("UQUI_BIN_FOLDER", binFolder)
 			unsetXrayAssetLocation(t)
 			if tc.assetMoved {
 				t.Setenv("XRAY_LOCATION_ASSET", t.TempDir())
@@ -1375,7 +1375,7 @@ func TestLegacyUnscheduledGeodataClassificationMatrix(t *testing.T) {
 
 	t.Run("no cross-admission version cache", func(t *testing.T) {
 		binFolder := t.TempDir()
-		t.Setenv("XUI_BIN_FOLDER", binFolder)
+		t.Setenv("UQUI_BIN_FOLDER", binFolder)
 		unsetXrayAssetLocation(t)
 		binaryPath := xray.GetBinaryPath()
 		if err := os.WriteFile(binaryPath, []byte("modern"), 0o700); err != nil {
@@ -1400,7 +1400,7 @@ func TestLegacyUnscheduledGeodataClassificationMatrix(t *testing.T) {
 
 func TestCandidateDependenciesFollowLegacyUnscheduledGeodata(t *testing.T) {
 	binFolder := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", binFolder)
+	t.Setenv("UQUI_BIN_FOLDER", binFolder)
 	unsetXrayAssetLocation(t)
 	binaryPath := xray.GetBinaryPath()
 	if err := os.WriteFile(binaryPath, []byte("legacy-v1"), 0o700); err != nil {

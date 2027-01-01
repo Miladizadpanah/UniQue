@@ -10,10 +10,10 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
 )
 
 type postgresJITState struct {
@@ -377,8 +377,8 @@ func TestMasterSnapshotRevisionProductionPathsJITAndPoolIsolation(t *testing.T) 
 }
 
 func TestMasterSnapshotRevisionSQLiteSkipsPostgresJITSQL(t *testing.T) {
-	t.Setenv("XUI_DB_TYPE", database.DialectSQLite)
-	t.Setenv("XUI_DB_DSN", "")
+	t.Setenv("UQUI_DB_TYPE", database.DialectSQLite)
+	t.Setenv("UQUI_DB_DSN", "")
 	dbtest.InitDB(t, filepath.Join(t.TempDir(), "sqlite-jit-skip.db"))
 	db := database.GetDB()
 	if db.Name() != database.DialectSQLite {

@@ -1,6 +1,6 @@
 ---
 title: SSL Certificates
-description: Get and renew TLS certificates for the 3x-ui panel and inbounds — with the x-ui ACME menu (domain or bare IP), a Cloudflare DNS-01 wildcard, or manual Certbot.
+description: Get and renew TLS certificates for the uq-ui panel and inbounds — with the uq-ui ACME menu (domain or bare IP), a Cloudflare DNS-01 wildcard, or manual Certbot.
 icon: ShieldCheck
 ---
 
@@ -8,7 +8,7 @@ A TLS certificate lets you serve the **panel** over HTTPS (so your login and API
 traffic are encrypted) and terminate TLS on **inbounds** (VLESS-TLS, Trojan,
 Shadowsocks-TLS, and friends). There are three ways to obtain one:
 
-- **The `x-ui` menu** — built-in [ACME](https://en.wikipedia.org/wiki/Automatic_Certificate_Management_Environment)
+- **The `uq-ui` menu** — built-in [ACME](https://en.wikipedia.org/wiki/Automatic_Certificate_Management_Environment)
   client. Easiest for a single domain or a bare IP.
 - **Cloudflare DNS-01** — also from the menu; needed for **wildcard** certs or
   when port 80 is blocked / the server sits behind Cloudflare's proxy.
@@ -22,9 +22,9 @@ Shadowsocks-TLS, and friends). There are three ways to obtain one:
   inbounds.
 </Callout>
 
-## The `x-ui` SSL menu (Let's Encrypt)
+## The `uq-ui` SSL menu (Let's Encrypt)
 
-Run `x-ui` and choose **`20` — SSL Certificate Management**. It drives
+Run `uq-ui` and choose **`20` — SSL Certificate Management**. It drives
 [acme.sh](https://github.com/acmesh-official/acme.sh) and offers:
 
 | Option                         | What it does                                                        |
@@ -58,7 +58,7 @@ use. Stop anything bound to it for the duration, and allow it through the
 <Step>
 ### Run the issuer
 
-`x-ui` → `20` → **Get SSL (Domain)**, then enter the domain. acme.sh requests
+`uq-ui` → `20` → **Get SSL (Domain)**, then enter the domain. acme.sh requests
 the certificate and saves it under `/root/cert/<domain>/` as `fullchain.pem`
 (the certificate chain) and `privkey.pem` (the private key).
 </Step>
@@ -95,7 +95,7 @@ addresses are not offered. Temporary privacy addresses are offered only when no
 suitable stable address exists; their changing lifetime can prevent renewal.
 Invalid manual input produces an error and another prompt.
 
-For unattended installation, set `XUI_SSL_IPV6` to a specific public IPv6 literal
+For unattended installation, set `UQUI_SSL_IPV6` to a specific public IPv6 literal
 to include it. Leaving it unset or empty keeps IPv4-only issuance with no new
 prompts or automatic IPv6 inclusion. `auto` is not a supported override. Invalid
 explicit values fail SSL setup. IP mode retains IPv4 as its primary identifier.
@@ -110,7 +110,7 @@ when using a custom port. In containers, enable IPv6 networking and publish the
 validation port for both families. Local listener success cannot verify an
 external firewall, NAT, or the provider's routing.
 
-Issuance and renewal work in a private directory under `/root/cert/ip/.xui-ip-ssl/`.
+Issuance and renewal work in a private directory under `/root/cert/ip/.uqui-ip-ssl/`.
 The helper checks the chain, validity dates, every requested IP SAN, and the
 matching key before activating a new generation. One symlink switch activates
 the certificate, key, and their ACME renewal state together. The panel still
@@ -124,20 +124,20 @@ IP setup enables the OpenRC cron service when no `crond` service is running.
 Manual setup and cron share a file lock for the same panel paths, even when the primary IP
 changes. The first successful setup retires legacy acme.sh renewal entries for
 those paths. Existing domain certificates and the ACME account are retained.
-Renew managed IP certificates from the `x-ui` menu. Standard acme.sh cron
+Renew managed IP certificates from the `uq-ui` menu. Standard acme.sh cron
 continues to handle its other certificates.
 
 After an interrupted attempt, the next run recovers the pending transaction
 before making another ACME request. If recovery reports an error, keep the
-reported journal and any listed `.xui-retired-*` directories. Fix the reported
-filesystem problem and rerun IP certificate setup from `x-ui` to retry recovery.
+reported journal and any listed `.uqui-retired-*` directories. Fix the reported
+filesystem problem and rerun IP certificate setup from `uq-ui` to retry recovery.
 The installer reports certificate setup failures and continues, so you can issue
-the certificate from the `x-ui` menu later.
+the certificate from the `uq-ui` menu later.
 
 In acme.sh 3.1.5 and 3.1.6, an explicit issue uses the destinations and hooks
 passed on its command line. Renewing can replay saved destinations and hooks.
 The client records the next renewal time before copying files and runs the
-reload command after the copy. x-ui supplies private staging paths and commits
+reload command after the copy. uq-ui supplies private staging paths and commits
 the modified renewal state once the candidate passes validation. The test suite
 exercises the upstream copy and install-retry behavior with local certificates.
 Public issuance and renewal require a separate test with port 80 reachable over
@@ -179,7 +179,7 @@ it. Copy the token — it's shown only once.
 <Step>
 ### Run the Cloudflare issuer
 
-`x-ui` → **`21` — Cloudflare SSL Certificate**. When asked, choose **`t`** for an
+`uq-ui` → **`21` — Cloudflare SSL Certificate**. When asked, choose **`t`** for an
 API token (the default) or **`g`** for the Global API Key, then enter your
 domain (and, for the Global API Key, your account email and key). acme.sh creates
 the TXT record, validates, and cleans it up.

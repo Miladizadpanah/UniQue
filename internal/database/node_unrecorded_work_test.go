@@ -5,12 +5,12 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 // Only a node that was owed config and had been imported can hold inbounds deleted before that was recorded.
 func TestUpgradeAsksPendingNodesForUnrecordedDeletions(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "x-ui.db")
+	path := filepath.Join(t.TempDir(), "uq-ui.db")
 	if err := InitDB(path); err != nil {
 		t.Fatal(err)
 	}

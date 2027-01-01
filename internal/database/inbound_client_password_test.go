@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 // Releases up to v3.13.0 gave the core one password per client for all inbounds and told no membership. A start
@@ -38,7 +38,7 @@ func TestStartGivesEachMembershipItsPassword(t *testing.T) {
 		{"another protocol", model.VLESS, plain, false, entry, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "x-ui.db")
+			path := filepath.Join(t.TempDir(), "uq-ui.db")
 			t.Cleanup(func() { _ = CloseDB() })
 			if err := InitDB(path); err != nil {
 				t.Fatal(err)

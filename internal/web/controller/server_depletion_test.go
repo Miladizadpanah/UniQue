@@ -18,15 +18,15 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testport"
-	"github.com/mhsanaei/3x-ui/v3/internal/testxray"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/crypto"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/middleware"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testport"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testxray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/crypto"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/wirecodec"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/middleware"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 type errReader struct{ err error }
@@ -126,8 +126,8 @@ func startControllerTestFakeXrayCore(t *testing.T, servedEmail string) *xray.Pro
 	newHostTestDB(t)
 
 	binDir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", binDir)
-	t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+	t.Setenv("UQUI_BIN_FOLDER", binDir)
+	t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 	script := testxray.CoreScript("26.10.21", true)
 	if err := os.WriteFile(filepath.Join(binDir, xray.GetBinaryName()), []byte(script), 0o755); err != nil {
 		t.Fatalf("write stub xray: %v", err)
@@ -434,8 +434,8 @@ func TestDropDepletedSessionsEnvelopeCodes(t *testing.T) {
 			t.Skip("fake xray core script requires POSIX shell")
 		}
 		binDir := t.TempDir()
-		t.Setenv("XUI_BIN_FOLDER", binDir)
-		t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+		t.Setenv("UQUI_BIN_FOLDER", binDir)
+		t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 		if err := os.WriteFile(filepath.Join(binDir, xray.GetBinaryName()), []byte(testxray.CoreScript("26.10.21", true)), 0o755); err != nil {
 			t.Fatal(err)
 		}

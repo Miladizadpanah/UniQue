@@ -4,13 +4,13 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/streamcompat"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/common"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/json_util"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/streamcompat"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/wirecodec"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // validateInboundCoreBuild refuses at save what the core refuses at startup, where one inbound holds back

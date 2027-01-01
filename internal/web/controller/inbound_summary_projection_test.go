@@ -25,15 +25,15 @@ import (
 	"github.com/gin-gonic/gin"
 	gormlog "gorm.io/gorm/logger"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/crypto"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/inboundsummary"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/middleware"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/crypto"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/inboundsummary"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/middleware"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 const summaryProjectionToken = "disposable-inbound-summary-scale-token"
@@ -63,7 +63,7 @@ type summaryProjectionHTTPSample struct {
 func TestInboundSummaryProjectionScale(t *testing.T) {
 	sizes := []int{1000}
 	samples := 1
-	if os.Getenv("XUI_SUMMARY_SCALE_TEST") == "1" {
+	if os.Getenv("UQUI_SUMMARY_SCALE_TEST") == "1" {
 		sizes = append(sizes, 10000, 54000, 108000)
 		samples = 7
 	}
@@ -228,7 +228,7 @@ func newSummaryProjectionHTTPServer(t *testing.T) *httptest.Server {
 		t.Fatal(err)
 	}
 	router := gin.New()
-	router.Use(sessions.Sessions("3x-ui", cookie.NewStore([]byte("disposable-summary-scale-cookie"))))
+	router.Use(sessions.Sessions("uq-ui", cookie.NewStore([]byte("disposable-summary-scale-cookie"))))
 	router.Use(gingzip.Gzip(gingzip.DefaultCompression))
 	router.Use(middleware.DatabaseWork(service.BeginDatabaseWork))
 	api := &APIController{}

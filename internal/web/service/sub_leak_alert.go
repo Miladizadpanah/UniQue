@@ -1,8 +1,8 @@
 package service
 
 import (
-	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
-	"github.com/mhsanaei/3x-ui/v3/internal/subleak"
+	"github.com/Miladizadpanah/UniQue/v3/internal/eventbus"
+	"github.com/Miladizadpanah/UniQue/v3/internal/subleak"
 )
 
 // SubLeakAlertRule reports a subscription fetched from more than MaxIPs distinct addresses

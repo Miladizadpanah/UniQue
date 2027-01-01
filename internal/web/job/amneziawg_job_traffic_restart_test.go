@@ -8,13 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/amneziawg"
-	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgkern"
-	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgnet"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/amneziawg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/amneziawgkern"
+	"github.com/Miladizadpanah/UniQue/v3/internal/amneziawgnet"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 type kernelTrafficTestManager struct {
@@ -150,7 +150,7 @@ func TestKernelTrafficChargesPeersLeavingTheDesiredSet(t *testing.T) {
 				t.Fatalf("create client traffic: %v", err)
 			}
 			const publicKey = "leaving-peer-key"
-			manager := &kernelTrafficTestManager{id: inbound.Id, state: amneziawgkern.TrafficInterfaceState{Name: "xui-awg-leaving", Generation: 1}}
+			manager := &kernelTrafficTestManager{id: inbound.Id, state: amneziawgkern.TrafficInterfaceState{Name: "uqui-awg-leaving", Generation: 1}}
 			collector := amneziawgkern.NewCollector()
 			dump := func(rx, tx int64) kernelTrafficDumper {
 				return func(string) ([]amneziawgkern.PeerStat, error) {

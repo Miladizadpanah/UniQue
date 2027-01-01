@@ -11,12 +11,12 @@ import (
 
 	"github.com/op/go-logging"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	xuilogger "github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	uquilogger "github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 func transitiveNodes(t *testing.T) []*model.Node {
@@ -37,8 +37,8 @@ func transitiveNodes(t *testing.T) []*model.Node {
 func TestHeartbeatPreservesUnavailableDescendantsUntilParentIsDeleted(t *testing.T) {
 	for _, state := range []string{"offline", "disabled", "deleted"} {
 		t.Run(state, func(t *testing.T) {
-			xuilogger.InitLogger(logging.ERROR)
-			dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+			uquilogger.InitLogger(logging.ERROR)
+			dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 			runtime.SetManager(runtime.NewManager(runtime.LocalDeps{APIPort: func() int { return 0 }, SetNeedRestart: func() {}}))
 			t.Cleanup(func() { runtime.SetManager(nil) })
 			svc := &service.NodeService{}

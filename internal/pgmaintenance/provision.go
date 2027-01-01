@@ -20,10 +20,10 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
 )
 
-const DefaultPanelEnvPath = "/etc/default/x-ui"
+const DefaultPanelEnvPath = "/etc/default/uq-ui"
 
 // OwnerModeRepackFunctions is the exact pg_repack owner-mode function allowlist.
 var OwnerModeRepackFunctions = []string{
@@ -54,7 +54,7 @@ var OwnerModeRepackFunctions = []string{
 	"repack.get_table_and_inheritors(regclass)",
 }
 
-const DataDirectoryFunctionSQL = `CREATE FUNCTION pg_catalog.xui_maintenance_data_directory() RETURNS text
+const DataDirectoryFunctionSQL = `CREATE FUNCTION pg_catalog.uqui_maintenance_data_directory() RETURNS text
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
   RETURN pg_catalog.current_setting('data_directory')`
 
@@ -101,11 +101,11 @@ func ReadPanelDBEnv(path string) (dbType, dsn string, err error) {
 	if err != nil {
 		return "", "", &SetupError{Reason: "panel_env_parse_failed", Guidance: "could not parse " + path, Cause: err}
 	}
-	dbType = strings.ToLower(strings.TrimSpace(values["XUI_DB_TYPE"]))
+	dbType = strings.ToLower(strings.TrimSpace(values["UQUI_DB_TYPE"]))
 	if dbType == "" {
 		dbType = "sqlite"
 	}
-	dsn = strings.TrimSpace(values["XUI_DB_DSN"])
+	dsn = strings.TrimSpace(values["UQUI_DB_DSN"])
 	if strings.ContainsAny(dbType, "\x00\r\n") || strings.ContainsAny(dsn, "\x00\r\n") {
 		return "", "", &SetupError{Reason: "panel_env_invalid", Guidance: "database configuration contains control characters"}
 	}
@@ -165,7 +165,7 @@ func OpenPreflightSession(ctx context.Context, dsn string) (*PreflightSession, e
 	if err != nil {
 		return nil, err
 	}
-	appName := "3x-ui-pg-maint-preflight-" + suffix
+	appName := "uq-ui-pg-maint-preflight-" + suffix
 	connCfg := cfg.ConnConfig.Copy()
 	connCfg.RuntimeParams["application_name"] = appName
 	db := stdlib.OpenDB(*connCfg)
@@ -242,7 +242,7 @@ func verifyPanelEffectiveClientsSchema(ctx context.Context, cfg *RunnerConfig) e
 	if err != nil {
 		return &SetupError{Reason: "invalid_or_remote_dsn", Guidance: SanitizeError(err), Cause: err}
 	}
-	rawCfg.RuntimeParams["application_name"] = "3x-ui-pg-maint-schema"
+	rawCfg.RuntimeParams["application_name"] = "uq-ui-pg-maint-schema"
 	rawCfg.ConnectTimeout = 5 * time.Second
 	conn, err := pgx.ConnectConfig(ctx, rawCfg)
 	if err != nil {
@@ -601,7 +601,7 @@ func openVerifiedAdminConn(ctx context.Context, req AdminRequest) (*sql.DB, *sql
 		if err != nil {
 			continue
 		}
-		cfg.RuntimeParams["application_name"] = "3x-ui-pg-maint-admin"
+		cfg.RuntimeParams["application_name"] = "uq-ui-pg-maint-admin"
 		cfg.RuntimeParams["search_path"] = "pg_catalog, pg_temp"
 		cfg.ConnectTimeout = 5 * time.Second
 		db := stdlib.OpenDB(*cfg)
@@ -702,7 +702,7 @@ func inspectAdminClusterConn(ctx context.Context, conn *sql.Conn, socketDir stri
 		a, errA := os.Stat(res.DataDir)
 		b, errB := os.Stat(req.ExplicitDataDir)
 		if errA != nil || errB != nil || !os.SameFile(a, b) {
-			return res, &SetupError{Reason: "data_directory_mismatch", Guidance: "configured XUI_PG_MAINTENANCE_DATA_DIR does not match the active cluster's data_directory"}
+			return res, &SetupError{Reason: "data_directory_mismatch", Guidance: "configured UQUI_PG_MAINTENANCE_DATA_DIR does not match the active cluster's data_directory"}
 		}
 	}
 	if err := verifyPgControlDataSystemID(ctx, res.ServerMajor, res.DataDir, res.SystemIdentifier); err != nil {
@@ -1072,8 +1072,8 @@ func inspectDataDirFuncAdmin(ctx context.Context, conn *sql.Conn, panelRole stri
 	if err := conn.QueryRowContext(ctx, `SELECT count(*)
 		FROM pg_catalog.pg_proc
 		WHERE pronamespace = 'pg_catalog'::pg_catalog.regnamespace
-		  AND proname = 'xui_maintenance_data_directory'`).Scan(&count); err != nil {
-		return false, &SetupError{Reason: "data_dir_function_query_failed", Guidance: "could not inspect pg_catalog.xui_maintenance_data_directory", Cause: err}
+		  AND proname = 'uqui_maintenance_data_directory'`).Scan(&count); err != nil {
+		return false, &SetupError{Reason: "data_dir_function_query_failed", Guidance: "could not inspect pg_catalog.uqui_maintenance_data_directory", Cause: err}
 	}
 	if count == 0 {
 		return false, nil
@@ -1081,7 +1081,7 @@ func inspectDataDirFuncAdmin(ctx context.Context, conn *sql.Conn, panelRole stri
 	if count > 1 {
 		return false, &SetupError{
 			Reason:   "unexpected_data_directory_function",
-			Guidance: "multiple pg_catalog.xui_maintenance_data_directory overloads exist; refusing to replace them",
+			Guidance: "multiple pg_catalog.uqui_maintenance_data_directory overloads exist; refusing to replace them",
 		}
 	}
 	var nargs int
@@ -1102,12 +1102,12 @@ func inspectDataDirFuncAdmin(ctx context.Context, conn *sql.Conn, panelRole stri
 	JOIN pg_catalog.pg_language l ON l.oid = p.prolang
 	JOIN pg_catalog.pg_roles r ON r.oid = p.proowner
 	WHERE p.pronamespace = 'pg_catalog'::pg_catalog.regnamespace
-	  AND p.proname = 'xui_maintenance_data_directory'`, panelRole).Scan(
+	  AND p.proname = 'uqui_maintenance_data_directory'`, panelRole).Scan(
 		&nargs, &retType, &prokind, &prosecdef, &provolatile,
 		&langName, &ownerSuper, &roleInheritsOwner, &rawConfig, &funcDef,
 	)
 	if err != nil {
-		return false, &SetupError{Reason: "data_dir_function_query_failed", Guidance: "could not inspect pg_catalog.xui_maintenance_data_directory definition", Cause: err}
+		return false, &SetupError{Reason: "data_dir_function_query_failed", Guidance: "could not inspect pg_catalog.uqui_maintenance_data_directory definition", Cause: err}
 	}
 	var proconfig []string
 	if rawConfig != "" {
@@ -1118,7 +1118,7 @@ func inspectDataDirFuncAdmin(ctx context.Context, conn *sql.Conn, panelRole stri
 		!validDataDirectoryProConfig(proconfig) || !ValidDataDirectoryFunctionDef(funcDef) {
 		return false, &SetupError{
 			Reason:   "unexpected_data_directory_function",
-			Guidance: "existing pg_catalog.xui_maintenance_data_directory() does not match the expected safe definition; refusing to replace it",
+			Guidance: "existing pg_catalog.uqui_maintenance_data_directory() does not match the expected safe definition; refusing to replace it",
 		}
 	}
 	return true, nil
@@ -1369,7 +1369,7 @@ func ProvisionDatabaseAsAdmin(ctx context.Context, req AdminRequest) (AdminInspe
 	}
 	if !res.DataDirFuncValid {
 		if _, err := tx.ExecContext(ctx, DataDirectoryFunctionSQL); err != nil {
-			return res, &SetupError{Reason: "data_dir_function_create_failed", Guidance: "could not create pg_catalog.xui_maintenance_data_directory()", Cause: err}
+			return res, &SetupError{Reason: "data_dir_function_create_failed", Guidance: "could not create pg_catalog.uqui_maintenance_data_directory()", Cause: err}
 		}
 		res.DataDirFuncValid = true
 	}
@@ -1404,8 +1404,8 @@ func applyRestrictedOwnerGrantsTx(ctx context.Context, tx *sql.Tx, panelRole, pg
 	}
 	quotedStatSchema := pgx.Identifier{pgstattupleSchema}.Sanitize()
 	statements := []string{
-		"REVOKE ALL ON FUNCTION pg_catalog.xui_maintenance_data_directory() FROM PUBLIC",
-		"GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system(), pg_catalog.xui_maintenance_data_directory() TO " + quotedRole,
+		"REVOKE ALL ON FUNCTION pg_catalog.uqui_maintenance_data_directory() FROM PUBLIC",
+		"GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system(), pg_catalog.uqui_maintenance_data_directory() TO " + quotedRole,
 	}
 	if pgstattupleSchema != "public" {
 		statements = append(statements, "GRANT USAGE ON SCHEMA "+quotedStatSchema+" TO "+quotedRole)
@@ -1428,8 +1428,8 @@ func applyRestrictedOwnerGrantsTx(ctx context.Context, tx *sql.Tx, panelRole, pg
 func verifyEffectiveOwnerGrantsTx(ctx context.Context, tx *sql.Tx, panelRole string, funcs []repackExtFunction) error {
 	var dataDirRole, dataDirPublic bool
 	if err := tx.QueryRowContext(ctx, `SELECT
-		pg_catalog.has_function_privilege($1, 'pg_catalog.xui_maintenance_data_directory()'::pg_catalog.regprocedure, 'EXECUTE'),
-		pg_catalog.has_function_privilege('public', 'pg_catalog.xui_maintenance_data_directory()'::pg_catalog.regprocedure, 'EXECUTE')`,
+		pg_catalog.has_function_privilege($1, 'pg_catalog.uqui_maintenance_data_directory()'::pg_catalog.regprocedure, 'EXECUTE'),
+		pg_catalog.has_function_privilege('public', 'pg_catalog.uqui_maintenance_data_directory()'::pg_catalog.regprocedure, 'EXECUTE')`,
 		panelRole,
 	).Scan(&dataDirRole, &dataDirPublic); err != nil {
 		return &SetupError{Reason: "grant_verify_failed", Guidance: "could not verify data-directory helper privileges", Cause: err}
@@ -1437,7 +1437,7 @@ func verifyEffectiveOwnerGrantsTx(ctx context.Context, tx *sql.Tx, panelRole str
 	if !dataDirRole || dataDirPublic {
 		return &SetupError{
 			Reason:   "unsafe_data_directory_acl",
-			Guidance: "pg_catalog.xui_maintenance_data_directory() effective privileges do not match least-privilege policy",
+			Guidance: "pg_catalog.uqui_maintenance_data_directory() effective privileges do not match least-privilege policy",
 		}
 	}
 	for _, fn := range funcs {

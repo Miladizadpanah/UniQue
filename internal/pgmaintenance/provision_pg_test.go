@@ -14,7 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
 )
 
 func TestEnrollmentObservationPrerequisites(t *testing.T) {
@@ -52,8 +52,8 @@ func TestReadPanelDBEnvAndFunctionDefValidation(t *testing.T) {
 
 	t.Run("parses postgres env without shell evaluation", func(t *testing.T) {
 		marker := filepath.Join(t.TempDir(), "should-not-exist")
-		envFile := filepath.Join(t.TempDir(), "x-ui")
-		content := "XUI_DB_TYPE=postgres\nXUI_DB_DSN='postgres://xui:pass$(touch " + marker + ")@127.0.0.1:5432/xui?sslmode=disable'\n"
+		envFile := filepath.Join(t.TempDir(), "uq-ui")
+		content := "UQUI_DB_TYPE=postgres\nUQUI_DB_DSN='postgres://uqui:pass$(touch " + marker + ")@127.0.0.1:5432/uqui?sslmode=disable'\n"
 		if err := os.WriteFile(envFile, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -68,8 +68,8 @@ func TestReadPanelDBEnvAndFunctionDefValidation(t *testing.T) {
 
 	t.Run("validates exact data directory function definition", func(t *testing.T) {
 		valid := []string{
-			"CREATE OR REPLACE FUNCTION pg_catalog.xui_maintenance_data_directory() RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp' RETURN current_setting('data_directory'::text)",
-			"CREATE OR REPLACE FUNCTION pg_catalog.xui_maintenance_data_directory() RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp' AS $function$ SELECT pg_catalog.current_setting('data_directory'); $function$",
+			"CREATE OR REPLACE FUNCTION pg_catalog.uqui_maintenance_data_directory() RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp' RETURN current_setting('data_directory'::text)",
+			"CREATE OR REPLACE FUNCTION pg_catalog.uqui_maintenance_data_directory() RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp' AS $function$ SELECT pg_catalog.current_setting('data_directory'); $function$",
 		}
 		for _, def := range valid {
 			if !ValidDataDirectoryFunctionDef(def) {
@@ -77,8 +77,8 @@ func TestReadPanelDBEnvAndFunctionDefValidation(t *testing.T) {
 			}
 		}
 		invalid := []string{
-			"CREATE OR REPLACE FUNCTION pg_catalog.xui_maintenance_data_directory() RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp' RETURN '/tmp/fake'",
-			"CREATE OR REPLACE FUNCTION pg_catalog.xui_maintenance_data_directory() RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp' AS $function$ SELECT current_setting('data_directory'); SELECT pg_sleep(1) $function$",
+			"CREATE OR REPLACE FUNCTION pg_catalog.uqui_maintenance_data_directory() RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp' RETURN '/tmp/fake'",
+			"CREATE OR REPLACE FUNCTION pg_catalog.uqui_maintenance_data_directory() RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp' AS $function$ SELECT current_setting('data_directory'); SELECT pg_sleep(1) $function$",
 		}
 		for _, def := range invalid {
 			if ValidDataDirectoryFunctionDef(def) {
@@ -219,13 +219,13 @@ func TestPreflightAndProvisionRestrictedOwner(t *testing.T) {
 
 	var publicExec, roleExec bool
 	if err := adminConn.QueryRow(ctx, `SELECT
-		pg_catalog.has_function_privilege('public', 'pg_catalog.xui_maintenance_data_directory()', 'EXECUTE'),
-		pg_catalog.has_function_privilege($1, 'pg_catalog.xui_maintenance_data_directory()', 'EXECUTE')`,
+		pg_catalog.has_function_privilege('public', 'pg_catalog.uqui_maintenance_data_directory()', 'EXECUTE'),
+		pg_catalog.has_function_privilege($1, 'pg_catalog.uqui_maintenance_data_directory()', 'EXECUTE')`,
 		roleName).Scan(&publicExec, &roleExec); err != nil {
 		t.Fatal(err)
 	}
 	if publicExec || !roleExec {
-		t.Fatalf("xui_maintenance_data_directory privileges: public=%t role=%t, want false/true", publicExec, roleExec)
+		t.Fatalf("uqui_maintenance_data_directory privileges: public=%t role=%t, want false/true", publicExec, roleExec)
 	}
 
 	t.Setenv(DSNEnv, panelDSN)
@@ -241,8 +241,8 @@ func TestPreflightAndProvisionRestrictedOwner(t *testing.T) {
 	}
 
 	// Verify HostStatus never leaks secrets and requires a fresh observation before Ready.
-	envFile := filepath.Join(t.TempDir(), "x-ui")
-	if err := os.WriteFile(envFile, []byte("XUI_DB_TYPE=postgres\nXUI_DB_DSN="+panelDSN+"\n"), 0o600); err != nil {
+	envFile := filepath.Join(t.TempDir(), "uq-ui")
+	if err := os.WriteFile(envFile, []byte("UQUI_DB_TYPE=postgres\nUQUI_DB_DSN="+panelDSN+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	stBefore := InspectHostStatus(ctx, envFile)
@@ -288,7 +288,7 @@ func TestPreflightRejectsPrivilegedCustomSchemaAndUnexpectedObjects(t *testing.T
 
 	t.Run("remote DSN rejected without leaking password", func(t *testing.T) {
 		t.Setenv(StateDirEnv, t.TempDir())
-		_, err := OpenPreflightSession(ctx, "postgres://xui:SuperSecretValue123@192.0.2.10:5432/xui?sslmode=disable")
+		_, err := OpenPreflightSession(ctx, "postgres://uqui:SuperSecretValue123@192.0.2.10:5432/uqui?sslmode=disable")
 		var se *SetupError
 		if !errors.As(err, &se) || se.Reason != "invalid_or_remote_dsn" {
 			t.Fatalf("remote DSN err = %v, want SetupError(invalid_or_remote_dsn)", err)
@@ -363,7 +363,7 @@ func TestPreflightRejectsPrivilegedCustomSchemaAndUnexpectedObjects(t *testing.T
 		if _, err := adminConn.Exec(ctx, `DROP SCHEMA repack CASCADE`); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := adminConn.Exec(ctx, `CREATE FUNCTION pg_catalog.xui_maintenance_data_directory() RETURNS text
+		if _, err := adminConn.Exec(ctx, `CREATE FUNCTION pg_catalog.uqui_maintenance_data_directory() RETURNS text
 			LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 			RETURN '/tmp/unexpected-sentinel'`); err != nil {
 			t.Fatal(err)
@@ -373,7 +373,7 @@ func TestPreflightRejectsPrivilegedCustomSchemaAndUnexpectedObjects(t *testing.T
 			t.Fatalf("unexpected data_dir func err = %v, want unexpected_data_directory_function", err)
 		}
 		var retVal string
-		if err := adminConn.QueryRow(ctx, `SELECT pg_catalog.xui_maintenance_data_directory()`).Scan(&retVal); err != nil || retVal != "/tmp/unexpected-sentinel" {
+		if err := adminConn.QueryRow(ctx, `SELECT pg_catalog.uqui_maintenance_data_directory()`).Scan(&retVal); err != nil || retVal != "/tmp/unexpected-sentinel" {
 			t.Fatalf("unexpected data_dir function was replaced: %q, %v", retVal, err)
 		}
 	})
@@ -450,9 +450,9 @@ func TestProvisionAndEnrollCoordinateWithActiveOperations(t *testing.T) {
 
 	// 3. Pending restore blocks preflight and enrollment.
 	quotedRole := pgx.Identifier{roleName}.Sanitize()
-	if _, err := adminConn.Exec(ctx, "CREATE SCHEMA xui_maintenance AUTHORIZATION "+quotedRole+
-		"; CREATE TABLE xui_maintenance.restore_pending (id int); ALTER TABLE xui_maintenance.restore_pending OWNER TO "+quotedRole+
-		"; INSERT INTO xui_maintenance.restore_pending VALUES (1)"); err != nil {
+	if _, err := adminConn.Exec(ctx, "CREATE SCHEMA uqui_maintenance AUTHORIZATION "+quotedRole+
+		"; CREATE TABLE uqui_maintenance.restore_pending (id int); ALTER TABLE uqui_maintenance.restore_pending OWNER TO "+quotedRole+
+		"; INSERT INTO uqui_maintenance.restore_pending VALUES (1)"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := OpenPreflightSession(ctx, panelDSN); !errors.As(err, &se) || se.Reason != "restore_pending" {
@@ -466,7 +466,7 @@ func TestProvisionAndEnrollCoordinateWithActiveOperations(t *testing.T) {
 			t.Fatalf("rejected restore_pending enrollment left %s behind: %v", p, statErr)
 		}
 	}
-	if _, err := adminConn.Exec(ctx, `DROP SCHEMA xui_maintenance CASCADE`); err != nil {
+	if _, err := adminConn.Exec(ctx, `DROP SCHEMA uqui_maintenance CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -563,7 +563,7 @@ func TestProvisionRepackDenyByDefaultACLsAndSafety(t *testing.T) {
 
 	createUnrelatedRole := func(t *testing.T, adminConn *pgx.Conn) string {
 		t.Helper()
-		name := fmt.Sprintf("xui_unrel_%d_%d", os.Getpid(), time.Now().UnixNano()%1000000)
+		name := fmt.Sprintf("uqui_unrel_%d_%d", os.Getpid(), time.Now().UnixNano()%1000000)
 		quoted := pgx.Identifier{name}.Sanitize()
 		if _, err := adminConn.Exec(ctx, "CREATE ROLE "+quoted+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE"); err != nil {
 			t.Fatal(err)
@@ -697,8 +697,8 @@ func TestSandboxReadinessVerificationAndStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	envPath := filepath.Join(t.TempDir(), "x-ui")
-	if err := os.WriteFile(envPath, []byte("XUI_DB_TYPE=postgres\nXUI_DB_DSN="+panelDSN+"\n"), 0o600); err != nil {
+	envPath := filepath.Join(t.TempDir(), "uq-ui")
+	if err := os.WriteFile(envPath, []byte("UQUI_DB_TYPE=postgres\nUQUI_DB_DSN="+panelDSN+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

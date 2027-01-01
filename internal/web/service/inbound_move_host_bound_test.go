@@ -9,8 +9,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/inboundmove"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/inboundmove"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 const ownTargetStream = `{"network":"tcp","security":"reality","realitySettings":{"target":"127.0.0.1:2053"}}`
@@ -50,7 +50,7 @@ func TestMoveBringsANodeNoSettingOfAnotherServer(t *testing.T) {
 		want   error
 	}{
 		{"own REALITY target", func(ib *model.Inbound) { ib.StreamSettings = ownTargetStream }, inboundmove.ErrHostBoundSetting},
-		{"environment", func(ib *model.Inbound) { ib.Listen = "env:XUI_DB_DSN" }, inboundmove.ErrHostBoundSetting},
+		{"environment", func(ib *model.Inbound) { ib.Listen = "env:UQUI_DB_DSN" }, inboundmove.ErrHostBoundSetting},
 		{"protocol no node takes", func(ib *model.Inbound) { ib.Protocol, ib.Settings = model.HTTP, `{"accounts":[]}` }, inboundmove.ErrInvalidPlan},
 	} {
 		if err := CheckInboundMoveParticipant(ctx, p, moveDraft(tc.change), ""); !errors.Is(err, tc.want) {

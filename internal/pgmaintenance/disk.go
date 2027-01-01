@@ -26,7 +26,7 @@ type diskGroup struct {
 // the restricted owner role. The filesystem check is local to the runner.
 func verifyDataDirectory(ctx context.Context, q *sql.Conn, configured string) (string, error) {
 	var active string
-	if err := q.QueryRowContext(ctx, "SELECT pg_catalog.xui_maintenance_data_directory()").Scan(&active); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT pg_catalog.uqui_maintenance_data_directory()").Scan(&active); err != nil {
 		return "disk_location_unverified", err
 	}
 	if !filepath.IsAbs(active) || !filepath.IsAbs(configured) {

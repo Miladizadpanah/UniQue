@@ -106,44 +106,54 @@ const initialDark = resolveDark(initialMode, systemPrefersDark());
 applyDom(initialDark, initialUltra && initialDark);
 
 const DARK_TOKENS = {
-  colorBgBase: '#1a1b1f',
-  colorBgLayout: '#1a1b1f',
-  colorBgContainer: '#23252b',
-  colorBgElevated: '#2d2f37',
+  colorPrimary: '#10b981',
+  colorInfo: '#10b981',
+  colorLink: '#34d399',
+  colorLinkHover: '#6ee7b7',
+  colorLinkActive: '#059669',
+  colorBgBase: '#0f1512',
+  colorBgLayout: '#0f1512',
+  colorBgContainer: '#161d19',
+  colorBgElevated: '#1d2620',
 };
 const ULTRA_DARK_TOKENS = {
+  colorPrimary: '#10b981',
+  colorInfo: '#10b981',
+  colorLink: '#34d399',
+  colorLinkHover: '#6ee7b7',
+  colorLinkActive: '#059669',
   colorBgBase: '#000',
   colorBgLayout: '#000',
-  colorBgContainer: '#101013',
-  colorBgElevated: '#1a1a1e',
+  colorBgContainer: '#0c120e',
+  colorBgElevated: '#121a15',
 };
 const DARK_LAYOUT_TOKENS = {
-  bodyBg: '#1a1b1f',
-  headerBg: '#15161a',
+  bodyBg: '#0f1512',
+  headerBg: '#0b100d',
   headerColor: '#ffffff',
-  footerBg: '#1a1b1f',
-  siderBg: '#15161a',
-  triggerBg: '#23252b',
+  footerBg: '#0f1512',
+  siderBg: '#0b100d',
+  triggerBg: '#161d19',
   triggerColor: '#ffffff',
 };
 const ULTRA_DARK_LAYOUT_TOKENS = {
   bodyBg: '#000',
-  headerBg: '#050507',
+  headerBg: '#040705',
   headerColor: '#ffffff',
   footerBg: '#000',
-  siderBg: '#050507',
-  triggerBg: '#1a1a1e',
+  siderBg: '#040705',
+  triggerBg: '#121a15',
   triggerColor: '#ffffff',
 };
 const DARK_MENU_TOKENS = {
-  darkItemBg: '#15161a',
-  darkSubMenuItemBg: '#1a1b1f',
-  darkPopupBg: '#23252b',
+  darkItemBg: '#0b100d',
+  darkSubMenuItemBg: '#0f1512',
+  darkPopupBg: '#161d19',
 };
 const ULTRA_DARK_MENU_TOKENS = {
-  darkItemBg: '#050507',
+  darkItemBg: '#040705',
   darkSubMenuItemBg: '#000',
-  darkPopupBg: '#101013',
+  darkPopupBg: '#0c120e',
 };
 const DARK_CARD_TOKENS = {
   colorBorderSecondary: 'rgba(255, 255, 255, 0.06)',
@@ -163,10 +173,17 @@ const LIGHT_CONTRAST_TOKENS = {
   colorErrorText: '#cf1322',
   colorSuccessText: '#237804',
 };
+const LIGHT_TOKENS = {
+  colorPrimary: '#059669',
+  colorInfo: '#059669',
+  colorLink: '#059669',
+  colorLinkHover: '#10b981',
+  colorLinkActive: '#047857',
+};
 const LIGHT_BUTTON_TOKENS = {
-  colorPrimary: '#0958d9',
-  colorPrimaryHover: '#2468e5',
-  colorPrimaryActive: '#073ea8',
+  colorPrimary: '#059669',
+  colorPrimaryHover: '#10b981',
+  colorPrimaryActive: '#047857',
 };
 
 // hashed:false drops the `:where(.css-<hash>)` wrapper antd puts around every
@@ -180,7 +197,7 @@ const LIGHT_BUTTON_TOKENS = {
 // token block under a new class instead of reusing the one already in the head.
 const SHARED_STYLE_CONFIG = {
   hashed: false,
-  cssVar: { key: 'xui' },
+  cssVar: { key: 'uqui' },
 } as const;
 
 export function buildAntdThemeConfig(isDark: boolean, isUltra: boolean): ThemeConfig {
@@ -188,7 +205,7 @@ export function buildAntdThemeConfig(isDark: boolean, isUltra: boolean): ThemeCo
     return {
       ...SHARED_STYLE_CONFIG,
       algorithm: antdTheme.defaultAlgorithm,
-      token: LIGHT_CONTRAST_TOKENS,
+      token: { ...LIGHT_CONTRAST_TOKENS, ...LIGHT_TOKENS },
       components: {
         Statistic: STATISTIC_TOKENS,
         Button: LIGHT_BUTTON_TOKENS,

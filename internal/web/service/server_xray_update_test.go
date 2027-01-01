@@ -22,12 +22,12 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
-	"github.com/mhsanaei/3x-ui/v3/internal/testxray"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testxray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func fakeXrayCore(version string, acceptsConfig bool) string {
@@ -181,11 +181,11 @@ func TestUpdateXray(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dbDir := t.TempDir()
-			t.Setenv("XUI_DB_FOLDER", dbDir)
-			dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+			t.Setenv("UQUI_DB_FOLDER", dbDir)
+			dbtest.InitDB(t, filepath.Join(dbDir, "uq-ui.db"))
 			binFolder := t.TempDir()
-			t.Setenv("XUI_BIN_FOLDER", binFolder)
-			t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+			t.Setenv("UQUI_BIN_FOLDER", binFolder)
+			t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 
 			binary := filepath.Join(binFolder, xray.GetBinaryName())
 			if err := os.WriteFile(binary, []byte(installed), 0o755); err != nil {
@@ -268,11 +268,11 @@ func TestUpdateXrayFetchesTheGeofileAnOlderCoreStats(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dbDir := t.TempDir()
-			t.Setenv("XUI_DB_FOLDER", dbDir)
-			dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+			t.Setenv("UQUI_DB_FOLDER", dbDir)
+			dbtest.InitDB(t, filepath.Join(dbDir, "uq-ui.db"))
 			binFolder := t.TempDir()
-			t.Setenv("XUI_BIN_FOLDER", binFolder)
-			t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+			t.Setenv("UQUI_BIN_FOLDER", binFolder)
+			t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 			unsetXrayAssetLocation(t)
 			clear(xrayGeofileFetches.failures)
 			t.Cleanup(func() { clear(xrayGeofileFetches.failures) })
@@ -567,7 +567,7 @@ func TestXrayRecoveryWithSingleDBConnection(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fake core is a POSIX shell script")
 	}
-	t.Setenv("XUI_DB_MAX_OPEN_CONNS", "1")
+	t.Setenv("UQUI_DB_MAX_OPEN_CONNS", "1")
 	testRestartXrayRecovery(t, nil, false)
 }
 
@@ -677,12 +677,12 @@ func TestUpdateXrayUnscheduledGeodata(t *testing.T) {
 	setupUpdateEnv := func(t *testing.T, currentScript string) (string, string, *xray.Process) {
 		t.Helper()
 		dbDir := t.TempDir()
-		t.Setenv("XUI_DB_FOLDER", dbDir)
-		dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+		t.Setenv("UQUI_DB_FOLDER", dbDir)
+		dbtest.InitDB(t, filepath.Join(dbDir, "uq-ui.db"))
 		resetXrayAdmissionGlobals(t)
 		binFolder := t.TempDir()
-		t.Setenv("XUI_BIN_FOLDER", binFolder)
-		t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+		t.Setenv("UQUI_BIN_FOLDER", binFolder)
+		t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 		unsetXrayAssetLocation(t)
 		clear(xrayGeofileFetches.failures)
 		t.Cleanup(func() { clear(xrayGeofileFetches.failures) })
@@ -1222,12 +1222,12 @@ func TestUpdateXrayPreSwapBudgetAndCancellation(t *testing.T) {
 	setupEnv := func(t *testing.T, currentScript string) (string, string, *xray.Process) {
 		t.Helper()
 		dbDir := t.TempDir()
-		t.Setenv("XUI_DB_FOLDER", dbDir)
-		dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+		t.Setenv("UQUI_DB_FOLDER", dbDir)
+		dbtest.InitDB(t, filepath.Join(dbDir, "uq-ui.db"))
 		resetXrayAdmissionGlobals(t)
 		binFolder := t.TempDir()
-		t.Setenv("XUI_BIN_FOLDER", binFolder)
-		t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+		t.Setenv("UQUI_BIN_FOLDER", binFolder)
+		t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 		unsetXrayAssetLocation(t)
 		clear(xrayGeofileFetches.failures)
 		t.Cleanup(func() { clear(xrayGeofileFetches.failures) })
@@ -1397,11 +1397,11 @@ func TestPrepareAndCheckStagedXrayGuards(t *testing.T) {
 	setupGuardEnv := func(t *testing.T, probeVer string) (string, string) {
 		t.Helper()
 		dbDir := t.TempDir()
-		t.Setenv("XUI_DB_FOLDER", dbDir)
-		dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+		t.Setenv("UQUI_DB_FOLDER", dbDir)
+		dbtest.InitDB(t, filepath.Join(dbDir, "uq-ui.db"))
 		resetXrayAdmissionGlobals(t)
 		binFolder := t.TempDir()
-		t.Setenv("XUI_BIN_FOLDER", binFolder)
+		t.Setenv("UQUI_BIN_FOLDER", binFolder)
 		unsetXrayAssetLocation(t)
 		clear(xrayGeofileFetches.failures)
 		t.Cleanup(func() { clear(xrayGeofileFetches.failures) })

@@ -10,9 +10,9 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func fetchTestIdentities(t *testing.T, db *gorm.DB, subID string) []SubscriptionFetchIdentity {
@@ -29,7 +29,7 @@ func TestSubscriptionFetchDelayedIdentityAndDrain(t *testing.T) {
 	for _, name := range []string{"reassign", "recreate", "shared membership", "cancel", "restore", "expiry"} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "timestamps.db")
-			t.Setenv("XUI_DB_FOLDER", filepath.Dir(path))
+			t.Setenv("UQUI_DB_FOLDER", filepath.Dir(path))
 			db := initNodeSnapshotDB(t, path)
 			startSerializedWriter(t)
 			const subID = "shared-timestamp"

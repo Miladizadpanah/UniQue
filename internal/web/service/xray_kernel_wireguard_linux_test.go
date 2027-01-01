@@ -18,8 +18,8 @@ import (
 	"github.com/vishvananda/netlink"
 	"golang.org/x/net/proxy"
 
-	wgutil "github.com/mhsanaei/3x-ui/v3/internal/util/wireguard"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	wgutil "github.com/Miladizadpanah/UniQue/v3/internal/util/wireguard"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func TestManagedKernelWireGuardOutboundLifecycle(t *testing.T) {
@@ -41,8 +41,8 @@ func TestManagedKernelWireGuardOutboundLifecycle(t *testing.T) {
 
 	setupConflictDB(t)
 	dir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", dir)
-	t.Setenv("XUI_LOG_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_LOG_FOLDER", dir)
 	t.Cleanup(func() {
 		if t.Failed() {
 			for _, name := range []string{"peer.log", "managed.log"} {
@@ -66,7 +66,7 @@ func TestManagedKernelWireGuardOutboundLifecycle(t *testing.T) {
 	})
 	var sentinel *netlink.Dummy
 	if kernel {
-		sentinel = &netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: "xui-wg-sentinel"}}
+		sentinel = &netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: "uqui-wg-sentinel"}}
 		if err := netlink.LinkAdd(sentinel); err != nil {
 			t.Fatal(err)
 		}

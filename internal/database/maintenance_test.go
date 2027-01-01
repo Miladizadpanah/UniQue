@@ -18,16 +18,16 @@ import (
 	"github.com/jackc/pgx/v5"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
 )
 
 func TestMaintenanceLockHelper(t *testing.T) {
-	if os.Getenv("XUI_TEST_MAINTENANCE_HELPER") != "1" {
+	if os.Getenv("UQUI_TEST_MAINTENANCE_HELPER") != "1" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), MaintenanceWait)
 	defer cancel()
-	lease, err := AcquireConfiguredMaintenance(ctx, os.Getenv("XUI_TEST_EXCLUSIVE") == "true")
+	lease, err := AcquireConfiguredMaintenance(ctx, os.Getenv("UQUI_TEST_EXCLUSIVE") == "true")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,8 +37,8 @@ func TestMaintenanceLockHelper(t *testing.T) {
 }
 
 func TestMaintenanceAcrossProcesses(t *testing.T) {
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
-	if os.Getenv("XUI_DB_TYPE") == DialectPostgres && os.Getenv("XUI_DB_DSN") == "" {
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
+	if os.Getenv("UQUI_DB_TYPE") == DialectPostgres && os.Getenv("UQUI_DB_DSN") == "" {
 		t.Skip("PostgreSQL fixture DSN required")
 	}
 	for _, exclusive := range []bool{false, true} {
@@ -46,7 +46,7 @@ func TestMaintenanceAcrossProcesses(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMaintenanceLockHelper$")
-			child.Env = append(os.Environ(), "XUI_TEST_MAINTENANCE_HELPER=1", fmt.Sprintf("XUI_TEST_EXCLUSIVE=%t", exclusive))
+			child.Env = append(os.Environ(), "UQUI_TEST_MAINTENANCE_HELPER=1", fmt.Sprintf("UQUI_TEST_EXCLUSIVE=%t", exclusive))
 			child.Stderr = os.Stderr
 			stdout, err := child.StdoutPipe()
 			if err != nil {
@@ -118,7 +118,7 @@ func TestMaintenanceAcrossProcesses(t *testing.T) {
 // Only a single probe may stay quiet about a busy lock: a wait that ran out
 // is a real failure and must still be logged as one.
 func TestExclusiveMaintenanceWaitThatRunsOutIsLogged(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "x-ui.db")
+	path := filepath.Join(t.TempDir(), "uq-ui.db")
 	holder, err := AcquireSQLiteMaintenance(t.Context(), path, false)
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func TestExclusiveMaintenanceWaitThatRunsOutIsLogged(t *testing.T) {
 }
 
 func TestSQLiteMaintenanceSurvivesFileReplacement(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "x-ui.db")
+	path := filepath.Join(t.TempDir(), "uq-ui.db")
 	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestSQLiteMaintenanceKeepsDanglingAliasLocked(t *testing.T) {
 }
 
 func TestPostgresRuntimeMaintenanceReacquiresAfterSessionLoss(t *testing.T) {
-	if os.Getenv("XUI_DB_TYPE") != DialectPostgres || os.Getenv("XUI_DB_DSN") == "" {
+	if os.Getenv("UQUI_DB_TYPE") != DialectPostgres || os.Getenv("UQUI_DB_DSN") == "" {
 		t.Skip("requires PostgreSQL")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -215,7 +215,7 @@ func TestPostgresRuntimeMaintenanceReacquiresAfterSessionLoss(t *testing.T) {
 	SetRuntimeMaintenanceLease(lease)
 	defer SetRuntimeMaintenanceLease(nil)
 
-	other, err := pgx.Connect(ctx, os.Getenv("XUI_DB_DSN"))
+	other, err := pgx.Connect(ctx, os.Getenv("UQUI_DB_DSN"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestPostgresRuntimeMaintenanceReacquiresAfterSessionLoss(t *testing.T) {
 }
 
 func TestPostgresExclusiveRestoreFenceSurvivesSessionLoss(t *testing.T) {
-	if os.Getenv("XUI_DB_TYPE") != DialectPostgres || os.Getenv("XUI_DB_DSN") == "" {
+	if os.Getenv("UQUI_DB_TYPE") != DialectPostgres || os.Getenv("UQUI_DB_DSN") == "" {
 		t.Skip("requires PostgreSQL")
 	}
 	cleanup, err := testpg.IsolatePackage("restore_fence")
@@ -261,7 +261,7 @@ func TestPostgresExclusiveRestoreFenceSurvivesSessionLoss(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(cleanup)
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	lease, err := AcquireConfiguredMaintenance(ctx, true)
@@ -277,7 +277,7 @@ func TestPostgresExclusiveRestoreFenceSurvivesSessionLoss(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker, err := pgx.Connect(ctx, os.Getenv("XUI_DB_DSN"))
+	worker, err := pgx.Connect(ctx, os.Getenv("UQUI_DB_DSN"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +340,7 @@ func TestPostgresExclusiveRestoreFenceSurvivesSessionLoss(t *testing.T) {
 }
 
 func TestPostgresCLIWorkFenceSurvivesSessionLoss(t *testing.T) {
-	if os.Getenv("XUI_DB_TYPE") != DialectPostgres || os.Getenv("XUI_DB_DSN") == "" {
+	if os.Getenv("UQUI_DB_TYPE") != DialectPostgres || os.Getenv("UQUI_DB_DSN") == "" {
 		t.Skip("requires PostgreSQL")
 	}
 	cleanup, err := testpg.IsolatePackage("cli_work_fence")
@@ -348,7 +348,7 @@ func TestPostgresCLIWorkFenceSurvivesSessionLoss(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(cleanup)
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
 	for _, exclusive := range []bool{false, true} {
 		t.Run(fmt.Sprintf("exclusive=%t", exclusive), func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
@@ -357,7 +357,7 @@ func TestPostgresCLIWorkFenceSurvivesSessionLoss(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer CloseDB()
-			observer, err := pgx.Connect(ctx, os.Getenv("XUI_DB_DSN"))
+			observer, err := pgx.Connect(ctx, os.Getenv("UQUI_DB_DSN"))
 			if err != nil {
 				t.Fatal(err)
 			}

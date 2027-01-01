@@ -8,8 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/inboundmove"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/inboundmove"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 const moveDraftTLSStream = `{"network":"tcp","security":"tls","tlsSettings":{"certificates":[{"certificateFile":"move-draft-uninstalled.pem","keyFile":"move-draft-uninstalled.key"}]}}`
@@ -86,7 +86,7 @@ func testInboundMoveParticipantStagesDisabled(t *testing.T, stream string) {
 
 func TestInboundMoveLocalDestinationAcceptsDisabledTLSDraft(t *testing.T) {
 	db := initNodeSnapshotDB(t, filepath.Join(t.TempDir(), "move-local.db"))
-	t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+	t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 	startBalancerTestXray(t, balancerTestConfig{outbounds: allBalancerTestOutbounds})
 
 	source := model.Node{Name: "source-node", Guid: uuid.NewString()}

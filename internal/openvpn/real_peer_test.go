@@ -28,7 +28,7 @@ import (
 
 // TestOpenVPNRealPeer is run by the isolated fixture documented in docs.
 func TestOpenVPNRealPeer(t *testing.T) {
-	path := os.Getenv("XUI_OPENVPN_E2E_PROFILE")
+	path := os.Getenv("UQUI_OPENVPN_E2E_PROFILE")
 	if path == "" {
 		t.Skip("requires isolated OpenVPN peer fixture")
 	}
@@ -40,7 +40,7 @@ func TestOpenVPNRealPeer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("XUI_EXPERIMENTAL_OPENVPN", "1")
+	t.Setenv("UQUI_EXPERIMENTAL_OPENVPN", "1")
 	tcp, err := net.Listen("tcp4", "10.71.96.1:0")
 	if err != nil {
 		t.Fatal(err)

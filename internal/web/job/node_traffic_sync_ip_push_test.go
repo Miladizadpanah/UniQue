@@ -17,20 +17,20 @@ import (
 	"github.com/op/go-logging"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	xuilogger "github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	uquilogger "github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 // A node's IP-limit job only reads rows for its own clients, so pushing the
 // whole table made every node store and echo back the entire fleet's IPs.
 func TestNodeTrafficSyncPushesOnlyHostedClientIps(t *testing.T) {
-	xuilogger.InitLogger(logging.ERROR)
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	uquilogger.InitLogger(logging.ERROR)
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	service.StartTrafficWriter()
 	t.Cleanup(service.StopTrafficWriter)
 	runtime.SetManager(runtime.NewManager(runtime.LocalDeps{APIPort: func() int { return 0 }, SetNeedRestart: func() {}}))
@@ -92,9 +92,9 @@ func TestNodeTrafficSyncPushesOnlyHostedClientIps(t *testing.T) {
 }
 
 func TestNodeTrafficSyncMergesFourOverlappingIPReports(t *testing.T) {
-	loggerInitOnce.Do(func() { xuilogger.InitLogger(logging.ERROR) })
+	loggerInitOnce.Do(func() { uquilogger.InitLogger(logging.ERROR) })
 	isolateIPPollDatabase(t)
-	dbPath := filepath.Join(t.TempDir(), "x-ui.db")
+	dbPath := filepath.Join(t.TempDir(), "uq-ui.db")
 	dbtest.InitDB(t, dbPath)
 	service.StartTrafficWriter()
 	t.Cleanup(service.StopTrafficWriter)
@@ -257,7 +257,7 @@ func TestNodeTrafficSyncMergesFourOverlappingIPReports(t *testing.T) {
 }
 
 func TestClientIpSyncPostgresScheduler(t *testing.T) {
-	if os.Getenv("XUI_DB_TYPE") != "postgres" || os.Getenv("XUI_DB_DSN") == "" {
+	if os.Getenv("UQUI_DB_TYPE") != "postgres" || os.Getenv("UQUI_DB_DSN") == "" {
 		t.Skip("requires PostgreSQL")
 	}
 	t.Run("overlapping reports", TestNodeTrafficSyncMergesFourOverlappingIPReports)
@@ -265,11 +265,11 @@ func TestClientIpSyncPostgresScheduler(t *testing.T) {
 }
 
 func TestNodeTrafficSyncDropsObsoleteIPReport(t *testing.T) {
-	loggerInitOnce.Do(func() { xuilogger.InitLogger(logging.ERROR) })
+	loggerInitOnce.Do(func() { uquilogger.InitLogger(logging.ERROR) })
 	for _, stage := range []string{"disable during flat fetch", "disable during attribution fetch", "delete after attribution read"} {
 		t.Run(stage, func(t *testing.T) {
 			isolateIPPollDatabase(t)
-			dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+			dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 			service.StartTrafficWriter()
 			t.Cleanup(service.StopTrafficWriter)
 			runtime.SetManager(runtime.NewManager(runtime.LocalDeps{APIPort: func() int { return 0 }, SetNeedRestart: func() {}}))
@@ -374,7 +374,7 @@ func TestNodeTrafficSyncDropsObsoleteIPReport(t *testing.T) {
 
 func isolateIPPollDatabase(t *testing.T) {
 	t.Helper()
-	if os.Getenv("XUI_DB_TYPE") != "postgres" {
+	if os.Getenv("UQUI_DB_TYPE") != "postgres" {
 		return
 	}
 	cleanup, err := testpg.IsolatePackage("job_ip_poll")

@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 const nestedServerOutbounds = `[{"protocol":"vmess","tag":"vm","settings":{"vnext":[{"address":"a.example.com","port":443,"users":[{"id":"7c1c1d1e-0d0a-4b6e-9d5c-2b6f1d0c9a11","security":"auto"}]}]}},` +

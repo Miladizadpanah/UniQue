@@ -15,8 +15,8 @@ import (
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 // The script is what pg_restore --data-only prints: tab-separated rows, \N for
@@ -78,7 +78,7 @@ func pgThrowawayDatabase(t *testing.T, adminDSN, name string) string {
 	t.Helper()
 	parsed, err := url.Parse(adminDSN)
 	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") {
-		t.Skip("XUI_TEST_PG_DSN must be a postgres:// URL for the pg_dump restore test")
+		t.Skip("UQUI_TEST_PG_DSN must be a postgres:// URL for the pg_dump restore test")
 	}
 	admin, err := gorm.Open(postgres.Open(adminDSN), &gorm.Config{Logger: gormlogger.Discard})
 	if err != nil {
@@ -106,8 +106,8 @@ func pgThrowawayDatabase(t *testing.T, adminDSN, name string) string {
 func openPgPanelDatabase(t *testing.T, dsn string) {
 	t.Helper()
 	_ = database.CloseDB()
-	t.Setenv("XUI_DB_TYPE", "postgres")
-	t.Setenv("XUI_DB_DSN", dsn)
+	t.Setenv("UQUI_DB_TYPE", "postgres")
+	t.Setenv("UQUI_DB_DSN", dsn)
 	if err := database.InitDB(""); err != nil {
 		t.Fatal(err)
 	}
@@ -116,9 +116,9 @@ func openPgPanelDatabase(t *testing.T, dsn string) {
 // A pg_dump archive cannot be opened like a SQLite file; the refusal must still
 // come before Xray is stopped and the destination database is replaced.
 func TestRestorePostgresDumpRefusesInboundOnThePanelListener(t *testing.T) {
-	adminDSN := strings.TrimSpace(os.Getenv("XUI_TEST_PG_DSN"))
+	adminDSN := strings.TrimSpace(os.Getenv("UQUI_TEST_PG_DSN"))
 	if adminDSN == "" {
-		t.Skip("set XUI_TEST_PG_DSN to run real PostgreSQL restores")
+		t.Skip("set UQUI_TEST_PG_DSN to run real PostgreSQL restores")
 	}
 	if runtime.GOOS == "windows" {
 		t.Skip("the isolated core executable fixture requires a POSIX environment")
@@ -128,7 +128,7 @@ func TestRestorePostgresDumpRefusesInboundOnThePanelListener(t *testing.T) {
 			t.Skipf("%s is not installed", tool)
 		}
 	}
-	sourceDSN := pgThrowawayDatabase(t, adminDSN, "xui_restore_source")
+	sourceDSN := pgThrowawayDatabase(t, adminDSN, "uqui_restore_source")
 	openPgPanelDatabase(t, sourceDSN)
 	seedPanelSettings(t, map[string]string{"webPort": "2053", "remarkTemplate": "line one\n\tline two \\ end"})
 	if err := database.GetDB().Create(&model.User{Username: "source-user", Password: "test-password"}).Error; err != nil {
@@ -148,7 +148,7 @@ func TestRestorePostgresDumpRefusesInboundOnThePanelListener(t *testing.T) {
 
 	destination := func(t *testing.T) {
 		t.Helper()
-		openPgPanelDatabase(t, pgThrowawayDatabase(t, adminDSN, "xui_restore_destination"))
+		openPgPanelDatabase(t, pgThrowawayDatabase(t, adminDSN, "uqui_restore_destination"))
 		sqliteImportTestCore(t)
 		seedPanelSettings(t, map[string]string{"webPort": "443"})
 		if err := database.GetDB().Create(&model.User{Username: "destination-user", Password: "test-password"}).Error; err != nil {
@@ -201,15 +201,15 @@ func TestRestorePostgresDumpRefusesInboundOnThePanelListener(t *testing.T) {
 
 // The SQLite-into-PostgreSQL path reads the same staged file the SQLite restore does.
 func TestImportSQLiteIntoPostgresRefusesInboundOnThePanelListener(t *testing.T) {
-	dsn := strings.TrimSpace(os.Getenv("XUI_TEST_PG_DSN"))
+	dsn := strings.TrimSpace(os.Getenv("UQUI_TEST_PG_DSN"))
 	if dsn == "" {
-		t.Skip("set XUI_TEST_PG_DSN to run real SQLite-to-PostgreSQL imports")
+		t.Skip("set UQUI_TEST_PG_DSN to run real SQLite-to-PostgreSQL imports")
 	}
 	if runtime.GOOS == "windows" {
 		t.Skip("the isolated core executable fixture requires a POSIX environment")
 	}
-	t.Setenv("XUI_DB_TYPE", "sqlite")
-	t.Setenv("XUI_DB_DSN", "")
+	t.Setenv("UQUI_DB_TYPE", "sqlite")
+	t.Setenv("UQUI_DB_DSN", "")
 	backup := restoreBackupBytes(t, map[string]string{"webPort": "2053"}, backupTunnel(true))
 
 	sqliteImportPostgresDestination(t, dsn)

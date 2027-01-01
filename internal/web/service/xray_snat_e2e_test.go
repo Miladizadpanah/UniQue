@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // Run under scripts/test/xray-readiness-snat.sh, which owns the network namespace.
 func TestManagedXrayVerifiedStartupWithLoopbackSNAT(t *testing.T) {
-	mode := os.Getenv("XUI_TEST_XRAY_LOOPBACK_SNAT")
+	mode := os.Getenv("UQUI_TEST_XRAY_LOOPBACK_SNAT")
 	if mode == "" {
 		t.Skip("requires the isolated loopback SNAT fixture")
 	}
@@ -25,8 +25,8 @@ func TestManagedXrayVerifiedStartupWithLoopbackSNAT(t *testing.T) {
 		t.Fatal("XRAY_E2E_BINARY is required for this fixture")
 	}
 	dir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", dir)
-	t.Setenv("XUI_LOG_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_LOG_FOLDER", dir)
 	if err := os.Symlink(bin, xray.GetBinaryPath()); err != nil {
 		t.Fatal(err)
 	}

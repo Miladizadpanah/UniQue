@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
 )
 
 func TestPostgresClientsBloatThresholds(t *testing.T) {
@@ -134,8 +134,8 @@ func TestPostgresClientsBloatDiagnosticFormatting(t *testing.T) {
 }
 
 func TestPostgresClientsBloatSQLiteNoOp(t *testing.T) {
-	t.Setenv("XUI_DB_TYPE", database.DialectSQLite)
-	t.Setenv("XUI_DB_DSN", "")
+	t.Setenv("UQUI_DB_TYPE", database.DialectSQLite)
+	t.Setenv("UQUI_DB_DSN", "")
 	dbtest.InitDB(t, filepath.Join(t.TempDir(), "sqlite-bloat-noop.db"))
 	db := database.GetDB()
 	if db.Name() != database.DialectSQLite {

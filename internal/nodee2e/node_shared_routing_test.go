@@ -79,8 +79,8 @@ func enrollRoutingNode(t *testing.T, master, node *panel, scope string) int {
 // deselecting the node has to take the rules away again.
 func TestSharedRoutingReachesANodeThatWasDownAndLeavesOnDeselect(t *testing.T) {
 	bin := panelBinary(t)
-	if os.Getenv("XUI_NODE_E2E_XRAY_BINARY") == "" {
-		t.Skip("XUI_NODE_E2E_XRAY_BINARY is not set: the node tests the rules with its core")
+	if os.Getenv("UQUI_NODE_E2E_XRAY_BINARY") == "" {
+		t.Skip("UQUI_NODE_E2E_XRAY_BINARY is not set: the node tests the rules with its core")
 	}
 	master, node := newPanel(t, bin, "routing-master"), newPanel(t, bin, "routing-node")
 	master.start()

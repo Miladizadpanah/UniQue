@@ -23,18 +23,18 @@ import (
 	xraygeodata "github.com/xtls/xray-core/common/geodata"
 	"google.golang.org/protobuf/proto"
 
-	xuilogger "github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray/geodata"
+	uquilogger "github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray/geodata"
 )
 
 func newGeodataEngine(t *testing.T) *gin.Engine {
 	t.Helper()
-	xuilogger.InitLogger(logging.ERROR)
+	uquilogger.InitLogger(logging.ERROR)
 	gin.SetMode(gin.TestMode)
 
 	dir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
 	writeGeositeDB(t, dir)
 	writeGeoipDB(t, dir)
 
@@ -169,7 +169,7 @@ func TestGeodataRejectsBadRequests(t *testing.T) {
 		{name: "missing code", path: "/panel/api/xray/geodata/entries?file=geosite.dat"},
 		{name: "unknown category", path: "/panel/api/xray/geodata/entries?file=geosite.dat&code=nope"},
 		{name: "path traversal", path: "/panel/api/xray/geodata/categories?file=../../etc/passwd.dat"},
-		{name: "non dat file", path: "/panel/api/xray/geodata/categories?file=x-ui.db"},
+		{name: "non dat file", path: "/panel/api/xray/geodata/categories?file=uq-ui.db"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -287,7 +287,7 @@ func TestGeodataFollowsXrayAssetLocation(t *testing.T) {
 }
 
 func TestInstallXrayOutlastsServerWriteTimeout(t *testing.T) {
-	xuilogger.InitLogger(logging.ERROR)
+	uquilogger.InitLogger(logging.ERROR)
 	gin.SetMode(gin.TestMode)
 
 	const serverTimeout = 120 * time.Millisecond
@@ -363,7 +363,7 @@ func TestInstallXrayOutlastsServerWriteTimeout(t *testing.T) {
 }
 
 func TestInstallXrayCancelsContextOnClientDisconnect(t *testing.T) {
-	xuilogger.InitLogger(logging.ERROR)
+	uquilogger.InitLogger(logging.ERROR)
 	gin.SetMode(gin.TestMode)
 
 	started := make(chan struct{})
@@ -409,7 +409,7 @@ func TestInstallXrayCancelsContextOnClientDisconnect(t *testing.T) {
 }
 
 func TestInstallXrayWriteTimeoutHeadroomAndPreSwapDeadlineReply(t *testing.T) {
-	xuilogger.InitLogger(logging.ERROR)
+	uquilogger.InitLogger(logging.ERROR)
 	gin.SetMode(gin.TestMode)
 
 	// Route write timeout must exceed the 12m pre-swap budget for swap and reply headroom.

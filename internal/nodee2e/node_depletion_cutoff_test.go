@@ -19,19 +19,19 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	panelruntime "github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	panelruntime "github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func TestDepletionCutoffAcrossTwoNodes(t *testing.T) {
-	if runtime.GOOS != "linux" || os.Getenv("XUI_NODE_E2E_XRAY_BINARY") == "" {
+	if runtime.GOOS != "linux" || os.Getenv("UQUI_NODE_E2E_XRAY_BINARY") == "" {
 		t.Skip("requires Linux and a real Xray binary")
 	}
 	bin := panelBinary(t)
 	t.Run("master-first", func(t *testing.T) { runDepletionCutoffAcrossTwoNodes(t, bin, bin, false) })
 	t.Run("local-first", func(t *testing.T) { runDepletionCutoffAcrossTwoNodes(t, bin, bin, true) })
-	if old := os.Getenv("XUI_NODE_E2E_OLD_BINARY"); old != "" {
+	if old := os.Getenv("UQUI_NODE_E2E_OLD_BINARY"); old != "" {
 		t.Run("legacy-receiver", func(t *testing.T) { runDepletionCutoffAcrossTwoNodes(t, bin, old, false) })
 	}
 }

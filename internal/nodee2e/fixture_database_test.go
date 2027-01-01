@@ -18,7 +18,7 @@ import (
 // Give each panel a database of its own so its writer and maintenance advisory locks are independent.
 func newFixturePostgres(t *testing.T, baseDSN string) string {
 	t.Helper()
-	name := "xui_e2e_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	name := "uqui_e2e_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	quoted := pgx.Identifier{name}.Sanitize()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -55,7 +55,7 @@ func (p *panel) openDB(readOnly bool) (*gorm.DB, func()) {
 	if readOnly {
 		mode = "ro"
 	}
-	dialector := sqlite.Open("file:" + filepath.ToSlash(filepath.Join(p.dir, "db", "x-ui.db")) + "?mode=" + mode + "&_busy_timeout=1500")
+	dialector := sqlite.Open("file:" + filepath.ToSlash(filepath.Join(p.dir, "db", "uq-ui.db")) + "?mode=" + mode + "&_busy_timeout=1500")
 	if p.pgDSN != "" {
 		dsn := p.pgDSN
 		if readOnly {

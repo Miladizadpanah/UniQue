@@ -14,10 +14,10 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func TestClientMembershipOwnerGuardReopen(t *testing.T) {
@@ -35,7 +35,7 @@ func TestClientMembershipOwnerGuardReopen(t *testing.T) {
 	if err := db.Delete(&owners[0]).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.InitDB(filepath.Join(os.Getenv("XUI_DB_FOLDER"), "x-ui.db")); err != nil {
+	if err := database.InitDB(filepath.Join(os.Getenv("UQUI_DB_FOLDER"), "uq-ui.db")); err != nil {
 		t.Fatal(err)
 	}
 	db = database.GetDB()

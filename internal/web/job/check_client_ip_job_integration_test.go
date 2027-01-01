@@ -14,14 +14,14 @@ import (
 	"github.com/op/go-logging"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	xuilogger "github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	uquilogger "github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
-// 3x-ui logger must be initialised once before any code path that can
+// uq-ui logger must be initialised once before any code path that can
 // log a warning. otherwise log.Warningf panics on a nil logger.
 var loggerInitOnce sync.Once
 
@@ -31,16 +31,16 @@ func setupIntegrationDB(t *testing.T) {
 	t.Helper()
 
 	loggerInitOnce.Do(func() {
-		xuilogger.InitLogger(logging.ERROR)
+		uquilogger.InitLogger(logging.ERROR)
 	})
 
 	dbDir := t.TempDir()
 	logDir := t.TempDir()
 
-	t.Setenv("XUI_DB_FOLDER", dbDir)
-	t.Setenv("XUI_DB_TYPE", "sqlite")
-	t.Setenv("XUI_DB_DSN", "")
-	t.Setenv("XUI_LOG_FOLDER", logDir)
+	t.Setenv("UQUI_DB_FOLDER", dbDir)
+	t.Setenv("UQUI_DB_TYPE", "sqlite")
+	t.Setenv("UQUI_DB_DSN", "")
+	t.Setenv("UQUI_LOG_FOLDER", logDir)
 
 	// updateInboundClientIps calls log.SetOutput on the package global,
 	// which would leak to other tests in the same binary.
@@ -51,7 +51,7 @@ func setupIntegrationDB(t *testing.T) {
 		log.SetFlags(origLogFlags)
 	})
 
-	dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(dbDir, "uq-ui.db"))
 }
 
 // enforceIpLimitForTest runs the same two steps processObserved does: select
@@ -164,7 +164,7 @@ func ipSet(entries []model.ClientIpEntry) map[string]int64 {
 // ban log, and no inbound_client_ips rows — never a crash or partial work.
 func TestRun_NoOpWhenOnlineApiUnavailable(t *testing.T) {
 	setupIntegrationDB(t)
-	t.Setenv("XUI_ENABLE_FAIL2BAN", "true")
+	t.Setenv("UQUI_ENABLE_FAIL2BAN", "true")
 	marker := fakeFail2BanClient(t)
 
 	const email = "no-api-user"
@@ -177,7 +177,7 @@ func TestRun_NoOpWhenOnlineApiUnavailable(t *testing.T) {
 	}
 	if info, err := os.Stat(readIpLimitLogPath()); err == nil && info.Size() > 0 {
 		body, _ := os.ReadFile(readIpLimitLogPath())
-		t.Fatalf("3xipl.log should be empty when Run no-ops, got:\n%s", body)
+		t.Fatalf("uqipl.log should be empty when Run no-ops, got:\n%s", body)
 	}
 	var count int64
 	if err := database.GetDB().Model(&model.InboundClientIps{}).Where("client_email = ?", email).Count(&count).Error; err != nil {
@@ -235,10 +235,10 @@ func TestUpdateInboundClientIps_LiveIpNotBannedByStillFreshHistoricals(t *testin
 		t.Errorf("live ip timestamp should match the scan timestamp %d, got %d", now, got)
 	}
 
-	// 3xipl.log must not contain a ban line.
+	// uqipl.log must not contain a ban line.
 	if info, err := os.Stat(readIpLimitLogPath()); err == nil && info.Size() > 0 {
 		body, _ := os.ReadFile(readIpLimitLogPath())
-		t.Fatalf("3xipl.log should be empty when no ips are banned, got:\n%s", body)
+		t.Fatalf("uqipl.log should be empty when no ips are banned, got:\n%s", body)
 	}
 }
 
@@ -286,14 +286,14 @@ func TestUpdateInboundClientIps_ExcessLiveIpIsStillBanned(t *testing.T) {
 		t.Errorf("banned IP 10.1.0.1 must NOT be persisted; got %v", persisted)
 	}
 
-	// 3xipl.log must contain the ban line in the exact fail2ban format.
+	// uqipl.log must contain the ban line in the exact fail2ban format.
 	body, err := os.ReadFile(readIpLimitLogPath())
 	if err != nil {
-		t.Fatalf("read 3xipl.log: %v", err)
+		t.Fatalf("read uqipl.log: %v", err)
 	}
 	wantSubstr := "[LIMIT_IP] Email = pr4091-abuse || Disconnecting OLD IP = 10.1.0.1"
 	if !contains(string(body), wantSubstr) {
-		t.Fatalf("3xipl.log missing expected ban line %q\nfull log:\n%s", wantSubstr, body)
+		t.Fatalf("uqipl.log missing expected ban line %q\nfull log:\n%s", wantSubstr, body)
 	}
 }
 
@@ -319,7 +319,7 @@ func TestProcessObserved_CollectsIpsWithoutLimit(t *testing.T) {
 
 	if info, err := os.Stat(readIpLimitLogPath()); err == nil && info.Size() > 0 {
 		body, _ := os.ReadFile(readIpLimitLogPath())
-		t.Fatalf("3xipl.log should be empty with no limit set, got:\n%s", body)
+		t.Fatalf("uqipl.log should be empty with no limit set, got:\n%s", body)
 	}
 }
 
@@ -359,7 +359,7 @@ func (s staticOnlineUsers) GetOnlineUsers() ([]xray.OnlineUser, bool, error) {
 // the setup can ban (limit 1, two IPs, fake fail2ban), so the flag stops it.
 func TestRun_RecordsIpsWhenFail2banDisabled(t *testing.T) {
 	setupIntegrationDB(t)
-	t.Setenv("XUI_ENABLE_FAIL2BAN", "false")
+	t.Setenv("UQUI_ENABLE_FAIL2BAN", "false")
 	fakeFail2BanClient(t)
 
 	const email = "track-only-user"
@@ -380,7 +380,7 @@ func TestRun_RecordsIpsWhenFail2banDisabled(t *testing.T) {
 	}
 	if info, err := os.Stat(readIpLimitLogPath()); err == nil && info.Size() > 0 {
 		body, _ := os.ReadFile(readIpLimitLogPath())
-		t.Fatalf("3xipl.log must stay empty with fail2ban disabled, got:\n%s", body)
+		t.Fatalf("uqipl.log must stay empty with fail2ban disabled, got:\n%s", body)
 	}
 }
 
@@ -767,16 +767,16 @@ func watchInboundSettingsLike(t *testing.T, observe func(*gorm.DB)) {
 	t.Cleanup(func() { _ = query.Remove(hook) })
 }
 
-// readIpLimitLogPath reads the 3xipl.log path the same way the job
+// readIpLimitLogPath reads the uqipl.log path the same way the job
 // does via xray.GetIPLimitLogPath but without importing xray here
 // just for the path helper (which would pull a lot more deps into the
 // test binary). The env-derived log folder is deterministic.
 func readIpLimitLogPath() string {
-	folder := os.Getenv("XUI_LOG_FOLDER")
+	folder := os.Getenv("UQUI_LOG_FOLDER")
 	if folder == "" {
 		folder = filepath.Join(".", "log")
 	}
-	return filepath.Join(folder, "3xipl.log")
+	return filepath.Join(folder, "uqipl.log")
 }
 
 func contains(haystack, needle string) bool {
@@ -1013,7 +1013,7 @@ func TestUpdateInboundClientIps_AllowlistedIpIsNeitherCountedNorBanned(t *testin
 // and must be recorded and limited even while the online-stats API has nothing.
 func TestRun_EnforcesIpLimitOnMtprotoClients(t *testing.T) {
 	setupIntegrationDB(t)
-	t.Setenv("XUI_ENABLE_FAIL2BAN", "true")
+	t.Setenv("UQUI_ENABLE_FAIL2BAN", "true")
 	fakeFail2BanClient(t)
 
 	const email = "mtproto-user"
@@ -1034,10 +1034,10 @@ func TestRun_EnforcesIpLimitOnMtprotoClients(t *testing.T) {
 	}
 	body, err := os.ReadFile(readIpLimitLogPath())
 	if err != nil {
-		t.Fatalf("read 3xipl.log: %v", err)
+		t.Fatalf("read uqipl.log: %v", err)
 	}
 	want := "[LIMIT_IP] Email = " + email + " || Disconnecting OLD IP = 203.0.113.30 || Timestamp = "
 	if !strings.Contains(string(body), want) || strings.Contains(string(body), "203.0.113.31") {
-		t.Fatalf("the oldest address alone must be queued for a ban, 3xipl.log:\n%s", body)
+		t.Fatalf("the oldest address alone must be queued for a ban, uqipl.log:\n%s", body)
 	}
 }

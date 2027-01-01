@@ -17,7 +17,7 @@ import { router } from '@/routes';
 
 // A stale tab keeps this entry's old chunk URLs after a deploy. Reload once per
 // panel base path and entry URL; the same bundle must not loop on a real outage.
-const chunkRecoveryKey = `xui:chunk-recovery:${window.X_UI_BASE_PATH || '/'}:${import.meta.url}`;
+const chunkRecoveryKey = `uqui:chunk-recovery:${window.UQ_UI_BASE_PATH || '/'}:${import.meta.url}`;
 let chunkRecoveryCommitted = false;
 
 window.addEventListener('vite:preloadError', (event) => {

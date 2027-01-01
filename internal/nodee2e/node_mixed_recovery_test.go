@@ -24,8 +24,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 const mixedDeleteEmail = "mixed-pending-delete@fixture"
@@ -58,7 +58,7 @@ type mixedLoadFixture struct {
 
 func TestNodeMixedCRUDAndAccountingAfterRestart(t *testing.T) {
 	binary := panelBinary(t)
-	if os.Getenv("XUI_NODE_E2E_XRAY_BINARY") == "" {
+	if os.Getenv("UQUI_NODE_E2E_XRAY_BINARY") == "" {
 		t.Skip("requires Xray")
 	}
 	f := newMixedLoadFixture(t, binary, []int{2, 1, 2, 1}, 8, 0, nil)

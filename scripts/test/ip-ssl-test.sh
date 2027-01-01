@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-source /dev/stdin < <(awk '/^# check root/ { exit } { print }' "$ROOT/x-ui.sh")
+source /dev/stdin < <(awk '/^# check root/ { exit } { print }' "$ROOT/uq-ui.sh")
 TEMP=$(mktemp -d)
 trap 'rm -rf "$TEMP"' EXIT
 

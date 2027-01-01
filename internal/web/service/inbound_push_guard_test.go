@@ -11,18 +11,18 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testxray"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testxray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/wirecodec"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // serveInbounds stores rows and lets the running core have those that serve.
 func serveInbounds(t *testing.T, rows map[*model.Inbound]bool) {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
 	if err := os.WriteFile(xray.GetBinaryPath(), []byte(testxray.CoreScript("26.10.21", true)), 0o755); err != nil {
 		t.Fatal(err)
 	}

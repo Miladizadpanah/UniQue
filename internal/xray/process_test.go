@@ -16,7 +16,7 @@ import (
 
 	"github.com/op/go-logging"
 
-	xuilogger "github.com/mhsanaei/3x-ui/v3/internal/logger"
+	uquilogger "github.com/Miladizadpanah/UniQue/v3/internal/logger"
 )
 
 func TestWriteFileAtomicModeAndRenameFailure(t *testing.T) {
@@ -131,8 +131,8 @@ func TestStopKillsProcessThatIgnoresSIGTERM(t *testing.T) {
 
 func initProcessTestLogger(t *testing.T) {
 	t.Helper()
-	t.Setenv("XUI_LOG_FOLDER", t.TempDir())
-	xuilogger.InitLogger(logging.ERROR)
+	t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
+	uquilogger.InitLogger(logging.ERROR)
 }
 
 func startProcessHelper(t *testing.T, mode string) *process {
@@ -246,7 +246,7 @@ func TestManagedCoreLogsUnexpectedExitWithPIDAndStatus(t *testing.T) {
 				t.Fatal(err)
 			}
 			matches := 0
-			for _, line := range xuilogger.GetLogs(32, "WARNING") {
+			for _, line := range uquilogger.GetLogs(32, "WARNING") {
 				if strings.Contains(line, "xray_lifecycle event=unexpected_exit origin=child reason=process_exit") &&
 					strings.Contains(line, " old_pid="+strconv.Itoa(cmd.Process.Pid)+" new_pid=0 ") {
 					matches++

@@ -1,4 +1,4 @@
-// Package web provides the main web server implementation for the 3x-ui panel,
+// Package web provides the main web server implementation for the uq-ui panel,
 // including HTTP/HTTPS serving, routing, templates, and background job scheduling.
 package web
 
@@ -19,30 +19,30 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgkern"
-	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgnet"
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/mtproto"
-	"github.com/mhsanaei/3x-ui/v3/internal/tuic"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/cronspec"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/sys"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/controller"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/job"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/locale"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/middleware"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/network"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service/discord"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service/email"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service/panel"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service/tgbot"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service/wechat"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/websocket"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/amneziawgkern"
+	"github.com/Miladizadpanah/UniQue/v3/internal/amneziawgnet"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/eventbus"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/mtproto"
+	"github.com/Miladizadpanah/UniQue/v3/internal/tuic"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/common"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/cronspec"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/sys"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/controller"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/job"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/locale"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/middleware"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/network"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service/discord"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service/email"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service/panel"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service/tgbot"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service/wechat"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/websocket"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 
 	"github.com/gin-contrib/gzip"
 	"github.com/gin-contrib/sessions"
@@ -121,13 +121,13 @@ func EmbeddedDist() embed.FS {
 	return distFS
 }
 
-// Server represents the main web server for the 3x-ui panel with controllers, services, and scheduled jobs.
+// Server represents the main web server for the uq-ui panel with controllers, services, and scheduled jobs.
 type Server struct {
 	httpServer *http.Server
 	listener   net.Listener
 
 	index *controller.IndexController
-	panel *controller.XUIController
+	panel *controller.UQUIController
 	api   *controller.APIController
 	ws    *controller.WebSocketController
 
@@ -260,7 +260,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 		sessionOptions.MaxAge = sessionMaxAge * 60 // minutes -> seconds
 	}
 	store.Options(sessionOptions)
-	engine.Use(sessions.Sessions("3x-ui", store))
+	engine.Use(sessions.Sessions("uq-ui", store))
 	engine.Use(func(c *gin.Context) {
 		c.Set("base_path", basePath)
 	})
@@ -303,7 +303,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	g.GET("/icons/:name", controller.ServePWAIcon)
 
 	s.index = controller.NewIndexController(g)
-	s.panel = controller.NewXUIController(g)
+	s.panel = controller.NewUQUIController(g)
 	s.api = controller.NewAPIController(g, engine)
 
 	// Initialize WebSocket hub
@@ -666,9 +666,9 @@ func (s *Server) start(restartXray bool, startTgBot bool) (err error) {
 	}
 	if _, configured, envErr := config.GetPortOverride(); configured {
 		if envErr != nil {
-			logger.Warning("Ignoring invalid XUI_PORT; using configured web port:", port, envErr)
+			logger.Warning("Ignoring invalid UQUI_PORT; using configured web port:", port, envErr)
 		} else {
-			logger.Info("Using XUI_PORT override for web panel port:", port)
+			logger.Info("Using UQUI_PORT override for web panel port:", port)
 		}
 	}
 	listenAddr := net.JoinHostPort(listen, strconv.Itoa(port))
@@ -794,7 +794,7 @@ func (s *Server) start(restartXray bool, startTgBot bool) (err error) {
 		if err := s.tgbotService.TestConnection(); err != nil {
 			return fmt.Errorf("telegram API test failed: %w", err)
 		}
-		s.tgbotService.SendMsgToTgbotAdmins("✅ Test message from 3x-ui")
+		s.tgbotService.SendMsgToTgbotAdmins("✅ Test message from uq-ui")
 		return nil
 	})
 

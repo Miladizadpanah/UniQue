@@ -3,7 +3,7 @@ package sub
 import (
 	"errors"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 var errWireguardDeviceUnavailable = errors.New("wireguard device unavailable")

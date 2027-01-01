@@ -170,8 +170,8 @@ func TestClientOnInboundsWithDifferentKeysRunsOnItsNode(t *testing.T) {
 
 // A panel up to v3.13.0 gives a client one password for all its inbounds, whatever their entries say.
 func TestOlderNodeServesTheKeyItsMasterShows(t *testing.T) {
-	bin, old := panelBinary(t), os.Getenv("XUI_NODE_E2E_OLD_BINARY")
-	if old == "" || os.Getenv("XUI_NODE_E2E_XRAY_BINARY") == "" {
+	bin, old := panelBinary(t), os.Getenv("UQUI_NODE_E2E_OLD_BINARY")
+	if old == "" || os.Getenv("UQUI_NODE_E2E_XRAY_BINARY") == "" {
 		t.Skip("requires a baseline panel and Xray")
 	}
 	master, node := newPanel(t, bin, "one-key-master"), newPanel(t, old, "one-key-node")

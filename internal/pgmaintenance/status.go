@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
 )
 
 // HostStatus is the secret-free host maintenance summary for the root SSH menu.
@@ -168,7 +168,7 @@ func readStatusFallbackSettingsAndRelOID(ctx context.Context, dsn string) (Setti
 	if err != nil {
 		return Settings{}, false, 0
 	}
-	cfg.RuntimeParams["application_name"] = "3x-ui-pg-maint-status"
+	cfg.RuntimeParams["application_name"] = "uq-ui-pg-maint-status"
 	cfg.RuntimeParams["search_path"] = "pg_catalog, pg_temp"
 	cfg.ConnectTimeout = 3 * time.Second
 	readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)

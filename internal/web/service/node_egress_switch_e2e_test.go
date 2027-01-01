@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
 )
 
 // The core keeps a connection on the outbound it was opened with. One opened between the save and the change

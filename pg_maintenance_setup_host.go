@@ -14,24 +14,24 @@ import (
 
 	"github.com/joho/godotenv"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/pgmaintenance"
+	"github.com/Miladizadpanah/UniQue/v3/internal/pgmaintenance"
 )
 
 var aptUnsafeLineRe = regexp.MustCompile(`(?m)^(Remv |Inst [^ ]+ \[)`)
 
-// verifyOfflinePanelServiceConfig checks systemd unit and drop-in overrides when x-ui.service is stopped.
+// verifyOfflinePanelServiceConfig checks systemd unit and drop-in overrides when uq-ui.service is stopped.
 func verifyOfflinePanelServiceConfig(envPath, dbType, dsn, loadState, envProp, envFilesProp string) error {
 	loadState = strings.TrimSpace(loadState)
 	if loadState == "not-found" {
 		return nil
 	}
 	if loadState != "loaded" {
-		return errors.New("x-ui.service systemd state is ambiguous; align or start x-ui.service before setup")
+		return errors.New("uq-ui.service systemd state is ambiguous; align or start uq-ui.service before setup")
 	}
 
 	envTokens, err := splitSystemdTokens(envProp)
 	if err != nil {
-		return errors.New("x-ui.service Environment configuration is ambiguous; align or start x-ui.service before setup")
+		return errors.New("uq-ui.service Environment configuration is ambiguous; align or start uq-ui.service before setup")
 	}
 	envHasMatchingType := false
 	envHasMatchingDSN := false
@@ -41,14 +41,14 @@ func verifyOfflinePanelServiceConfig(envPath, dbType, dsn, loadState, envProp, e
 			continue
 		}
 		switch key {
-		case "XUI_DB_TYPE":
+		case "UQUI_DB_TYPE":
 			if strings.ToLower(strings.TrimSpace(val)) != dbType {
-				return errors.New("x-ui.service overrides XUI_DB_TYPE differently from the panel environment file; align the service configuration before setup")
+				return errors.New("uq-ui.service overrides UQUI_DB_TYPE differently from the panel environment file; align the service configuration before setup")
 			}
 			envHasMatchingType = true
-		case "XUI_DB_DSN":
+		case "UQUI_DB_DSN":
 			if strings.TrimSpace(val) != dsn {
-				return errors.New("x-ui.service overrides XUI_DB_DSN differently from the panel environment file; align the service configuration before setup")
+				return errors.New("uq-ui.service overrides UQUI_DB_DSN differently from the panel environment file; align the service configuration before setup")
 			}
 			envHasMatchingDSN = true
 		}
@@ -56,7 +56,7 @@ func verifyOfflinePanelServiceConfig(envPath, dbType, dsn, loadState, envProp, e
 
 	envFiles, err := parseSystemdEnvironmentFiles(envFilesProp)
 	if err != nil {
-		return errors.New("x-ui.service EnvironmentFiles configuration is ambiguous; align or start x-ui.service before setup")
+		return errors.New("uq-ui.service EnvironmentFiles configuration is ambiguous; align or start uq-ui.service before setup")
 	}
 	matchedEnvPath := false
 	cleanEnvPath := filepath.Clean(envPath)
@@ -79,18 +79,18 @@ func verifyOfflinePanelServiceConfig(envPath, dbType, dsn, loadState, envProp, e
 		}
 		vals, err := godotenv.Read(cleanOther)
 		if err != nil {
-			return errors.New("x-ui.service loads an unreadable additional environment file; align or start x-ui.service before setup")
+			return errors.New("uq-ui.service loads an unreadable additional environment file; align or start uq-ui.service before setup")
 		}
-		if rawType, ok := vals["XUI_DB_TYPE"]; ok && strings.ToLower(strings.TrimSpace(rawType)) != dbType {
-			return errors.New("x-ui.service loads an additional environment file with a conflicting XUI_DB_TYPE; align the service configuration before setup")
+		if rawType, ok := vals["UQUI_DB_TYPE"]; ok && strings.ToLower(strings.TrimSpace(rawType)) != dbType {
+			return errors.New("uq-ui.service loads an additional environment file with a conflicting UQUI_DB_TYPE; align the service configuration before setup")
 		}
-		if rawDSN, ok := vals["XUI_DB_DSN"]; ok && strings.TrimSpace(rawDSN) != dsn {
-			return errors.New("x-ui.service loads an additional environment file with a conflicting XUI_DB_DSN; align the service configuration before setup")
+		if rawDSN, ok := vals["UQUI_DB_DSN"]; ok && strings.TrimSpace(rawDSN) != dsn {
+			return errors.New("uq-ui.service loads an additional environment file with a conflicting UQUI_DB_DSN; align the service configuration before setup")
 		}
 	}
 
 	if !matchedEnvPath && (!envHasMatchingType || !envHasMatchingDSN) {
-		return errors.New("x-ui.service does not reference the installed panel environment file; align or start x-ui.service before setup")
+		return errors.New("uq-ui.service does not reference the installed panel environment file; align or start uq-ui.service before setup")
 	}
 	return nil
 }

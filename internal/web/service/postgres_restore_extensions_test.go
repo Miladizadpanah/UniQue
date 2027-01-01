@@ -13,15 +13,15 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/pgmaintenance"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/pgmaintenance"
 )
 
 func TestPostgresBackupRestoreWithExtensionsAsPanelRole(t *testing.T) {
-	adminDSN := strings.TrimSpace(os.Getenv("XUI_TEST_PG_DSN"))
+	adminDSN := strings.TrimSpace(os.Getenv("UQUI_TEST_PG_DSN"))
 	if adminDSN == "" {
-		t.Skip("set XUI_TEST_PG_DSN to run real PostgreSQL backup/restore tests")
+		t.Skip("set UQUI_TEST_PG_DSN to run real PostgreSQL backup/restore tests")
 	}
 	if runtime.GOOS == "windows" {
 		t.Skip("the isolated core executable fixture requires a POSIX environment")
@@ -29,7 +29,7 @@ func TestPostgresBackupRestoreWithExtensionsAsPanelRole(t *testing.T) {
 	t.Setenv(pgmaintenance.StateDirEnv, t.TempDir())
 	parsed, err := url.Parse(adminDSN)
 	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") {
-		t.Skip("XUI_TEST_PG_DSN must be a postgres:// URL for the extension restore test")
+		t.Skip("UQUI_TEST_PG_DSN must be a postgres:// URL for the extension restore test")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -40,10 +40,10 @@ func TestPostgresBackupRestoreWithExtensionsAsPanelRole(t *testing.T) {
 	t.Cleanup(func() { _ = admin.Close(context.Background()) })
 
 	suffix := fmt.Sprintf("%d_%d", os.Getpid(), time.Now().UnixNano())
-	roleName := "xui_panel_role_" + suffix
+	roleName := "uqui_panel_role_" + suffix
 	rolePassword := "panel-role-password"
-	sourceDB := "xui_panel_source_" + suffix
-	destDB := "xui_panel_dest_" + suffix
+	sourceDB := "uqui_panel_source_" + suffix
+	destDB := "uqui_panel_dest_" + suffix
 	roleIdent := pgx.Identifier{roleName}.Sanitize()
 
 	createDatabase := func(name string) {

@@ -27,15 +27,15 @@ import (
 	"github.com/gin-gonic/gin"
 	gormlog "gorm.io/gorm/logger"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/crypto"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/inboundsummary"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/middleware"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/crypto"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/inboundsummary"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/middleware"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 const summaryScaleToken = "disposable-inbound-summary-scale-token"
@@ -75,10 +75,10 @@ func TestAuthenticatedInboundSummaryScale(t *testing.T) {
 	}
 	fixtures := []fixture{{1000, false, 20, false}, {1000, true, 20, false}}
 	samples, warmups := 1, 1
-	contention := os.Getenv("XUI_SUMMARY_CONTENTION_TEST") == "1"
-	scaled := os.Getenv("XUI_SUMMARY_SCALE_TEST") == "1"
-	prodShape := os.Getenv("XUI_SUMMARY_PROD_SHAPE_TEST") == "1"
-	payloadDir := os.Getenv("XUI_SUMMARY_PAYLOAD_DIR")
+	contention := os.Getenv("UQUI_SUMMARY_CONTENTION_TEST") == "1"
+	scaled := os.Getenv("UQUI_SUMMARY_SCALE_TEST") == "1"
+	prodShape := os.Getenv("UQUI_SUMMARY_PROD_SHAPE_TEST") == "1"
+	payloadDir := os.Getenv("UQUI_SUMMARY_PAYLOAD_DIR")
 	if scaled {
 		fixtures = append(fixtures,
 			fixture{10000, false, 20, false},
@@ -103,8 +103,8 @@ func TestAuthenticatedInboundSummaryScale(t *testing.T) {
 	} else if payloadDir != "" && !prodShape {
 		fixtures = []fixture{{54000, false, 20, false}}
 	}
-	samples = summaryScaleSetting(t, "XUI_SUMMARY_SAMPLES", samples)
-	warmups = summaryScaleSetting(t, "XUI_SUMMARY_WARMUPS", warmups)
+	samples = summaryScaleSetting(t, "UQUI_SUMMARY_SAMPLES", samples)
+	warmups = summaryScaleSetting(t, "UQUI_SUMMARY_WARMUPS", warmups)
 	revision := summaryGitMetadata("rev-parse", "HEAD")
 	tracked := summaryGitMetadata("status", "--porcelain", "--untracked-files=no")
 	for _, f := range fixtures {
@@ -194,7 +194,7 @@ func TestAuthenticatedInboundSummaryScale(t *testing.T) {
 }
 
 func summaryGitMetadata(args ...string) string {
-	git := os.Getenv("XUI_SUMMARY_GIT")
+	git := os.Getenv("UQUI_SUMMARY_GIT")
 	if git == "" {
 		git = "git"
 	}
@@ -423,7 +423,7 @@ func newSummaryScaleHTTPServer(t *testing.T) *httptest.Server {
 		t.Fatal(err)
 	}
 	router := gin.New()
-	router.Use(sessions.Sessions("3x-ui", cookie.NewStore([]byte("disposable-summary-scale-cookie"))))
+	router.Use(sessions.Sessions("uq-ui", cookie.NewStore([]byte("disposable-summary-scale-cookie"))))
 	router.Use(gingzip.Gzip(gingzip.DefaultCompression))
 	router.Use(middleware.DatabaseWork(service.BeginDatabaseWork))
 	api := &APIController{}

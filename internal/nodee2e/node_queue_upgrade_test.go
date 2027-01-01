@@ -13,14 +13,14 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 func TestPersistedMasterDeleteQueueAcrossUpgrade(t *testing.T) {
 	current := panelBinary(t)
-	legacy := os.Getenv("XUI_NODE_E2E_PRE_UPGRADE_BINARY")
-	if legacy == "" || os.Getenv("XUI_NODE_E2E_XRAY_BINARY") == "" {
-		t.Skip("requires XUI_NODE_E2E_PRE_UPGRADE_BINARY and XUI_NODE_E2E_XRAY_BINARY")
+	legacy := os.Getenv("UQUI_NODE_E2E_PRE_UPGRADE_BINARY")
+	if legacy == "" || os.Getenv("UQUI_NODE_E2E_XRAY_BINARY") == "" {
+		t.Skip("requires UQUI_NODE_E2E_PRE_UPGRADE_BINARY and UQUI_NODE_E2E_XRAY_BINARY")
 	}
 	const present, absent, recreated, replicated, unrelated = "old-present", "old-absent", "old-recreated", "old-replicated", "unrelated"
 	client := func(email, subID string) map[string]any {

@@ -23,16 +23,16 @@ func TestUpdateChecksServiceUnitBeforeInstallingPackages(t *testing.T) {
 		t.Fatal("update.sh: missing entry point")
 	}
 	driver := `red= green= plain= curl_bin=curl
-xui_folder="$TEST_ROOT/x-ui" xui_service="$TEST_ROOT/systemd" release="$TEST_RELEASE"
-load_xui_env() { :; }
-normalize_xui_folder() { printf '%s\n' "$1"; }
+uqui_folder="$TEST_ROOT/uq-ui" uqui_service="$TEST_ROOT/systemd" release="$TEST_RELEASE"
+load_uqui_env() { :; }
+normalize_uqui_folder() { printf '%s\n' "$1"; }
 require_writable_update_paths() { :; }
 install_base() { echo "packages installed"; }
-update_x-ui() { echo "update started"; }
+update_uq-ui() { echo "update started"; }
 ` + scriptFunction(t, "update.sh", "_fail") + scriptFunction(t, "update.sh", "prepare_update_environment") +
 		scriptFunction(t, "update.sh", "require_service_unit") + body
 	driver = strings.NewReplacer(
-		"/etc/init.d/x-ui", "$TEST_ROOT/init.d/x-ui",
+		"/etc/init.d/uq-ui", "$TEST_ROOT/init.d/uq-ui",
 		"/.dockerenv", "$TEST_ROOT/.dockerenv",
 		"/run/.containerenv", "$TEST_ROOT/.containerenv",
 	).Replace(driver)
@@ -42,16 +42,16 @@ update_x-ui() { echo "update started"; }
 		wantExit                                    int
 	}{
 		{"official image", "alpine", "", "", "true", "docker compose pull", 2},
-		{"official image with stale alpine unit", "alpine", "init.d/x-ui", ".dockerenv", "true", "docker compose pull", 2},
-		{"official image with stale systemd unit", "ubuntu", "systemd/x-ui.service", ".dockerenv", "true", "docker compose pull", 2},
+		{"official image with stale alpine unit", "alpine", "init.d/uq-ui", ".dockerenv", "true", "docker compose pull", 2},
+		{"official image with stale systemd unit", "ubuntu", "systemd/uq-ui.service", ".dockerenv", "true", "docker compose pull", 2},
 		{"dockerenv marker without a unit", "alpine", "", ".dockerenv", "", "docker compose pull", 2},
 		{"containerenv marker without a unit", "ubuntu", "", ".containerenv", "", "docker compose pull", 2},
-		{"init-bearing container with dockerenv and systemd unit", "ubuntu", "systemd/x-ui.service", ".dockerenv", "", "packages installed\nupdate started\n", 0},
-		{"init-bearing container with containerenv and alpine unit", "alpine", "init.d/x-ui", ".containerenv", "", "packages installed\nupdate started\n", 0},
-		{"alpine host without a unit", "alpine", "", "", "", "ERROR: x-ui service unit not installed.", 2},
-		{"systemd host without a unit", "ubuntu", "", "", "", "ERROR: x-ui service unit not installed.", 2},
-		{"alpine install", "alpine", "init.d/x-ui", "", "", "packages installed\nupdate started\n", 0},
-		{"systemd install", "ubuntu", "systemd/x-ui.service", "", "", "packages installed\nupdate started\n", 0},
+		{"init-bearing container with dockerenv and systemd unit", "ubuntu", "systemd/uq-ui.service", ".dockerenv", "", "packages installed\nupdate started\n", 0},
+		{"init-bearing container with containerenv and alpine unit", "alpine", "init.d/uq-ui", ".containerenv", "", "packages installed\nupdate started\n", 0},
+		{"alpine host without a unit", "alpine", "", "", "", "ERROR: uq-ui service unit not installed.", 2},
+		{"systemd host without a unit", "ubuntu", "", "", "", "ERROR: uq-ui service unit not installed.", 2},
+		{"alpine install", "alpine", "init.d/uq-ui", "", "", "packages installed\nupdate started\n", 0},
+		{"systemd install", "ubuntu", "systemd/uq-ui.service", "", "", "packages installed\nupdate started\n", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -72,8 +72,8 @@ update_x-ui() { echo "update started"; }
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, bash, "-c", driver)
-			cmd.Env = append(filterEnv(os.Environ(), "XUI_", "TEST_"),
-				"TEST_ROOT="+dir, "TEST_RELEASE="+tc.release, "XUI_IN_DOCKER="+tc.inDocker)
+			cmd.Env = append(filterEnv(os.Environ(), "UQUI_", "TEST_"),
+				"TEST_ROOT="+dir, "TEST_RELEASE="+tc.release, "UQUI_IN_DOCKER="+tc.inDocker)
 			out, err := cmd.CombinedOutput()
 			exit := 0
 			var exitErr *exec.ExitError
@@ -94,13 +94,13 @@ update_x-ui() { echo "update started"; }
 
 func TestMenuRefusesInPlaceUpdateInDockerImage(t *testing.T) {
 	bash := requireBash(t)
-	source, err := os.ReadFile("x-ui.sh")
+	source, err := os.ReadFile("uq-ui.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var guard string
 	if strings.Contains(string(source), "\nrefuse_update_in_docker_image() {\n") {
-		guard = scriptFunction(t, "x-ui.sh", "refuse_update_in_docker_image")
+		guard = scriptFunction(t, "uq-ui.sh", "refuse_update_in_docker_image")
 	}
 	for _, fn := range []string{"update", "update_dev", "legacy_version"} {
 		t.Run(fn, func(t *testing.T) {
@@ -110,7 +110,7 @@ LOGI() { echo "$*"; }
 confirm() { return 0; }
 before_show_menu() { :; }
 curl() { printf 'echo "script ran"\n'; }
-` + guard + scriptFunction(t, "x-ui.sh", fn) + fn + " 0\n"
+` + guard + scriptFunction(t, "uq-ui.sh", fn) + fn + " 0\n"
 			for _, tc := range []struct {
 				name, inDocker, want, reject string
 				wantFail                     bool
@@ -123,7 +123,7 @@ curl() { printf 'echo "script ran"\n'; }
 					defer cancel()
 					cmd := exec.CommandContext(ctx, bash, "-c", driver)
 					cmd.Stdin = strings.NewReader("2.4.0\n")
-					cmd.Env = append(filterEnv(os.Environ(), "XUI_"), "XUI_IN_DOCKER="+tc.inDocker)
+					cmd.Env = append(filterEnv(os.Environ(), "UQUI_"), "UQUI_IN_DOCKER="+tc.inDocker)
 					out, err := cmd.CombinedOutput()
 					if !strings.Contains(string(out), tc.want) || strings.Contains(string(out), tc.reject) {
 						t.Fatalf("want %q and not %q in:\n%s", tc.want, tc.reject, out)

@@ -17,8 +17,8 @@ import (
 	"github.com/xtls/xray-core/proxy/vless"
 	"google.golang.org/grpc"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
 )
 
 type trafficFakeCore struct {

@@ -56,10 +56,10 @@ function SidebarFixture() {
 function setupSidebarStory(pinned: boolean) {
   return () => {
     const prevPinned = localStorage.getItem('sidebar-pinned');
-    const prevVer = window.X_UI_CUR_VER;
+    const prevVer = window.UQ_UI_CUR_VER;
     if (pinned) localStorage.setItem('sidebar-pinned', 'true');
     else localStorage.removeItem('sidebar-pinned');
-    window.X_UI_CUR_VER = 'v3.12.0';
+    window.UQ_UI_CUR_VER = 'v3.12.0';
 
     const originalFetch = window.fetch;
     window.fetch = (input, init) => {
@@ -82,7 +82,7 @@ function setupSidebarStory(pinned: boolean) {
       window.fetch = originalFetch;
       if (prevPinned === null) localStorage.removeItem('sidebar-pinned');
       else localStorage.setItem('sidebar-pinned', prevPinned);
-      window.X_UI_CUR_VER = prevVer;
+      window.UQ_UI_CUR_VER = prevVer;
     };
   };
 }

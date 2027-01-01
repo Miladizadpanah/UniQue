@@ -18,11 +18,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/version"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/global"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/version"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/global"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 // PanelService provides business logic for panel management operations.
@@ -43,7 +43,7 @@ type PanelUpdateInfo struct {
 }
 
 const (
-	panelUpdaterURL      = "https://raw.githubusercontent.com/MHSanaei/3x-ui/main/update.sh"
+	panelUpdaterURL      = "https://raw.githubusercontent.com/Miladizadpanah/UniQue/main/update.sh"
 	maxPanelUpdaterBytes = 2 << 20
 	maxPanelReleaseBytes = 2 << 20
 	// devReleaseTag is the fixed-tag rolling pre-release the CI force-moves to the
@@ -72,11 +72,11 @@ type PanelUpdateStatus struct {
 
 // isDockerImage reports whether the panel explicitly runs from the official Docker image.
 func isDockerImage() bool {
-	return os.Getenv("XUI_IN_DOCKER") == "true"
+	return os.Getenv("UQUI_IN_DOCKER") == "true"
 }
 
 var (
-	githubReleaseBaseURL   = "https://api.github.com/repos/MHSanaei/3x-ui/releases"
+	githubReleaseBaseURL   = "https://api.github.com/repos/Miladizadpanah/UniQue/releases"
 	downloadPanelUpdaterFn = downloadPanelUpdater
 )
 
@@ -142,7 +142,7 @@ func (s *PanelService) RestartPanel(delay time.Duration) error {
 	return nil
 }
 
-// GetUpdateInfo checks GitHub for the latest 3x-ui release. When the dev channel
+// GetUpdateInfo checks GitHub for the latest uq-ui release. When the dev channel
 // is enabled on a dev build it compares commits against the rolling dev release;
 // otherwise it compares versions against the latest stable tag.
 func (s *PanelService) GetUpdateInfo() (*PanelUpdateInfo, error) {
@@ -323,20 +323,20 @@ func (s *PanelService) startUpdate(useDev bool) (int64, error) {
 		updateTag = devReleaseTag
 	}
 	updateScript := fmt.Sprintf("set -e; trap 'rm -f %s' EXIT; %s %s", shellQuote(scriptPath), shellQuote(bash), shellQuote(scriptPath))
-	runIDEnv := "XUI_UPDATE_RUN_ID=" + strconv.FormatInt(runID, 10)
-	statusFileEnv := "XUI_UPDATE_STATUS_FILE=" + statusFile
+	runIDEnv := "UQUI_UPDATE_RUN_ID=" + strconv.FormatInt(runID, 10)
+	statusFileEnv := "UQUI_UPDATE_STATUS_FILE=" + statusFile
 	// update.sh sends its curl downloads through the panel egress bridge. With socks5h the
 	// proxy resolves GitHub's hostnames, since this server's own DNS may be filtered.
-	egressEnv := "XUI_UPDATE_PROXY=" + strings.Replace(egressProxy, "socks5://", "socks5h://", 1)
+	egressEnv := "UQUI_UPDATE_PROXY=" + strings.Replace(egressProxy, "socks5://", "socks5h://", 1)
 	proxyEnv := updateProxyEnvVars()
 
 	if systemdRun, err := exec.LookPath("systemd-run"); err == nil {
-		unitName := fmt.Sprintf("x-ui-web-update-%d", time.Now().Unix())
+		unitName := fmt.Sprintf("uq-ui-web-update-%d", time.Now().Unix())
 		args := []string{
 			"--unit", unitName,
-			"--setenv", "XUI_MAIN_FOLDER=" + mainFolder,
-			"--setenv", "XUI_SERVICE=" + serviceFolder,
-			"--setenv", "XUI_UPDATE_TAG=" + updateTag,
+			"--setenv", "UQUI_MAIN_FOLDER=" + mainFolder,
+			"--setenv", "UQUI_SERVICE=" + serviceFolder,
+			"--setenv", "UQUI_UPDATE_TAG=" + updateTag,
 			"--setenv", runIDEnv,
 			"--setenv", statusFileEnv,
 			"--setenv", egressEnv,
@@ -364,9 +364,9 @@ func (s *PanelService) startUpdate(useDev bool) (int64, error) {
 
 	cmd := exec.CommandContext(context.Background(), bash, "-lc", updateScript)
 	cmd.Env = append(os.Environ(),
-		"XUI_MAIN_FOLDER="+mainFolder,
-		"XUI_SERVICE="+serviceFolder,
-		"XUI_UPDATE_TAG="+updateTag,
+		"UQUI_MAIN_FOLDER="+mainFolder,
+		"UQUI_SERVICE="+serviceFolder,
+		"UQUI_UPDATE_TAG="+updateTag,
 		runIDEnv,
 		statusFileEnv,
 		egressEnv,
@@ -487,7 +487,7 @@ func downloadPanelUpdater() (string, error) {
 		return "", fmt.Errorf("download panel updater: unexpected HTTP %d", resp.StatusCode)
 	}
 
-	file, err := os.CreateTemp("", "3x-ui-update-*.sh")
+	file, err := os.CreateTemp("", "uq-ui-update-*.sh")
 	if err != nil {
 		return "", err
 	}
@@ -591,17 +591,17 @@ func commitsEqual(a, b string) bool {
 }
 
 func resolveUpdateFolders() (string, string) {
-	mainFolder := os.Getenv("XUI_MAIN_FOLDER")
+	mainFolder := os.Getenv("UQUI_MAIN_FOLDER")
 	if mainFolder == "" {
 		if exePath, err := os.Executable(); err == nil {
 			mainFolder = filepath.Dir(exePath)
 		}
 	}
 	if mainFolder == "" {
-		mainFolder = "/usr/local/x-ui"
+		mainFolder = "/usr/local/uq-ui"
 	}
 
-	serviceFolder := os.Getenv("XUI_SERVICE")
+	serviceFolder := os.Getenv("UQUI_SERVICE")
 	if serviceFolder == "" {
 		serviceFolder = "/etc/systemd/system"
 	}

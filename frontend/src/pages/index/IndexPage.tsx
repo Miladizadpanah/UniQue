@@ -80,7 +80,7 @@ export default function IndexPage() {
     updateAvailable: false,
   });
 
-  const basePath = window.X_UI_BASE_PATH || '';
+  const basePath = window.UQ_UI_BASE_PATH || '';
 
   const [showIp, setShowIp] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
@@ -96,7 +96,7 @@ export default function IndexPage() {
   const [loading, setLoading] = useState(false);
   const [loadingTip, setLoadingTip] = useState(t('loading'));
 
-  const historyRangeKey = '3x-ui:overview-range:' + (basePath || '/');
+  const historyRangeKey = 'uq-ui:overview-range:' + (basePath || '/');
   const [historyRange, setHistoryRange] = useState(() => readHistoryRange(historyRangeKey));
   const changeHistoryRange = (range: OverviewRange) => {
     setHistoryRange(range);
@@ -123,7 +123,7 @@ export default function IndexPage() {
   }, []);
 
   const displayVersion = useMemo(
-    () => window.X_UI_CUR_VER || panelUpdateInfo.currentVersion || '?',
+    () => window.UQ_UI_CUR_VER || panelUpdateInfo.currentVersion || '?',
     [panelUpdateInfo.currentVersion],
   );
 

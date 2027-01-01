@@ -9,8 +9,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // AutoMigrate must create the hot-path indexes added for client group filters
@@ -55,7 +55,7 @@ func TestAutoMigrateCreatesHotPathIndexes(t *testing.T) {
 // An upgraded database gets the hot-path indexes from the model tags alone, and the
 // planner must pick them for the queries they were added for.
 func TestHotPathIndexesAppearOnUpgradeAndServeTheirQueries(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "x-ui.db")
+	path := filepath.Join(t.TempDir(), "uq-ui.db")
 	if err := InitDB(path); err != nil {
 		t.Fatalf("InitDB: %v", err)
 	}

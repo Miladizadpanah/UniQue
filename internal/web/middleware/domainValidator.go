@@ -1,4 +1,4 @@
-// Package middleware provides HTTP middleware functions for the 3x-ui web panel,
+// Package middleware provides HTTP middleware functions for the uq-ui web panel,
 // including domain validation utilities.
 package middleware
 
@@ -10,9 +10,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/clientip"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/clientip"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/common"
 
 	"github.com/gin-gonic/gin"
 )

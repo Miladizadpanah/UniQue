@@ -17,16 +17,16 @@ import (
 	"github.com/xlzd/gotp"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/sub"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/crypto"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/locale"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/middleware"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service/discord"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/session"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/sub"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/crypto"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/locale"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/middleware"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service/discord"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/session"
 )
 
 func TestUpdateUserRefreshesLoginEpochAndRevokesOldSessions(t *testing.T) {
@@ -132,7 +132,7 @@ func testUpdateUserEpoch(t *testing.T, mode string) {
 		t.Helper()
 		rec := request(http.MethodGet, "/test-login", "", nil, "")
 		cookies := rec.Result().Cookies()
-		if rec.Code != http.StatusOK || len(cookies) != 1 || cookies[0].Name != "3x-ui" {
+		if rec.Code != http.StatusOK || len(cookies) != 1 || cookies[0].Name != "uq-ui" {
 			t.Fatalf("login did not issue a session cookie: %d %s", rec.Code, rec.Body)
 		}
 		return cookies[0]
@@ -187,7 +187,7 @@ func testUpdateUserEpoch(t *testing.T, mode string) {
 		t.Fatalf("credential update failed: %d %s (decode: %v)", res.Code, res.Body, err)
 	}
 	cookies := res.Result().Cookies()
-	if len(cookies) != 1 || cookies[0].Name != "3x-ui" {
+	if len(cookies) != 1 || cookies[0].Name != "uq-ui" {
 		t.Fatal("credential update did not issue a refreshed login cookie")
 	}
 	after, err := auth.userService.GetFirstUser()
@@ -255,8 +255,8 @@ func TestValidateRegex(t *testing.T) {
 }
 
 func TestAPITokenMutationRoutesEnforceExpectedScope(t *testing.T) {
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	row := &model.ApiToken{Name: "route-scope", Token: crypto.HashTokenSHA256("token"), Enabled: true, Scope: model.ApiScopeNodeSync}
 	if err := database.GetDB().Create(row).Error; err != nil {
 		t.Fatalf("seed token: %v", err)
@@ -290,8 +290,8 @@ func TestAPITokenMutationRoutesEnforceExpectedScope(t *testing.T) {
 // GHSA-xqqw-jqqv-99h6: a save that keeps 2FA enabled must not be able to
 // rebind the authenticator without presenting a current code.
 func TestUpdateSettingRequiresCodeToReplaceTwoFactorToken(t *testing.T) {
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 
 	settingService := service.SettingService{}
 	if err := settingService.SetTwoFactorToken("ORIGINALSECRET234567"); err != nil {
@@ -364,8 +364,8 @@ func TestTestDiscordEndpoint(t *testing.T) {
 	}
 
 	// Setup DB
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	t.Cleanup(func() { SetDiscordService(nil) })
 
 	settingService := service.SettingService{}
@@ -556,8 +556,8 @@ func TestUpdateSettingSubPageEnableBackwardCompatibility(t *testing.T) {
 	const subID = "page-compat"
 	seed := func(t *testing.T) *service.SettingService {
 		t.Helper()
-		t.Setenv("XUI_DB_FOLDER", t.TempDir())
-		dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+		t.Setenv("UQUI_DB_FOLDER", t.TempDir())
+		dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 		service.InvalidateSettingsCache()
 		seedSubPageRouterFixture(t, subID)
 		if err := database.GetDB().Create(&model.Setting{Key: "subProfileMode", Value: service.SubProfileModeBuiltin}).Error; err != nil {

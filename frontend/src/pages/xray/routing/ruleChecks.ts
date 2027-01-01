@@ -8,7 +8,7 @@ export interface RuleProblem {
 const PORT_FIELDS = ['port', 'sourcePort', 'localPort', 'vlessRoute'] as const;
 
 // The panel rebuilds the rules under these tags on every save (xray_setting_dns_routing.go).
-const MANAGED_RULE_TAG = /^xui-dns-allow(-\d+)?$/;
+const MANAGED_RULE_TAG = /^uqui-dns-allow(-\d+)?$/;
 
 const CONDITION_KEYS = new Set([
   'domain',

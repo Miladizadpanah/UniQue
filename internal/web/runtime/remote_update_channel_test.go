@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec/nodepb"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/wirecodec"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/wirecodec/nodepb"
 
 	"google.golang.org/protobuf/proto"
 )

@@ -7,9 +7,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
 )
 
 const externalSubHwidKey = "externalSubHwid"
@@ -52,7 +52,7 @@ func ExternalSubscriptionHwidContext(ctx context.Context) (string, error) {
 	if value := strings.TrimSpace(row.Value); err == nil && value != "" {
 		return value, nil
 	}
-	hwid := "3x-ui-server-" + uuid.NewString()
+	hwid := "uq-ui-server-" + uuid.NewString()
 	row = model.Setting{Key: externalSubHwidKey, Value: hwid}
 	if err := db.Where(model.Setting{Key: externalSubHwidKey}).FirstOrCreate(&row).Error; err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {

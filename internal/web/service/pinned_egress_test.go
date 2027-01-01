@@ -21,10 +21,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 const (
@@ -365,8 +365,8 @@ func testPinnedEgressAcrossSaveAndApply(t *testing.T, proxyOn, proxyOff string) 
 	if err := os.Symlink(bin, filepath.Join(binDir, xray.GetBinaryName())); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("XUI_BIN_FOLDER", binDir)
-	t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+	t.Setenv("UQUI_BIN_FOLDER", binDir)
+	t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 	target, hits := egressTarget(t)
 	manager := useEgressManager(t)
 	service := &XrayService{}

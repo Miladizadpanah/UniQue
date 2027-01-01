@@ -14,10 +14,10 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func setupDeleteOrphans(t *testing.T) *gorm.DB {
@@ -443,7 +443,7 @@ func TestDeleteOrphansRejectsAttachFromPreviousDatabaseGeneration(t *testing.T) 
 	attached := make(chan error, 1)
 	go func() { _, err := svc.Attach(&InboundService{}, rec.Id, []int{inbound.Id}); attached <- err }()
 	awaitOrphanResult(t, read)
-	if err := database.InitDB(filepath.Join(os.Getenv("XUI_DB_FOLDER"), "x-ui.db")); err != nil {
+	if err := database.InitDB(filepath.Join(os.Getenv("UQUI_DB_FOLDER"), "uq-ui.db")); err != nil {
 		t.Fatal(err)
 	}
 	unblock()

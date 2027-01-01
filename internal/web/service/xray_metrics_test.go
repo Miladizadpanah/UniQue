@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/eventbus"
 )
 
 // probe is one observatory sample: whether the outbound is alive and the
@@ -61,7 +61,7 @@ func runObservatory(t *testing.T, threshold int, seq []probe) []eventbus.EventTy
 }
 
 func TestApplyObservatoryDebounce(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 
 	tests := []struct {
 		name      string
@@ -147,7 +147,7 @@ func TestValidObsTag(t *testing.T) {
 
 func TestApplyObservatoryKeepsUnicodeTags(t *testing.T) {
 	dbDir := t.TempDir()
-	dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(dbDir, "uq-ui.db"))
 
 	s := &XrayMetricsService{settingService: SettingService{}}
 	s.applyObservatory(time.Unix(1000, 0), map[string]rawObsEntry{

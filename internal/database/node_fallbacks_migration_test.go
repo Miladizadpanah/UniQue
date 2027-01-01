@@ -4,12 +4,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 // An older build stored the list it had pushed to a node in the inbound's settings, where it outlived its rows.
 func TestManagedFallbacksLeaveTheSettingsOfNodeInbounds(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "x-ui.db")
+	path := filepath.Join(t.TempDir(), "uq-ui.db")
 	if err := InitDB(path); err != nil {
 		t.Fatal(err)
 	}

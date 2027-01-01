@@ -146,7 +146,8 @@
         "emptyPassword": "Şifre zorunludur",
         "wrongUsernameOrPassword": "Geçersiz kullanıcı adı, şifre veya iki adımlı doğrulama kodu.",
         "successLogin": "Hesabınıza başarıyla giriş yaptınız."
-      }
+      },
+      "brand": "UniQue Paneli"
     },
     "index": {
       "cpu": "CPU",
@@ -165,7 +166,7 @@
       "xrayUpdates": "Xray Güncellemeleri",
       "xraySwitchClickDesk": "Dikkatli seçin, eski sürümler mevcut yapılandırmalarla uyumlu olmayabilir.",
       "updatePanel": "Paneli Güncelle",
-      "panelUpdateDesc": "Bu işlem 3X-UI'yi en son sürüme güncelleyecek ve panel servisini yeniden başlatacaktır.",
+      "panelUpdateDesc": "Bu işlem UQ-UI'yi en son sürüme güncelleyecek ve panel servisini yeniden başlatacaktır.",
       "panelUpdateDockerNotice": "Bu panel bir Docker imajından çalışıyor ve yerinde kendini güncelleyemez. Ana makinede yapılandırılan imaj ve etiketi çekip konteyneri yeniden oluşturun ya da derleme tabanlı Compose için kaynak kodu güncelleyip yeniden derleyin.",
       "currentPanelVersion": "Mevcut panel sürümü",
       "latestPanelVersion": "Panelin en son sürümü",
@@ -231,10 +232,10 @@
       "xraySwitchVersionDialogDesc": "Bu işlem Xray sürümünü #version# olarak değiştirecektir.",
       "xraySwitchVersionPopover": "Xray başarıyla güncellendi",
       "panelUpdateDialog": "Gerçekten paneli güncellemek istiyor musunuz?",
-      "panelUpdateDialogDesc": "Bu işlem 3X-UI'yi #version# sürümüne güncelleyecek ve panel servisini yeniden başlatacaktır.",
+      "panelUpdateDialogDesc": "Bu işlem UQ-UI'yi #version# sürümüne güncelleyecek ve panel servisini yeniden başlatacaktır.",
       "panelUpdateStartedPopover": "Panel güncellemesi başlatıldı",
       "panelUpdateFailedTitle": "Panel güncellemesi başarısız oldu",
-      "panelUpdateFailedDesc": "Güncelleme başarıyla tamamlanamadı. Sunucu günlüklerini kontrol edin veya komut satırından 'x-ui update' çalıştırın.",
+      "panelUpdateFailedDesc": "Güncelleme başarıyla tamamlanamadı. Sunucu günlüklerini kontrol edin veya komut satırından 'uq-ui update' çalıştırın.",
       "panelUpdateUnknownTitle": "Güncellemenin tamamlandığı doğrulanamadı",
       "panelUpdateUnknownDesc": "Panel zamanında bir sonuç bildirmedi. Geçerli sürümü kontrol etmek için sayfayı yenileyin veya sunucu günlüklerini kontrol edin.",
       "geofileUpdateDialog": "Geofile'ı gerçekten güncellemek istiyor musunuz?",
@@ -1013,7 +1014,7 @@
       "unblockHwidConfirm": "Bu cihazın bu aboneliği tekrar almasına izin verilsin mi?",
       "hwidBlockHint": "Cihaz engelleri, HWID sınırı 0 olsa bile bu abonelik için geçerlidir. Listeyi temizlemek engelleri kaldırmaz.",
       "clearHwidsConfirm": "Engellenmemiş tüm cihazlar kaldırılsın mı? Sonraki abonelik alımında yeniden kaydolurlar. Engellenen cihazlar engelli kalır.",
-      "limitIpFail2banMissing": "Fail2ban yüklü değil, bu nedenle IP sınırı uygulanamaz. Bu seçeneği etkinleştirmek için x-ui bash menüsünden Fail2ban'ı yükleyin.",
+      "limitIpFail2banMissing": "Fail2ban yüklü değil, bu nedenle IP sınırı uygulanamaz. Bu seçeneği etkinleştirmek için uq-ui bash menüsünden Fail2ban'ı yükleyin.",
       "limitIpFail2banWindows": "Fail2ban Windows'ta kullanılamadığından IP sınırı uygulanamaz.",
       "limitIpDisabled": "IP sınırı özelliği bu sunucuda devre dışı.",
       "password": "Şifre",
@@ -1656,7 +1657,7 @@
       "subAnnounce": "Duyuru",
       "subAnnounceDesc": "VPN istemcisinde görüntülenen duyuru metni. İstemci kimlik tokenlarını destekler: {{EMAIL}}, {{ID}}, {{SHORT_ID}}, {{SUB_ID}}, {{TELEGRAM_ID}}.",
       "subThemeDir": "Abonelik Tema Dizini",
-      "subThemeDirDesc": "Abonelik sayfası için özel bir şablon (index.html/sub.html) içeren klasörün mutlak yolu (örn. /etc/3x-ui/sub_templates/my-theme/). Varsayılan sayfayı kullanmak için boş bırakın.",
+      "subThemeDirDesc": "Abonelik sayfası için özel bir şablon (index.html/sub.html) içeren klasörün mutlak yolu (örn. /etc/uq-ui/sub_templates/my-theme/). Varsayılan sayfayı kullanmak için boş bırakın.",
       "subThemeDirDocs": "Şablon kılavuzu ↗",
       "subEnableRouting": "Yönlendirmeyi etkinleştir",
       "happLinkEnable": "Şifreli abonelik bağlantıları",
@@ -2254,7 +2255,7 @@
       "postgresMaintenance": {
         "title": "PostgreSQL Bakımı",
         "descriptionText": "Anahtar istenen durumu ayarlar; rozet doğrulanmış ana makine hazırlığını gösterir. Yalnızca public.clients tüm bloat eşiklerini aştığında ve ana makine güvenlik kontrolleri geçtiğinde, sunucunun yerel saat dilimini kullanarak çalışır.",
-        "setupHint": "Bu ana makineyi hazırlamak ve kaydetmek için sudo x-ui -> PostgreSQL Management -> Setup & Enable Automatic Maintenance komutunu çalıştırın.",
+        "setupHint": "Bu ana makineyi hazırlamak ve kaydetmek için sudo uq-ui -> PostgreSQL Management -> Setup & Enable Automatic Maintenance komutunu çalıştırın.",
         "time": "Bakım saati",
         "timeDesc": "Sunucu yerel saatiyle günlük HH:mm penceresi, 5 dakika toleranslı. Değişiklikler panel yeniden başlatılmadan uygulanır.",
         "status": {
@@ -3049,12 +3050,12 @@
     },
     "sponsors": {
       "title": "Sponsorlar",
-      "intro": "3X-UI geliştirmesini destekleyen şirketler. Sponsor bağlantıları yeni sekmede açılır.",
+      "intro": "UQ-UI geliştirmesini destekleyen şirketler. Sponsor bağlantıları yeni sekmede açılır.",
       "become": "Sponsor ol",
       "tag": "Sponsor",
       "visit": "Ziyaret et",
       "yourBrand": "Markanız burada",
-      "yourBrandText": "Şirketinizi her gün 3X-UI açan binlerce sunucu yöneticisinin önüne çıkarın."
+      "yourBrandText": "Şirketinizi her gün UQ-UI açan binlerce sunucu yöneticisinin önüne çıkarın."
     }
   },
   "tgbot": {
@@ -3098,7 +3099,7 @@
       "report": "🕰 Planlanmış Raporlar: {{ .RunTime }}\r\n",
       "datetime": "⏰ Tarih ve Saat: {{ .DateTime }}\r\n",
       "hostname": "💻 Sunucu: {{ .Hostname }}",
-      "version": "🚀 3X-UI Sürümü: {{ .Version }}\r\n",
+      "version": "🚀 UQ-UI Sürümü: {{ .Version }}\r\n",
       "xrayVersion": "📡 Xray Sürümü: {{ .XrayVersion }}\r\n",
       "ipv6": "🌐 IPv6: {{ .IPv6 }}",
       "ipv4": "🌐 IPv4: {{ .IPv4 }}",
@@ -3336,10 +3337,10 @@
   },
   "discord": {
     "test": {
-      "title": "3x-ui Discord Bildirim Testi",
+      "title": "uq-ui Discord Bildirim Testi",
       "body": "Bu, Discord bildirimlerinin doğru yapılandırıldığını doğrulayan bir test bildirimidir."
     },
-    "footer": "3x-ui Paneli",
+    "footer": "uq-ui Paneli",
     "fields": {
       "panelVersion": "Panel Sürümü",
       "xrayCore": "Xray Çekirdeği",
@@ -3374,13 +3375,13 @@
       "loginFailed": "Giriş Başarısız"
     },
     "report": {
-      "title": "📊 3x-ui Durum Raporu",
+      "title": "📊 uq-ui Durum Raporu",
       "summary": "**{{ .Host }}** için periyodik sunucu ve proxy durum raporu",
-      "footer": "3x-ui Zamanlanmış Rapor • Zamanlama: {{ .RunTime }}"
+      "footer": "uq-ui Zamanlanmış Rapor • Zamanlama: {{ .RunTime }}"
     },
     "commands": {
-      "helpTitle": "🤖 3x-ui Discord Bot Komutları",
-      "helpDescription": "3x-ui sunucusunu izlemek ve yönetmek için kullanılabilir komutlar:",
+      "helpTitle": "🤖 uq-ui Discord Bot Komutları",
+      "helpDescription": "uq-ui sunucusunu izlemek ve yönetmek için kullanılabilir komutlar:",
       "helpStatus": "Sistem yükünü, RAM'i, CPU'yu, bağlantıları ve çevrimiçi kullanıcıları gösterir",
       "helpReport": "Tam durum raporu oluşturur (yapılandırıldıysa veritabanı yedeğiyle)",
       "helpBackup": "Veritabanı yedek dosyasını hemen gönderir",
@@ -3388,10 +3389,10 @@
       "helpInbounds": "Yapılandırılmış tüm gelen bağlantıları portları ve istemci istatistikleriyle listeler",
       "helpRestart": "Xray çekirdeğini yeniden başlatır",
       "helpHelp": "Bu komut listesini gösterir",
-      "statusTitle": "⚡ 3x-ui Sunucu Durumu",
+      "statusTitle": "⚡ uq-ui Sunucu Durumu",
       "statusDescription": "**{{ .Host }}** için güncel çalışma metrikleri",
       "backupTitle": "🗄️ Veritabanı Yedeği",
-      "backupDescription": "`{{ .Time }}` tarihinde oluşturulan 3x-ui yedek arşivi",
+      "backupDescription": "`{{ .Time }}` tarihinde oluşturulan uq-ui yedek arşivi",
       "backupUnavailable": "❌ Yedekleme hizmeti kullanılamıyor",
       "backupFailed": "❌ Veritabanı yedeği okunamadı: {{ .Error }}",
       "usageHint": "⚠️ Kullanım: `!usage <email>` veya `/usage <email>`",
@@ -3441,14 +3442,14 @@
   },
   "wechat": {
     "test": {
-      "title": "3x-ui WeChat Bildirim Testi",
-      "body": "Bu, 3x-ui tarafından gönderilen bir test bildirimidir. Veritabanı veya yapılandırma dosyası içermez."
+      "title": "uq-ui WeChat Bildirim Testi",
+      "body": "Bu, uq-ui tarafından gönderilen bir test bildirimidir. Veritabanı veya yapılandırma dosyası içermez."
     },
     "report": {
-      "title": "3x-ui Durum Raporu",
+      "title": "uq-ui Durum Raporu",
       "counts": "Toplam: {{ .Total }} | Devre dışı: {{ .Disabled }} | Süresi dolan: {{ .Expired }} | Kotası tükenen: {{ .Depleted }}",
-      "trafficUsed": "3x-ui kullanılan trafik",
-      "trafficRemaining": "3x-ui kalan trafik",
+      "trafficUsed": "uq-ui kullanılan trafik",
+      "trafficRemaining": "uq-ui kalan trafik",
       "trafficQuotaUnset": "Kota yapılandırılmamış"
     }
   },

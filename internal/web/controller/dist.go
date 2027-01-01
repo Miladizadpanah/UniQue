@@ -11,9 +11,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/session"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/session"
 )
 
 var distFS fs.FS
@@ -116,6 +116,7 @@ func serveDistPage(c *gin.Context, name string) {
 		escapedAttrBase := htmlpkg.EscapeString(basePath)
 		body = bytes.ReplaceAll(body, []byte(`src="/assets/`), []byte(`src="`+escapedAttrBase+`assets/`))
 		body = bytes.ReplaceAll(body, []byte(`href="/assets/`), []byte(`href="`+escapedAttrBase+`assets/`))
+		body = bytes.ReplaceAll(body, []byte(`href="/icons/`), []byte(`href="`+escapedAttrBase+`icons/`))
 	}
 
 	csrfToken, err := session.EnsureCSRFToken(c)
@@ -130,10 +131,10 @@ func serveDistPage(c *gin.Context, name string) {
 	if nonce := c.GetString("csp_nonce"); nonce != "" {
 		nonceAttr = ` nonce="` + htmlpkg.EscapeString(nonce) + `"`
 	}
-	script := `<script data-cfasync="false"` + nonceAttr + `>window.X_UI_BASE_PATH=` + marshalJSString(basePath)
+	script := `<script data-cfasync="false"` + nonceAttr + `>window.UQ_UI_BASE_PATH=` + marshalJSString(basePath)
 	if name != "login.html" {
-		script += `;window.X_UI_CUR_VER=` + marshalJSString(config.GetPanelVersion())
-		script += `;window.X_UI_DB_TYPE=` + marshalJSString(config.GetDBKind())
+		script += `;window.UQ_UI_CUR_VER=` + marshalJSString(config.GetPanelVersion())
+		script += `;window.UQ_UI_DB_TYPE=` + marshalJSString(config.GetDBKind())
 	}
 	script += `;</script>`
 	inject := []byte(script)

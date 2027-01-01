@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/util/outboundcompat"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/outboundcompat"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 const compatUUID = "7c1c1d1e-0d0a-4b6e-9d5c-2b6f1d0c9a11"

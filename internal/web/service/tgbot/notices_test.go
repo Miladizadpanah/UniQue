@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
+	"github.com/Miladizadpanah/UniQue/v3/internal/eventbus"
 )
 
 // noticeServer records sendMessage/sendDocument/editMessageText with the visible body, so a test can
@@ -122,7 +122,7 @@ func TestBackupArrivesAsOneMessageWithACaption(t *testing.T) {
 	notices.reset()
 
 	tb := initReportDB(t)
-	tb.sendBackupFile(1, []byte("db-bytes"), "x-ui.db", "host\nbackup time")
+	tb.sendBackupFile(1, []byte("db-bytes"), "uq-ui.db", "host\nbackup time")
 
 	got := calls()
 	sends := 0

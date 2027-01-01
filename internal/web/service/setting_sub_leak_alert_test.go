@@ -10,7 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin/binding"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/web/entity"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/entity"
 )
 
 // A settings payload from an older client leaves the sharing alert as it was stored.

@@ -8,17 +8,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/crypto"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec/nodepb"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/entity"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/middleware"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service/discord"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service/email"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service/panel"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/session"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/crypto"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/wirecodec/nodepb"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/entity"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/middleware"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service/discord"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service/email"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service/panel"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/session"
 
 	"github.com/gin-gonic/gin"
 )
@@ -407,7 +407,7 @@ type TgBotCapabilities struct {
 	// GroupPrivacy off means the bot reads every group message; when it is on,
 	// a bare /start in a group is invisible to the bot.
 	GroupPrivacy bool   `json:"groupPrivacy" example:"false"`
-	Username     string `json:"username" example:"xui_bot"`
+	Username     string `json:"username" example:"uqui_bot"`
 	Running      bool   `json:"running" example:"true"`
 }
 

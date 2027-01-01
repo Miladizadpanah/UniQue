@@ -23,4 +23,4 @@
     --- PASS: TestAuthenticatedInboundSummaryScale/1000/shared (1.04s)
     --- PASS: TestAuthenticatedInboundSummaryScale/1000/mixed (1.02s)
 PASS
-ok  	github.com/mhsanaei/3x-ui/v3/internal/web/controller	2.221s
+ok  	github.com/Miladizadpanah/UniQue/v3/internal/web/controller	2.221s

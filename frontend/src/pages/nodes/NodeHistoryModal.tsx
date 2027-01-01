@@ -63,7 +63,7 @@ const METRICS: MetricDef[] = [
     icon: <GlobalOutlined aria-hidden />,
     valueMax: null,
     unit: 'B/s',
-    stroke: '#1890ff',
+    stroke: '#10b981',
     stroke2: '#13c2c2',
     name1: 'pages.index.upload',
     name2: 'pages.index.download',

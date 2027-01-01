@@ -6,7 +6,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const PostgresMaintenanceSchema = "xui_maintenance"
+const PostgresMaintenanceSchema = "uqui_maintenance"
 
 const postgresRestoreStateTable = PostgresMaintenanceSchema + ".restore_pending"
 

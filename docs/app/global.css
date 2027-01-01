@@ -2,16 +2,16 @@
 @import 'fumadocs-ui/css/neutral.css';
 @import 'fumadocs-ui/css/preset.css';
 
-/* 3x-ui brand: cyan / turquoise accent (matches the panel logo). */
+/* uq-ui brand: emerald accent (matches the panel logo). */
 :root {
-  --color-fd-primary: hsl(190, 95%, 39%);
+  --color-fd-primary: hsl(161, 94%, 30%);
   --color-fd-primary-foreground: hsl(0, 0%, 100%);
   --color-fd-ring: hsl(190, 95%, 39%);
 }
 
 .dark {
-  --color-fd-primary: hsl(187, 90%, 55%);
-  --color-fd-primary-foreground: hsl(190, 80%, 8%);
+  --color-fd-primary: hsl(158, 64%, 52%);
+  --color-fd-primary-foreground: hsl(160, 80%, 8%);
   --color-fd-ring: hsl(187, 90%, 55%);
 }
 
@@ -25,7 +25,7 @@ html {
   scrollbar-gutter: stable;
 }
 
-/* Paths, flags and URLs read left to right, or RTL text shows `/etc/x-ui` as `etc/x-ui/`. */
+/* Paths, flags and URLs read left to right, or RTL text shows `/etc/uq-ui` as `etc/uq-ui/`. */
 code,
 .font-mono {
   direction: ltr;

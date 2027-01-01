@@ -9,13 +9,13 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 func TestNetworkTrafficSettingsPersistAndRejectInvalidChanges(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "x-ui.db")
+	path := filepath.Join(t.TempDir(), "uq-ui.db")
 	dbtest.InitDB(t, path)
 	s := &SettingService{}
 	settings, err := s.GetAllSetting()

@@ -44,7 +44,7 @@ func TestProcessTrafficDoesNotCollideInboundAndOutboundTags(t *testing.T) {
 // TestStartFencedConcurrentSetConfigRaceSafe exercises StartFenced snapshotting
 // p.config under p.mu.RLock while SetConfig mutates it concurrently.
 func TestStartFencedConcurrentSetConfigRaceSafe(t *testing.T) {
-	t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+	t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 	p := NewProcess(&Config{
 		InboundConfigs: []InboundConfig{{Tag: "api", Port: 10085}},
 	})

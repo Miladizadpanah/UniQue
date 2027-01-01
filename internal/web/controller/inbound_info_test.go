@@ -22,12 +22,12 @@ import (
 	"github.com/gin-contrib/sessions/cookie"
 	"github.com/gin-gonic/gin"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/session"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/session"
 )
 
 func newInboundInfoTestRouter(t *testing.T, middleware ...gin.HandlerFunc) *gin.Engine {
@@ -37,10 +37,10 @@ func newInboundInfoTestRouter(t *testing.T, middleware ...gin.HandlerFunc) *gin.
 		t.Fatal(err)
 	}
 	t.Cleanup(cleanup)
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	router := gin.New()
 	router.Use(middleware...)
-	router.Use(sessions.Sessions("3x-ui", cookie.NewStore([]byte("inbound-info-test-secret"))))
+	router.Use(sessions.Sessions("uq-ui", cookie.NewStore([]byte("inbound-info-test-secret"))))
 	router.Use(func(c *gin.Context) {
 		if c.Query("anonymous") != "true" {
 			session.SetAPIAuthUser(c, &model.User{Id: 1})
@@ -198,7 +198,7 @@ func TestInboundInfoReturnsOnlyTheDisplayedClient(t *testing.T) {
 func TestInboundInfoPagesAndExportPreserveTunnelPeerOrder(t *testing.T) {
 	router := newInboundInfoTestRouter(t)
 	sizes := []int{103}
-	if os.Getenv("XUI_SCALE_TEST") != "" {
+	if os.Getenv("UQUI_SCALE_TEST") != "" {
 		sizes = append(sizes, 1000, 10000, 50000)
 	}
 	for _, protocol := range []model.Protocol{model.WireGuard, model.AmneziaWG} {
@@ -226,7 +226,7 @@ func TestInboundInfoPagesAndExportPreserveTunnelPeerOrder(t *testing.T) {
 				if n := checkInboundPeerPage(t, page, 50); n != 50 {
 					t.Fatalf("second page returned %d peers", n)
 				}
-				if os.Getenv("XUI_SCALE_TEST") != "" {
+				if os.Getenv("UQUI_SCALE_TEST") != "" {
 					full := getInboundInfoTestResponse(router, "get/"+id)
 					t.Logf("raw HTTP bodies with %d peers: info page %d bytes, full inbound %d bytes", size, out.Body.Len(), full.Body.Len())
 				}

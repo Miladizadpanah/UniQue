@@ -64,14 +64,14 @@ func (f PostgresMaintenanceFence) ownerSQL() string {
 // TransactionFenceSQL fences an external SQL restore on the connection that executes it.
 // It must run first inside the same transaction as the archive.
 func (f PostgresMaintenanceFence) TransactionFenceSQL() string {
-	return fmt.Sprintf(`DO $xui$ BEGIN
+	return fmt.Sprintf(`DO $uqui$ BEGIN
 		IF NOT pg_try_advisory_xact_lock(%d) THEN
 			RAISE EXCEPTION 'PostgreSQL maintenance work is already executing';
 		END IF;
 		IF NOT (%s) THEN
 			RAISE EXCEPTION 'PostgreSQL maintenance ownership was lost';
 		END IF;
-	END $xui$`, postgresMaintenanceWorkKey, f.ownerSQL())
+	END $uqui$`, postgresMaintenanceWorkKey, f.ownerSQL())
 }
 
 // WithPostgresWork runs maintenance through a pinned and fenced connection.

@@ -10,14 +10,14 @@ import (
 	"github.com/xlzd/gotp"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/crypto"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/crypto"
 )
 
 func TestUpdateUserWithEpochRollsBackOnTwoFactorWriteFailure(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	svc := &UserService{}
 	if err := svc.UpdateFirstUser("epoch-admin", "old-password"); err != nil {
 		t.Fatal(err)
@@ -83,7 +83,7 @@ func TestHasDefaultCredential(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+			dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 			if err := database.GetDB().Where("1 = 1").Delete(&model.User{}).Error; err != nil {
 				t.Fatalf("clear users: %v", err)
 			}
@@ -103,7 +103,7 @@ func TestHasDefaultCredential(t *testing.T) {
 // The login route refuses names over MaxUsernameLength unread, so storing one would lock
 // the admin out of their own panel.
 func TestUserSettersRefuseNamesTheLoginRouteRefuses(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	svc := &UserService{}
 	if err := svc.UpdateFirstUser("admin", "s3cret-Pass"); err != nil {
 		t.Fatalf("UpdateFirstUser: %v", err)
@@ -138,7 +138,7 @@ func TestCheckUserTwoFactorSecretForms(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+			dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 			svc := &UserService{}
 			if err := svc.UpdateFirstUser("admin", "s3cret-Pass"); err != nil {
 				t.Fatalf("UpdateFirstUser: %v", err)

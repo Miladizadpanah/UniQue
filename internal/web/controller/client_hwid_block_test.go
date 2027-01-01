@@ -11,17 +11,17 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/entity"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/locale"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/entity"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/locale"
 )
 
 func TestClientHwidBlockAPI(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dir)
-	dbtest.InitDB(t, filepath.Join(dir, "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", dir)
+	dbtest.InitDB(t, filepath.Join(dir, "uq-ui.db"))
 	rec := model.ClientRecord{Email: "ban-device", SubID: "ban-sub", Enable: true}
 	if err := database.GetDB().Create(&rec).Error; err != nil {
 		t.Fatal(err)

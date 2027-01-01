@@ -15,7 +15,7 @@ import PanelLayout from '@/layouts/PanelLayout';
 import InboundsPage from '@/pages/inbounds/InboundsPage';
 
 const summaryMode = new URLSearchParams(window.location.search).get('mode') === 'summary';
-window.X_UI_BASE_PATH = '/';
+window.UQ_UI_BASE_PATH = '/';
 setupHttp();
 message.config({ getContainer: () => document.getElementById('message')! });
 await readyI18n();

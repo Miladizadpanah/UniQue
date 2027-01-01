@@ -9,19 +9,19 @@ Run from a clean checkout. The HTTP log includes the Git revision and tracked wo
 ```sh
 set -o pipefail
 mkdir -p /tmp/summary-replay
-GIN_MODE=release GOMAXPROCS=2 GOMEMLIMIT=4GiB XUI_SUMMARY_SCALE_TEST=1 \
+GIN_MODE=release GOMAXPROCS=2 GOMEMLIMIT=4GiB UQUI_SUMMARY_SCALE_TEST=1 \
   go test ./internal/web/controller -run '^TestAuthenticatedInboundSummaryScale$' -v -count=1 \
   | tee /tmp/summary-replay/http.log
 ```
 
-Without flags the test exercises both small layouts. Scale mode adds 10k, 54k and 108k shared-membership cases with 31 matched samples per route and three warm-ups per route. Set `XUI_SUMMARY_SAMPLES` and `XUI_SUMMARY_WARMUPS` to increase those counts for tail measurements. Runs alternate which route goes first and report p50, p95 and p99. Report sample sizes alongside percentiles. With 31 samples, nearest-rank p99 remains the maximum.
+Without flags the test exercises both small layouts. Scale mode adds 10k, 54k and 108k shared-membership cases with 31 matched samples per route and three warm-ups per route. Set `UQUI_SUMMARY_SAMPLES` and `UQUI_SUMMARY_WARMUPS` to increase those counts for tail measurements. Runs alternate which route goes first and report p50, p95 and p99. Report sample sizes alongside percentiles. With 31 samples, nearest-rank p99 remains the maximum.
 
-Use a disposable PostgreSQL database with `XUI_DB_TYPE=postgres` and `XUI_DB_DSN`. The fixture uses a separate schema per case. Set `XUI_SUMMARY_CONTENTION_TEST=1` for the two-reader, sort-write and exact-accounting fixture at 54k. Combine it with scale mode to include 108k. Set `XUI_SUMMARY_PROD_SHAPE_TEST=1` to include the larger inbound-count fixtures modeled on production and compare exact per-inbound counts. Set `XUI_SUMMARY_GIT` if the checkout requires a different Git executable, such as Git for Windows in a Windows-owned worktree accessed from WSL.
+Use a disposable PostgreSQL database with `UQUI_DB_TYPE=postgres` and `UQUI_DB_DSN`. The fixture uses a separate schema per case. Set `UQUI_SUMMARY_CONTENTION_TEST=1` for the two-reader, sort-write and exact-accounting fixture at 54k. Combine it with scale mode to include 108k. Set `UQUI_SUMMARY_PROD_SHAPE_TEST=1` to include the larger inbound-count fixtures modeled on production and compare exact per-inbound counts. Set `UQUI_SUMMARY_GIT` if the checkout requires a different Git executable, such as Git for Windows in a Windows-owned worktree accessed from WSL.
 
 Generate the 54k payloads and run the browser probe. JSONL metadata records the build mode, exact revision, tool versions and payload SHA-256. Each sample records the requested routes and metrics. The probe waits for the exact desktop total and active counts and checks the total in mobile's stats modal. It rejects unexpected API requests and checks both modes' VLESS edit action under a delayed Nodes failure. The summary mode also verifies pagination with the returned revision. Heap at readiness is a snapshot. Retained heap requires a separate churn test.
 
 ```sh
-GIN_MODE=release XUI_SUMMARY_PAYLOAD_DIR=/tmp/summary-replay \
+GIN_MODE=release UQUI_SUMMARY_PAYLOAD_DIR=/tmp/summary-replay \
   go test ./internal/web/controller -run '^TestAuthenticatedInboundSummaryScale$' -v -count=1 \
   | tee /tmp/summary-replay/payload-http.log
 node frontend/tools/inbounds-summary-browser.mjs /tmp/summary-replay development 5 \
@@ -31,7 +31,7 @@ node frontend/tools/inbounds-summary-browser.mjs /tmp/summary-replay production 
 node --test frontend/tools/inbounds-summary-bench.test.mjs
 ```
 
-Chrome is the default browser. Set `XUI_SUMMARY_CHROME_CHANNEL` to use another installed Chromium channel. The Node synthetic test is also run in frontend CI. The standalone service probes are available through `BenchmarkSlimInboundList` and `BenchmarkInboundListStats`.
+Chrome is the default browser. Set `UQUI_SUMMARY_CHROME_CHANNEL` to use another installed Chromium channel. The Node synthetic test is also run in frontend CI. The standalone service probes are available through `BenchmarkSlimInboundList` and `BenchmarkInboundListStats`.
 
 ## Pinned smoke run on the rebuilt branch
 

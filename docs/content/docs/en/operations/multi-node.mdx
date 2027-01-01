@@ -1,15 +1,15 @@
 ---
 title: Multi-node & Managed Hosts
-description: Manage multiple 3x-ui panels from one master, with API-token or mTLS trust, heartbeats, and per-inbound host overrides for subscriptions.
+description: Manage multiple uq-ui panels from one master, with API-token or mTLS trust, heartbeats, and per-inbound host overrides for subscriptions.
 icon: Boxes
 ---
 
-3x-ui can manage **multiple servers** from a single master panel, and override
+uq-ui can manage **multiple servers** from a single master panel, and override
 how each inbound is advertised in subscriptions with **managed hosts**.
 
 ## Nodes
 
-A **node** is another 3x-ui panel that your master panel manages over the node's
+A **node** is another uq-ui panel that your master panel manages over the node's
 API. The master polls each node and shows its status, versions, CPU/memory,
 uptime, and traffic in one place.
 
@@ -335,7 +335,7 @@ the master logs `node client delete set aside` once, and it probes the
 generation every five minutes until one of the recovery paths above settles it.
 Runtime-only users whose identity cannot be established need operator verification.
 A database restore can lose or rewind the original evidence and requires the
-restore/replay precautions tracked in [#7391](https://github.com/MHSanaei/3x-ui/issues/7391).
+restore/replay precautions tracked in [#7391](https://github.com/Miladizadpanah/UniQue/issues/7391).
 
 A replay with a saved receiver binding can remove local settings-only
 memberships when their stored credentials and creation identity match that

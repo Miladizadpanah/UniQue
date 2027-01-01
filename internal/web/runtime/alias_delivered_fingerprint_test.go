@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 // After restart, an alias whose row differs from its durable baseline stays

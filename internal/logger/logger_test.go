@@ -35,7 +35,7 @@ func TestGetLogs_ReturnsAtMostC(t *testing.T) {
 // InitLogger replaces the package logger while other goroutines are already
 // logging — CI caught that as a data race between InitLogger and Warningf.
 func TestInitLoggerConcurrentWithLogging(t *testing.T) {
-	t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+	t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 	t.Cleanup(CloseLogger)
 
 	stop := make(chan struct{})

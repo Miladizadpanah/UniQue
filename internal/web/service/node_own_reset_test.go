@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 
 	"gorm.io/gorm"
 )
@@ -293,7 +293,7 @@ func TestUsageAfterAnOlderBuildRanInBetween(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := database.InitDB(filepath.Join(os.Getenv("XUI_DB_FOLDER"), "x-ui.db")); err != nil {
+	if err := database.InitDB(filepath.Join(os.Getenv("UQUI_DB_FOLDER"), "uq-ui.db")); err != nil {
 		t.Fatal(err)
 	}
 	p.tick()
@@ -301,7 +301,7 @@ func TestUsageAfterAnOlderBuildRanInBetween(t *testing.T) {
 	p.rt.client, p.rt.inbound = 350, 350
 	p.tick()
 	p.wants(350, 350)
-	if err := database.InitDB(filepath.Join(os.Getenv("XUI_DB_FOLDER"), "x-ui.db")); err != nil {
+	if err := database.InitDB(filepath.Join(os.Getenv("UQUI_DB_FOLDER"), "uq-ui.db")); err != nil {
 		t.Fatal(err)
 	}
 	p.rt.begin(20, 20)

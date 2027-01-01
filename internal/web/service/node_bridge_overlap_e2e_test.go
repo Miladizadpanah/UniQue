@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/util/netproxy"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/netproxy"
 )
 
 // A probe that lost its rule leaves by the core's first outbound, "direct", which reaches the server that

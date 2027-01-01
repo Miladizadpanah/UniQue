@@ -10,7 +10,7 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 var errInboundSettingsLoadCanceled = errors.New("inbound settings load canceled")

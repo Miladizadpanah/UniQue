@@ -359,7 +359,7 @@ it.each(['success', 'preview rejected', 'reserve rejected', 'reserve response lo
   async (scenario) => {
     vi.mocked(HttpUtil.get).mockRestore();
     vi.mocked(HttpUtil.post).mockRestore();
-    window.X_UI_BASE_PATH = 'http://localhost';
+    window.UQ_UI_BASE_PATH = 'http://localhost';
     setupHttp();
 
     const endpoint = '/panel/api/inbounds/move/11';
@@ -484,7 +484,7 @@ it.each(['success', 'preview rejected', 'reserve rejected', 'reserve response lo
       expect(onMoved).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
-      delete window.X_UI_BASE_PATH;
+      delete window.UQ_UI_BASE_PATH;
       setupHttp();
     }
   },

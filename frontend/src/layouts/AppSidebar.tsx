@@ -1,3 +1,4 @@
+import uqMark from '@/assets/brand/uq-mark.svg';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType, CSSProperties } from 'react';
 import { useLocation, useNavigate } from 'react-router';
@@ -41,12 +42,12 @@ import { useCommandPalette } from '@/components/command-palette/useCommandPalett
 import { PANEL_ROUTES } from '@/routes/panelRoutes';
 import './AppSidebar.css';
 
-const DONATE_URL = 'https://donate.sanaei.dev/';
+const DONATE_URL = 'https://github.com/Miladizadpanah/UniQue#donate';
 // The palette listens for Ctrl as well as Cmd, so the chip must not show a
 // Mac glyph to the Linux and Windows operators who are most of this panel's.
 const SHORTCUT_MODIFIER = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? '⌘' : 'Ctrl';
-const DOCS_URL = 'https://docs.sanaei.dev/';
-const REPO_URL = 'https://github.com/MHSanaei/3x-ui';
+const DOCS_URL = 'https://github.com/Miladizadpanah/UniQue/tree/main/docs/';
+const REPO_URL = 'https://github.com/Miladizadpanah/UniQue';
 const LOGOUT_KEY = '__logout__';
 const RAIL_WIDTH = 72;
 const SIDER_WIDTH = 220;
@@ -221,7 +222,7 @@ export default function AppSidebar({ confirmLeave }: AppSidebarProps = {}) {
   }, [updateHovered]);
 
   const currentTheme: 'light' | 'dark' = isDark ? 'dark' : 'light';
-  const panelVersion = window.X_UI_CUR_VER || '';
+  const panelVersion = window.UQ_UI_CUR_VER || '';
 
   const tabs = useMemo<{ key: string; icon: ComponentType; title: string }[]>(
     () => [
@@ -364,7 +365,7 @@ export default function AppSidebar({ confirmLeave }: AppSidebarProps = {}) {
         const logout = async () => {
           endPanelSession();
           await HttpUtil.post('/logout');
-          window.location.href = window.X_UI_BASE_PATH || '/';
+          window.location.href = window.UQ_UI_BASE_PATH || '/';
         };
         if (confirmLeave) {
           confirmLeave(logout);
@@ -411,7 +412,8 @@ export default function AppSidebar({ confirmLeave }: AppSidebarProps = {}) {
       >
         <div className="sider-brand">
           <div className="brand-block">
-            <span className="brand-text">{railCollapsed ? '3X' : '3X-UI'}</span>
+            <img src={uqMark} alt="" className="brand-logo" width={26} height={26} />
+            {!railCollapsed && <span className="brand-text">uq-ui</span>}
           </div>
           {!railCollapsed && (
             <div className="brand-actions">
@@ -505,7 +507,9 @@ export default function AppSidebar({ confirmLeave }: AppSidebarProps = {}) {
       >
         <div className="drawer-header">
           <div className="brand-block">
-            <span className="drawer-brand">3X-UI</span>
+            <span className="drawer-brand">
+              <img src={uqMark} alt="" className="brand-logo" width={22} height={22} /> uq-ui
+            </span>
           </div>
           <div className="drawer-header-actions">
             <DocsButton ariaLabel={t('menu.docs') || 'Documentation'} />

@@ -146,7 +146,8 @@
         "emptyPassword": "Kata Sandi diperlukan",
         "wrongUsernameOrPassword": "Username, kata sandi, atau kode dua faktor tidak valid.",
         "successLogin": "Anda telah berhasil masuk ke akun Anda."
-      }
+      },
+      "brand": "Panel UniQue"
     },
     "index": {
       "cpu": "CPU",
@@ -165,7 +166,7 @@
       "xrayUpdates": "Pembaruan Xray",
       "xraySwitchClickDesk": "Pilih dengan hati-hati, karena versi yang lebih lama mungkin tidak kompatibel dengan konfigurasi saat ini.",
       "updatePanel": "Perbarui Panel",
-      "panelUpdateDesc": "Ini akan memperbarui 3X-UI ke rilis terbaru dan me-restart layanan panel.",
+      "panelUpdateDesc": "Ini akan memperbarui UQ-UI ke rilis terbaru dan me-restart layanan panel.",
       "panelUpdateDockerNotice": "Panel ini berjalan dari image Docker dan tidak dapat memperbarui dirinya sendiri secara langsung. Tarik image dan tag yang dikonfigurasi lalu buat ulang kontainer di host, atau perbarui kode sumber dan bangun ulang untuk Compose berbasis build.",
       "currentPanelVersion": "Versi panel saat ini",
       "latestPanelVersion": "Versi panel terbaru",
@@ -231,10 +232,10 @@
       "xraySwitchVersionDialogDesc": "Ini akan mengubah versi Xray ke #version#.",
       "xraySwitchVersionPopover": "Xray berhasil diperbarui",
       "panelUpdateDialog": "Apakah Anda benar-benar ingin memperbarui panel?",
-      "panelUpdateDialogDesc": "Ini akan memperbarui 3X-UI ke #version# dan me-restart layanan panel.",
+      "panelUpdateDialogDesc": "Ini akan memperbarui UQ-UI ke #version# dan me-restart layanan panel.",
       "panelUpdateStartedPopover": "Pembaruan panel dimulai",
       "panelUpdateFailedTitle": "Pembaruan panel gagal",
-      "panelUpdateFailedDesc": "Pembaruan tidak selesai dengan sukses. Periksa log server, atau jalankan 'x-ui update' dari baris perintah.",
+      "panelUpdateFailedDesc": "Pembaruan tidak selesai dengan sukses. Periksa log server, atau jalankan 'uq-ui update' dari baris perintah.",
       "panelUpdateUnknownTitle": "Tidak dapat memastikan pembaruan selesai",
       "panelUpdateUnknownDesc": "Panel tidak melaporkan hasil tepat waktu. Muat ulang untuk memeriksa versi saat ini, atau periksa log server.",
       "geofileUpdateDialog": "Apakah Anda yakin ingin memperbarui geofile?",
@@ -1013,7 +1014,7 @@
       "unblockHwidConfirm": "Izinkan perangkat ini mengambil langganan ini lagi?",
       "hwidBlockHint": "Pemblokiran perangkat berlaku untuk langganan ini meskipun batas HWID 0. Menghapus daftar tidak membuka blokir.",
       "clearHwidsConfirm": "Hapus semua perangkat yang tidak diblokir? Perangkat akan mendaftar ulang saat mengambil langganan berikutnya. Perangkat yang diblokir tetap diblokir.",
-      "limitIpFail2banMissing": "Fail2ban tidak terpasang, sehingga batas IP tidak dapat diterapkan. Pasang Fail2ban dari menu bash x-ui untuk mengaktifkan opsi ini.",
+      "limitIpFail2banMissing": "Fail2ban tidak terpasang, sehingga batas IP tidak dapat diterapkan. Pasang Fail2ban dari menu bash uq-ui untuk mengaktifkan opsi ini.",
       "limitIpFail2banWindows": "Fail2ban tidak tersedia di Windows, sehingga batas IP tidak dapat diterapkan.",
       "limitIpDisabled": "Fitur batas IP dinonaktifkan di server ini.",
       "password": "Kata sandi",
@@ -1656,7 +1657,7 @@
       "subAnnounce": "Pengumuman",
       "subAnnounceDesc": "Teks pengumuman yang ditampilkan di klien VPN. Mendukung token identitas klien: {{EMAIL}}, {{ID}}, {{SHORT_ID}}, {{SUB_ID}}, {{TELEGRAM_ID}}.",
       "subThemeDir": "Direktori Tema Langganan",
-      "subThemeDirDesc": "Path absolut ke folder yang berisi template kustom (index.html/sub.html) untuk halaman langganan (mis. /etc/3x-ui/sub_templates/my-theme/). Biarkan kosong untuk menggunakan halaman default.",
+      "subThemeDirDesc": "Path absolut ke folder yang berisi template kustom (index.html/sub.html) untuk halaman langganan (mis. /etc/uq-ui/sub_templates/my-theme/). Biarkan kosong untuk menggunakan halaman default.",
       "subThemeDirDocs": "Panduan templat ↗",
       "subEnableRouting": "Aktifkan perutean",
       "happLinkEnable": "Tautan langganan terenkripsi",
@@ -2254,7 +2255,7 @@
       "postgresMaintenance": {
         "title": "Pemeliharaan PostgreSQL",
         "descriptionText": "Sakelar menetapkan status yang diinginkan; lencana menunjukkan kesiapan host yang terverifikasi. Hanya berjalan saat public.clients melebihi semua ambang bloat dan pemeriksaan keamanan host lolos, menggunakan zona waktu lokal server.",
-        "setupHint": "Untuk menyediakan dan mendaftarkan host ini, jalankan sudo x-ui -> PostgreSQL Management -> Setup & Enable Automatic Maintenance.",
+        "setupHint": "Untuk menyediakan dan mendaftarkan host ini, jalankan sudo uq-ui -> PostgreSQL Management -> Setup & Enable Automatic Maintenance.",
         "time": "Waktu pemeliharaan",
         "timeDesc": "Jendela harian waktu lokal server HH:mm dengan masa tenggang 5 menit. Perubahan berlaku tanpa memulai ulang panel.",
         "status": {
@@ -3049,12 +3050,12 @@
     },
     "sponsors": {
       "title": "Sponsor",
-      "intro": "Perusahaan yang mendukung pengembangan 3X-UI. Tautan sponsor dibuka di tab baru.",
+      "intro": "Perusahaan yang mendukung pengembangan UQ-UI. Tautan sponsor dibuka di tab baru.",
       "become": "Jadi sponsor",
       "tag": "Sponsor",
       "visit": "Kunjungi",
       "yourBrand": "Merek Anda di sini",
-      "yourBrandText": "Tampilkan perusahaan Anda kepada ribuan admin server yang membuka 3X-UI setiap hari."
+      "yourBrandText": "Tampilkan perusahaan Anda kepada ribuan admin server yang membuka UQ-UI setiap hari."
     }
   },
   "tgbot": {
@@ -3098,7 +3099,7 @@
       "report": "🕰 Laporan Terjadwal: {{ .RunTime }}\r\n",
       "datetime": "⏰ Tanggal & Waktu: {{ .DateTime }}\r\n",
       "hostname": "💻 Host: {{ .Hostname }}\r\n",
-      "version": "🚀 Versi 3X-UI: {{ .Version }}\r\n",
+      "version": "🚀 Versi UQ-UI: {{ .Version }}\r\n",
       "xrayVersion": "📡 Versi Xray: {{ .XrayVersion }}\r\n",
       "ipv6": "🌐 IPv6: {{ .IPv6 }}\r\n",
       "ipv4": "🌐 IPv4: {{ .IPv4 }}\r\n",
@@ -3336,10 +3337,10 @@
   },
   "discord": {
     "test": {
-      "title": "Uji Notifikasi Discord 3x-ui",
+      "title": "Uji Notifikasi Discord uq-ui",
       "body": "Ini adalah notifikasi uji yang memastikan notifikasi Discord telah dikonfigurasi dengan benar."
     },
-    "footer": "Panel 3x-ui",
+    "footer": "Panel uq-ui",
     "fields": {
       "panelVersion": "Versi Panel",
       "xrayCore": "Inti Xray",
@@ -3374,13 +3375,13 @@
       "loginFailed": "Login Gagal"
     },
     "report": {
-      "title": "📊 Laporan Status 3x-ui",
+      "title": "📊 Laporan Status uq-ui",
       "summary": "Laporan berkala status server dan proxy untuk **{{ .Host }}**",
-      "footer": "Laporan Terjadwal 3x-ui • Jadwal: {{ .RunTime }}"
+      "footer": "Laporan Terjadwal uq-ui • Jadwal: {{ .RunTime }}"
     },
     "commands": {
-      "helpTitle": "🤖 Perintah Bot Discord 3x-ui",
-      "helpDescription": "Perintah yang tersedia untuk memantau dan mengelola server 3x-ui:",
+      "helpTitle": "🤖 Perintah Bot Discord uq-ui",
+      "helpDescription": "Perintah yang tersedia untuk memantau dan mengelola server uq-ui:",
       "helpStatus": "Tampilkan beban sistem, RAM, CPU, koneksi, dan pengguna online",
       "helpReport": "Buat laporan status lengkap (dengan cadangan DB jika dikonfigurasi)",
       "helpBackup": "Kirim file cadangan database sekarang juga",
@@ -3388,10 +3389,10 @@
       "helpInbounds": "Daftar semua inbound yang dikonfigurasi beserta port dan statistik klien",
       "helpRestart": "Mulai ulang inti Xray",
       "helpHelp": "Tampilkan daftar perintah ini",
-      "statusTitle": "⚡ Status Server 3x-ui",
+      "statusTitle": "⚡ Status Server uq-ui",
       "statusDescription": "Metrik operasional terkini untuk **{{ .Host }}**",
       "backupTitle": "🗄️ Cadangan Database",
-      "backupDescription": "Arsip cadangan 3x-ui dibuat pada `{{ .Time }}`",
+      "backupDescription": "Arsip cadangan uq-ui dibuat pada `{{ .Time }}`",
       "backupUnavailable": "❌ Layanan cadangan tidak tersedia",
       "backupFailed": "❌ Gagal membaca cadangan database: {{ .Error }}",
       "usageHint": "⚠️ Penggunaan: `!usage <email>` atau `/usage <email>`",
@@ -3441,14 +3442,14 @@
   },
   "wechat": {
     "test": {
-      "title": "Uji Notifikasi WeChat 3x-ui",
-      "body": "Ini adalah notifikasi uji dari 3x-ui. Tidak menyertakan berkas basis data atau konfigurasi."
+      "title": "Uji Notifikasi WeChat uq-ui",
+      "body": "Ini adalah notifikasi uji dari uq-ui. Tidak menyertakan berkas basis data atau konfigurasi."
     },
     "report": {
-      "title": "Laporan Status 3x-ui",
+      "title": "Laporan Status uq-ui",
       "counts": "Total: {{ .Total }} | Dinonaktifkan: {{ .Disabled }} | Kedaluwarsa: {{ .Expired }} | Kuota habis: {{ .Depleted }}",
-      "trafficUsed": "Trafik terpakai 3x-ui",
-      "trafficRemaining": "Sisa trafik 3x-ui",
+      "trafficUsed": "Trafik terpakai uq-ui",
+      "trafficRemaining": "Sisa trafik uq-ui",
       "trafficQuotaUnset": "Kuota belum dikonfigurasi"
     }
   },

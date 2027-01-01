@@ -16,14 +16,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/inboundmove"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/inboundmove"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/wirecodec"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -32,7 +32,7 @@ import (
 
 func setupDepletionConvergenceDB(t *testing.T, name string) *gorm.DB {
 	t.Helper()
-	if os.Getenv("XUI_DB_TYPE") == database.DialectPostgres {
+	if os.Getenv("UQUI_DB_TYPE") == database.DialectPostgres {
 		cleanup, err := testpg.IsolatePackage(name)
 		if err != nil {
 			t.Fatal(err)
@@ -952,7 +952,7 @@ func TestModernRemoteDepletionRevalidatesDuringCapabilityDiscovery(t *testing.T)
 		if err := database.CloseDB(); err != nil {
 			t.Fatal(err)
 		}
-		if err := database.InitDB(filepath.Join(os.Getenv("XUI_DB_FOLDER"), "x-ui.db")); err != nil {
+		if err := database.InitDB(filepath.Join(os.Getenv("UQUI_DB_FOLDER"), "uq-ui.db")); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = database.CloseDB() })
@@ -1191,7 +1191,7 @@ func TestModernRemoteDepletionGenerationIsolation(t *testing.T) {
 			if err := database.CloseDB(); err != nil {
 				t.Fatal(err)
 			}
-			if err := database.InitDB(filepath.Join(os.Getenv("XUI_DB_FOLDER"), "x-ui.db")); err != nil {
+			if err := database.InitDB(filepath.Join(os.Getenv("UQUI_DB_FOLDER"), "uq-ui.db")); err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = database.CloseDB() })

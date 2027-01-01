@@ -24,7 +24,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func TestMoveInboundThroughAllHostsWithoutRestartingXray(t *testing.T) {
@@ -32,7 +32,7 @@ func TestMoveInboundThroughAllHostsWithoutRestartingXray(t *testing.T) {
 		t.Skip("the no-restart assertion uses Linux child process IDs")
 	}
 	bin := panelBinary(t)
-	if os.Getenv("XUI_NODE_E2E_XRAY_BINARY") == "" {
+	if os.Getenv("UQUI_NODE_E2E_XRAY_BINARY") == "" {
 		t.Skip("run make node-e2e with the pinned Xray binary")
 	}
 	master := newPanel(t, bin, "move-master")
@@ -321,7 +321,7 @@ func TestMoveInboundThroughAllHostsWithoutRestartingXray(t *testing.T) {
 		}
 		waitMovePort(t, port, true)
 		first.start()
-		db, err := sql.Open("sqlite3", filepath.Join(first.dir, "db", "x-ui.db")+"?_busy_timeout=5000")
+		db, err := sql.Open("sqlite3", filepath.Join(first.dir, "db", "uq-ui.db")+"?_busy_timeout=5000")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -358,7 +358,7 @@ func TestMoveInboundThroughAllHostsWithoutRestartingXray(t *testing.T) {
 		if err := json.Unmarshal(master.call(http.MethodPost, prefix+"/reserve", input), &reserved); err != nil || reserved.OperationID == "" {
 			t.Fatalf("reserve: %v", err)
 		}
-		db, err := sql.Open("sqlite3", filepath.Join(master.dir, "db", "x-ui.db")+"?_busy_timeout=5000")
+		db, err := sql.Open("sqlite3", filepath.Join(master.dir, "db", "uq-ui.db")+"?_busy_timeout=5000")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -383,7 +383,7 @@ func TestMoveInboundThroughAllHostsWithoutRestartingXray(t *testing.T) {
 		restartMoveTestPanel(t, master)
 		waitMovePort(t, port, true)
 		before := moveCorePIDs(t, master, first, second)
-		peerDB, err := sql.Open("sqlite3", filepath.Join(first.dir, "db", "x-ui.db")+"?_busy_timeout=5000")
+		peerDB, err := sql.Open("sqlite3", filepath.Join(first.dir, "db", "uq-ui.db")+"?_busy_timeout=5000")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -450,7 +450,7 @@ RETURNING client_id, inbound_id, COALESCE(flow_override, '')`, email).Scan(&clie
 		if err := json.Unmarshal(master.call(http.MethodPost, prefix+"/reserve", input), &reserved); err != nil || reserved.OperationID == "" {
 			t.Fatalf("reserve: %v", err)
 		}
-		db, err := sql.Open("sqlite3", filepath.Join(first.dir, "db", "x-ui.db")+"?_busy_timeout=5000")
+		db, err := sql.Open("sqlite3", filepath.Join(first.dir, "db", "uq-ui.db")+"?_busy_timeout=5000")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -518,7 +518,7 @@ RETURNING client_id, inbound_id, COALESCE(flow_override, '')`, email).Scan(&clie
 			err = json.Unmarshal(reply.Obj, &preview)
 			return err == nil && preview.SnapshotDigest != "", "waiting for a verified preview"
 		})
-		db, err := sql.Open("sqlite3", filepath.Join(first.dir, "db", "x-ui.db")+"?_busy_timeout=5000")
+		db, err := sql.Open("sqlite3", filepath.Join(first.dir, "db", "uq-ui.db")+"?_busy_timeout=5000")
 		if err != nil {
 			t.Fatal(err)
 		}

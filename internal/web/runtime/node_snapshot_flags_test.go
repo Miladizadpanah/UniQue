@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/wirecodec"
 )
 
 // A build from before ExcludeFromSub and DisableFlow reports an inbound without them, which reads as off.

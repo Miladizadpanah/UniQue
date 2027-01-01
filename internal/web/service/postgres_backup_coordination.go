@@ -4,10 +4,10 @@ import (
 	"context"
 	"os"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/pgmaintenance"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/pgmaintenance"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/common"
 )
 
 // withPostgresBackupProtection holds shared maintenance and backup locks around

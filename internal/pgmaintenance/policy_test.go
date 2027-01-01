@@ -208,7 +208,7 @@ func TestStateAndMarkers(t *testing.T) {
 }
 
 func TestPanelStatusAndSettingsMap(t *testing.T) {
-	const dsn = "postgres://panel@127.0.0.1:5432/xui"
+	const dsn = "postgres://panel@127.0.0.1:5432/uqui"
 	dir := t.TempDir()
 	t.Setenv(StateDirEnv, dir)
 	if got := PanelStatus(false, true, dsn); got != StatusDisabled {
@@ -226,7 +226,7 @@ func TestPanelStatusAndSettingsMap(t *testing.T) {
 	if got := PanelStatus(true, true, dsn); got != StatusNotConfigured {
 		t.Fatalf("not enrolled = %q", got)
 	}
-	enrollment := Enrollment{Version: 1, Database: "xui", Host: "127.0.0.1", Port: 5432, SystemIdentifier: "1", DatabaseOID: 1, RelationOID: 2, PgRepackVersion: "1.5.3", PgstattupleVersion: "1.5"}
+	enrollment := Enrollment{Version: 1, Database: "uqui", Host: "127.0.0.1", Port: 5432, SystemIdentifier: "1", DatabaseOID: 1, RelationOID: 2, PgRepackVersion: "1.5.3", PgstattupleVersion: "1.5"}
 	if err := WriteEnrollment(EnrollmentPath(), enrollment); err != nil {
 		t.Fatal(err)
 	}
@@ -282,38 +282,38 @@ func TestPanelStatusAndSettingsMap(t *testing.T) {
 }
 
 func TestParseTrustedDSNRejectsRedirectsAndInheritedPGEnv(t *testing.T) {
-	valid := "postgres://maint:secret@127.0.0.1:5432/xui?sslmode=disable"
+	valid := "postgres://maint:secret@127.0.0.1:5432/uqui?sslmode=disable"
 	cfg, err := ParseTrustedDSN(valid)
-	if err != nil || cfg.Database != "xui" || cfg.User != "maint" {
+	if err != nil || cfg.Database != "uqui" || cfg.User != "maint" {
 		t.Fatalf("valid DSN = %+v, %v", cfg, err)
 	}
-	if !cfg.SameEndpoint(Enrollment{Database: "xui", Host: "127.0.0.1", Port: 5432}) {
+	if !cfg.SameEndpoint(Enrollment{Database: "uqui", Host: "127.0.0.1", Port: 5432}) {
 		t.Fatal("same endpoint comparison failed")
 	}
-	socketDSN := "postgres://maint@/xui?host=%2Fvar%2Frun%2Fpostgresql&sslmode=disable"
+	socketDSN := "postgres://maint@/uqui?host=%2Fvar%2Frun%2Fpostgresql&sslmode=disable"
 	socketCfg, err := ParseTrustedDSN(socketDSN)
 	if err != nil || !socketCfg.IsUnixSocket() || socketCfg.Host != "/var/run/postgresql" || socketCfg.Port != 5432 {
 		t.Fatalf("valid socket DSN = %+v, %v", socketCfg, err)
 	}
-	if !socketCfg.SameEndpoint(Enrollment{Database: "xui", Host: "/var/run/postgresql", Port: 5432}) {
+	if !socketCfg.SameEndpoint(Enrollment{Database: "uqui", Host: "/var/run/postgresql", Port: 5432}) {
 		t.Fatal("socket endpoint comparison failed")
 	}
-	if socketCfg.SameEndpoint(Enrollment{Database: "xui", Host: "/tmp", Port: 5432}) {
+	if socketCfg.SameEndpoint(Enrollment{Database: "uqui", Host: "/tmp", Port: 5432}) {
 		t.Fatal("socket endpoint matched a different directory")
 	}
 	for _, bad := range []string{
-		"postgres://maint:secret@db.example.com:5432/xui",
-		"postgres://maint:secret@127.0.0.1:5432/xui?host=/tmp",
-		"postgres://maint:secret@127.0.0.1:5432/xui?port=5433",
-		"postgres://maint:secret@127.0.0.1:5432/xui/other",
+		"postgres://maint:secret@db.example.com:5432/uqui",
+		"postgres://maint:secret@127.0.0.1:5432/uqui?host=/tmp",
+		"postgres://maint:secret@127.0.0.1:5432/uqui?port=5433",
+		"postgres://maint:secret@127.0.0.1:5432/uqui/other",
 		"postgres://maint:secret@127.0.0.1:5432/",
 		"host=127.0.0.1 port=5432 user=x dbname=x",
-		"postgres://maint:secret@127.0.0.1:5432/xui\nPGHOST=evil",
-		"postgres://maint:secret%0Aevil@127.0.0.1:5432/xui",
-		"postgres://maint@/xui?host=relative",
-		"postgres://maint@/xui?host=%2Fvar%2Frun%2Fpostgresql&sslmode=require",
-		"postgres://maint@/xui?host=%2Fvar%2Frun%2Fpostgresql&port=70000",
-		"postgres://maint@/xui?host=%2Fvar%2Frun%2Fpostgresql&options=-csearch_path%3Dbad",
+		"postgres://maint:secret@127.0.0.1:5432/uqui\nPGHOST=evil",
+		"postgres://maint:secret%0Aevil@127.0.0.1:5432/uqui",
+		"postgres://maint@/uqui?host=relative",
+		"postgres://maint@/uqui?host=%2Fvar%2Frun%2Fpostgresql&sslmode=require",
+		"postgres://maint@/uqui?host=%2Fvar%2Frun%2Fpostgresql&port=70000",
+		"postgres://maint@/uqui?host=%2Fvar%2Frun%2Fpostgresql&options=-csearch_path%3Dbad",
 	} {
 		if _, err := ParseTrustedDSN(bad); err == nil {
 			t.Fatalf("accepted bad DSN %q", bad)
@@ -335,7 +335,7 @@ func TestRunnerRefusesMissingCorruptAndMismatchedState(t *testing.T) {
 	}
 	dir := t.TempDir()
 	t.Setenv(StateDirEnv, dir)
-	enrollment := Enrollment{Version: 1, Database: "xui", Host: "127.0.0.1", Port: 5432, SystemIdentifier: "1", DatabaseOID: 1, RelationOID: 2, PgRepackVersion: "1.5.3", PgstattupleVersion: "1.5"}
+	enrollment := Enrollment{Version: 1, Database: "uqui", Host: "127.0.0.1", Port: 5432, SystemIdentifier: "1", DatabaseOID: 1, RelationOID: 2, PgRepackVersion: "1.5.3", PgstattupleVersion: "1.5"}
 	if err := WriteEnrollment(EnrollmentPath(), enrollment); err != nil {
 		t.Fatal(err)
 	}

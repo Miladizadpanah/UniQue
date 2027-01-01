@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
 )
 
 // BundlePaths names the live host files managed as one coherent maintenance bundle.
@@ -41,30 +41,30 @@ type TimerController interface {
 	DaemonReload(ctx context.Context) error
 }
 
-// SystemdTimerController manages the real 3x-ui PostgreSQL maintenance systemd units.
+// SystemdTimerController manages the real uq-ui PostgreSQL maintenance systemd units.
 type SystemdTimerController struct {
 	UnitDir string
 }
 
 func (c SystemdTimerController) StopTimer(ctx context.Context) (bool, bool, error) {
-	timerPath := filepath.Join(c.UnitDir, "3x-ui-pg-maintenance.timer")
+	timerPath := filepath.Join(c.UnitDir, "uq-ui-pg-maintenance.timer")
 	if _, err := os.Lstat(timerPath); errors.Is(err, os.ErrNotExist) {
 		return false, false, nil
 	}
-	wasEnabled := exec.CommandContext(ctx, "systemctl", "is-enabled", "--quiet", "3x-ui-pg-maintenance.timer").Run() == nil
-	wasActive := exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "3x-ui-pg-maintenance.timer").Run() == nil
-	if err := exec.CommandContext(ctx, "systemctl", "stop", "3x-ui-pg-maintenance.timer").Run(); err != nil {
-		return wasEnabled, wasActive, fmt.Errorf("stop 3x-ui-pg-maintenance.timer: %w", err)
+	wasEnabled := exec.CommandContext(ctx, "systemctl", "is-enabled", "--quiet", "uq-ui-pg-maintenance.timer").Run() == nil
+	wasActive := exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "uq-ui-pg-maintenance.timer").Run() == nil
+	if err := exec.CommandContext(ctx, "systemctl", "stop", "uq-ui-pg-maintenance.timer").Run(); err != nil {
+		return wasEnabled, wasActive, fmt.Errorf("stop uq-ui-pg-maintenance.timer: %w", err)
 	}
 	return wasEnabled, wasActive, nil
 }
 
 func (c SystemdTimerController) ServiceActiveState(ctx context.Context) (string, error) {
-	svcPath := filepath.Join(c.UnitDir, "3x-ui-pg-maintenance.service")
+	svcPath := filepath.Join(c.UnitDir, "uq-ui-pg-maintenance.service")
 	if _, err := os.Lstat(svcPath); errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
-	out, err := exec.CommandContext(ctx, "systemctl", "show", "--property=ActiveState", "--value", "3x-ui-pg-maintenance.service").Output()
+	out, err := exec.CommandContext(ctx, "systemctl", "show", "--property=ActiveState", "--value", "uq-ui-pg-maintenance.service").Output()
 	if err != nil {
 		return "", err
 	}
@@ -72,33 +72,33 @@ func (c SystemdTimerController) ServiceActiveState(ctx context.Context) (string,
 }
 
 func (c SystemdTimerController) StartTimer(ctx context.Context) error {
-	return exec.CommandContext(ctx, "systemctl", "start", "3x-ui-pg-maintenance.timer").Run()
+	return exec.CommandContext(ctx, "systemctl", "start", "uq-ui-pg-maintenance.timer").Run()
 }
 
 func (c SystemdTimerController) EnableTimer(ctx context.Context) error {
-	return exec.CommandContext(ctx, "systemctl", "enable", "3x-ui-pg-maintenance.timer").Run()
+	return exec.CommandContext(ctx, "systemctl", "enable", "uq-ui-pg-maintenance.timer").Run()
 }
 
 func (c SystemdTimerController) DisableAndStopTimer(ctx context.Context) error {
-	timerPath := filepath.Join(c.UnitDir, "3x-ui-pg-maintenance.timer")
+	timerPath := filepath.Join(c.UnitDir, "uq-ui-pg-maintenance.timer")
 	_, statErr := os.Lstat(timerPath)
 	unitExists := !errors.Is(statErr, os.ErrNotExist)
 	var errs []error
 	if unitExists {
-		if err := exec.CommandContext(ctx, "systemctl", "disable", "--now", "3x-ui-pg-maintenance.timer").Run(); err != nil {
+		if err := exec.CommandContext(ctx, "systemctl", "disable", "--now", "uq-ui-pg-maintenance.timer").Run(); err != nil {
 			errs = append(errs, fmt.Errorf("disable timer: %w", err))
 		}
 	}
-	if exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "3x-ui-pg-maintenance.timer").Run() == nil {
-		if err := exec.CommandContext(ctx, "systemctl", "stop", "3x-ui-pg-maintenance.timer").Run(); err != nil {
+	if exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "uq-ui-pg-maintenance.timer").Run() == nil {
+		if err := exec.CommandContext(ctx, "systemctl", "stop", "uq-ui-pg-maintenance.timer").Run(); err != nil {
 			errs = append(errs, fmt.Errorf("stop timer: %w", err))
 		}
 	}
-	if exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "3x-ui-pg-maintenance.timer").Run() == nil {
-		errs = append(errs, errors.New("3x-ui-pg-maintenance.timer is still active"))
+	if exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "uq-ui-pg-maintenance.timer").Run() == nil {
+		errs = append(errs, errors.New("uq-ui-pg-maintenance.timer is still active"))
 	}
-	if unitExists && exec.CommandContext(ctx, "systemctl", "is-enabled", "--quiet", "3x-ui-pg-maintenance.timer").Run() == nil {
-		errs = append(errs, errors.New("3x-ui-pg-maintenance.timer is still enabled"))
+	if unitExists && exec.CommandContext(ctx, "systemctl", "is-enabled", "--quiet", "uq-ui-pg-maintenance.timer").Run() == nil {
+		errs = append(errs, errors.New("uq-ui-pg-maintenance.timer is still enabled"))
 	}
 	return errors.Join(errs...)
 }
@@ -361,13 +361,13 @@ func ApplySetup(ctx context.Context, req ApplySetupRequest) (res ApplySetupResul
 	}
 	trackTemp(stagedEnv)
 
-	stagedService, err := stageFileCopy(req.Paths.ServiceSrc, req.Paths.UnitDir, ".3x-ui-pg-maintenance.service.stage.", 0o644, -1, -1)
+	stagedService, err := stageFileCopy(req.Paths.ServiceSrc, req.Paths.UnitDir, ".uq-ui-pg-maintenance.service.stage.", 0o644, -1, -1)
 	if err != nil {
 		return ApplySetupResult{}, fmt.Errorf("stage service unit: %w", err)
 	}
 	trackTemp(stagedService)
 
-	stagedTimer, err := stageFileCopy(req.Paths.TimerSrc, req.Paths.UnitDir, ".3x-ui-pg-maintenance.timer.stage.", 0o644, -1, -1)
+	stagedTimer, err := stageFileCopy(req.Paths.TimerSrc, req.Paths.UnitDir, ".uq-ui-pg-maintenance.timer.stage.", 0o644, -1, -1)
 	if err != nil {
 		return ApplySetupResult{}, fmt.Errorf("stage timer unit: %w", err)
 	}
@@ -428,8 +428,8 @@ func ApplySetup(ctx context.Context, req ApplySetupRequest) (res ApplySetupResul
 	liveFiles := []bundleFileSpec{
 		{step: "publish_runner", livePath: req.Paths.RunnerBin, stagedPath: stagedRunner},
 		{step: "publish_env", livePath: filepath.Join(req.Paths.StateDir, "runner.env"), stagedPath: stagedEnv},
-		{step: "publish_service", livePath: filepath.Join(req.Paths.UnitDir, "3x-ui-pg-maintenance.service"), stagedPath: stagedService, touchesUnits: true},
-		{step: "publish_timer", livePath: filepath.Join(req.Paths.UnitDir, "3x-ui-pg-maintenance.timer"), stagedPath: stagedTimer, touchesUnits: true},
+		{step: "publish_service", livePath: filepath.Join(req.Paths.UnitDir, "uq-ui-pg-maintenance.service"), stagedPath: stagedService, touchesUnits: true},
+		{step: "publish_timer", livePath: filepath.Join(req.Paths.UnitDir, "uq-ui-pg-maintenance.timer"), stagedPath: stagedTimer, touchesUnits: true},
 		{step: "publish_state", livePath: filepath.Join(req.Paths.StateDir, StateFileName), stagedPath: stagedState},
 		{step: "publish_enrollment", livePath: filepath.Join(req.Paths.StateDir, EnrollmentFileName), stagedPath: stagedEnrollment},
 	}
@@ -707,9 +707,9 @@ func ApplySetup(ctx context.Context, req ApplySetupRequest) (res ApplySetupResul
 	if rbErr != nil || inheritedPubGuard {
 		// Fail closed across reboot when rollback is incomplete or an inherited guard remains active.
 		disableErr := req.Timer.DisableAndStopTimer(rbCtx)
-		timerDetail := "verified 3x-ui-pg-maintenance.timer is stopped and disabled to fail closed across reboot"
+		timerDetail := "verified uq-ui-pg-maintenance.timer is stopped and disabled to fail closed across reboot"
 		if disableErr != nil {
-			timerDetail = "failed to verify that 3x-ui-pg-maintenance.timer is stopped and disabled; run 'systemctl disable --now 3x-ui-pg-maintenance.timer' immediately"
+			timerDetail = "failed to verify that uq-ui-pg-maintenance.timer is stopped and disabled; run 'systemctl disable --now uq-ui-pg-maintenance.timer' immediately"
 		}
 		guardDetail := "Publication guard (" + pubMarkerPath + "), state, cooldown, and recovery evidence were preserved."
 		if !guardPresent {

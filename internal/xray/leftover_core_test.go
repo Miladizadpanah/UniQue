@@ -17,8 +17,8 @@ import (
 
 	psprocess "github.com/shirou/gopsutil/v4/process"
 
-	_ "github.com/mhsanaei/3x-ui/v3/internal/testxray"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
+	_ "github.com/Miladizadpanah/UniQue/v3/internal/testxray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/json_util"
 )
 
 // installTestCore makes dir/bin hold a core that keeps its own path as argv[0], as Xray does.
@@ -41,8 +41,8 @@ func newPanelFolder(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	t.Chdir(dir)
-	t.Setenv("XUI_BIN_FOLDER", "bin")
-	t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+	t.Setenv("UQUI_BIN_FOLDER", "bin")
+	t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 	t.Setenv("TESTXRAY_ACT_AS_CORE", "1")
 	installTestCore(t, dir)
 	return dir

@@ -15,7 +15,7 @@ import (
 	"github.com/op/go-logging"
 	corelog "github.com/xtls/xray-core/common/log"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
 )
 
 type discardCoreLogHandler struct{}
@@ -99,7 +99,7 @@ func syntheticShadowsocksWSInbound(t *testing.T) []byte {
 
 func TestEmbeddedXrayWarningsCoalescedInPanelLogger(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("XUI_LOG_FOLDER", dir)
+	t.Setenv("UQUI_LOG_FOLDER", dir)
 	t.Cleanup(logger.CloseLogger)
 	t.Cleanup(func() { corelog.RegisterHandler(discardCoreLogHandler{}) })
 
@@ -113,7 +113,7 @@ func TestEmbeddedXrayWarningsCoalescedInPanelLogger(t *testing.T) {
 		t.Fatalf("corelog.GetSeverity() = %v, want Severity_Debug", got)
 	}
 
-	logPath := filepath.Join(dir, "3xui.log")
+	logPath := filepath.Join(dir, "uqui.log")
 	raw := syntheticShadowsocksWSInbound(t)
 	for range 5 {
 		if err := ValidateInboundConfig(raw, true); err != nil {
@@ -122,7 +122,7 @@ func TestEmbeddedXrayWarningsCoalescedInPanelLogger(t *testing.T) {
 	}
 	firstData, err := os.ReadFile(logPath)
 	if err != nil {
-		t.Fatalf("read 3xui.log: %v", err)
+		t.Fatalf("read uqui.log: %v", err)
 	}
 	firstLines := strings.Split(strings.TrimSpace(string(firstData)), "\n")
 
@@ -151,7 +151,7 @@ func TestEmbeddedXrayWarningsCoalescedInPanelLogger(t *testing.T) {
 	}
 	secondData, err := os.ReadFile(logPath)
 	if err != nil {
-		t.Fatalf("read 3xui.log after interval: %v", err)
+		t.Fatalf("read uqui.log after interval: %v", err)
 	}
 	secondLines := strings.Split(strings.TrimSpace(string(secondData[len(firstData):])), "\n")
 
@@ -214,11 +214,11 @@ func TestLibraryLogHandler_LevelsAndFiltering(t *testing.T) {
 
 func TestLibraryLogHandler_PreservesBackendLevels(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("XUI_LOG_FOLDER", dir)
+	t.Setenv("UQUI_LOG_FOLDER", dir)
 	t.Cleanup(logger.CloseLogger)
 	t.Cleanup(func() { corelog.RegisterHandler(discardCoreLogHandler{}) })
 
-	// Console level ERROR must not block lower levels from reaching 3xui.log or GetLogs.
+	// Console level ERROR must not block lower levels from reaching uqui.log or GetLogs.
 	logger.InitLogger(logging.ERROR)
 	RegisterLibraryLogHandler()
 
@@ -227,9 +227,9 @@ func TestLibraryLogHandler_PreservesBackendLevels(t *testing.T) {
 	corelog.Record(&corelog.GeneralMessage{Severity: corelog.Severity_Warning, Content: "lib-level-warning"})
 	corelog.Record(&corelog.GeneralMessage{Severity: corelog.Severity_Error, Content: "lib-level-error"})
 
-	content, err := os.ReadFile(filepath.Join(dir, "3xui.log"))
+	content, err := os.ReadFile(filepath.Join(dir, "uqui.log"))
 	if err != nil {
-		t.Fatalf("read 3xui.log: %v", err)
+		t.Fatalf("read uqui.log: %v", err)
 	}
 	fileText := string(content)
 	for _, want := range []string{
@@ -239,7 +239,7 @@ func TestLibraryLogHandler_PreservesBackendLevels(t *testing.T) {
 		"ERROR - lib-level-error",
 	} {
 		if !strings.Contains(fileText, want) {
-			t.Errorf("3xui.log missing %q; got:\n%s", want, fileText)
+			t.Errorf("uqui.log missing %q; got:\n%s", want, fileText)
 		}
 	}
 

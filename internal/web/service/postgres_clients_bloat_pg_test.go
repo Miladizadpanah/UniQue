@@ -16,9 +16,9 @@ import (
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 var pgBloatTestSeq atomic.Uint64
@@ -26,15 +26,15 @@ var pgBloatTestSeq atomic.Uint64
 func pgBloatAdminConfig(t *testing.T) *pgx.ConnConfig {
 	t.Helper()
 	if config.GetDBKind() != database.DialectPostgres {
-		t.Skip("requires PostgreSQL (XUI_DB_TYPE=postgres)")
+		t.Skip("requires PostgreSQL (UQUI_DB_TYPE=postgres)")
 	}
-	dsn := strings.TrimSpace(os.Getenv("XUI_DB_DSN"))
+	dsn := strings.TrimSpace(os.Getenv("UQUI_DB_DSN"))
 	if dsn == "" {
-		t.Fatal("XUI_DB_TYPE=postgres requires XUI_DB_DSN")
+		t.Fatal("UQUI_DB_TYPE=postgres requires UQUI_DB_DSN")
 	}
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
-		t.Fatalf("parse XUI_DB_DSN: %v", err)
+		t.Fatalf("parse UQUI_DB_DSN: %v", err)
 	}
 	// Strip any search_path inherited from package isolation so public.clients is real.
 	delete(cfg.RuntimeParams, "search_path")
@@ -80,13 +80,13 @@ func openDisposablePostgresBloatDB(t *testing.T, adminCfg *pgx.ConnConfig, plain
 	t.Helper()
 	admin := pgBloatConnect(t, adminCfg)
 	seq := pgBloatTestSeq.Add(1)
-	dbname := fmt.Sprintf("xui_bloat_%d_%d", os.Getpid(), seq)
+	dbname := fmt.Sprintf("uqui_bloat_%d_%d", os.Getpid(), seq)
 
 	var password string
 	ownerClause := ""
 	if plainRole {
-		roleName = fmt.Sprintf("xui_bloat_role_%d_%d", os.Getpid(), seq)
-		password = "xuiBloatRolePass123"
+		roleName = fmt.Sprintf("uqui_bloat_role_%d_%d", os.Getpid(), seq)
+		password = "uquiBloatRolePass123"
 		quotedRole := pgx.Identifier{roleName}.Sanitize()
 		if _, err := admin.Exec(t.Context(), "CREATE ROLE "+quotedRole+" LOGIN PASSWORD '"+password+"'"); err != nil {
 			t.Fatalf("create plain role: %v", err)

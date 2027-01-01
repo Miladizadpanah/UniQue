@@ -141,8 +141,8 @@ func TestEnsureDnsServerRouting_GroupsDistinctPortsIntoSeparateRules(t *testing.
 		t.Fatalf("rules[1] ip = %v, want [10.0.0.53]", ips)
 	}
 	// The core refuses the whole config when two rules share a ruleTag.
-	if rules[0]["ruleTag"] != "xui-dns-allow" || rules[1]["ruleTag"] != "xui-dns-allow-5353" {
-		t.Fatalf("ruleTags = %v, %v, want xui-dns-allow and xui-dns-allow-5353", rules[0]["ruleTag"], rules[1]["ruleTag"])
+	if rules[0]["ruleTag"] != "uqui-dns-allow" || rules[1]["ruleTag"] != "uqui-dns-allow-5353" {
+		t.Fatalf("ruleTags = %v, %v, want uqui-dns-allow and uqui-dns-allow-5353", rules[0]["ruleTag"], rules[1]["ruleTag"])
 	}
 }
 
@@ -151,10 +151,10 @@ func TestEnsureDnsServerRouting_RebuildsEveryTaggedRule(t *testing.T) {
 	in := `{
 		"dns": {"servers": ["172.20.0.53", "10.0.0.53:5353"]},
 		"routing": {"rules": [
-			{"type":"field","ruleTag":"xui-dns-allow","ip":["172.20.0.53"],"port":"53","outboundTag":"direct"},
-			{"type":"field","ruleTag":"xui-dns-allow","ip":["10.0.0.53"],"port":"5353","outboundTag":"direct"},
-			{"type":"field","ruleTag":"xui-dns-allow-8053","ip":["10.0.0.53"],"port":"8053","outboundTag":"direct"},
-			{"type":"field","ruleTag":"xui-dns-allow-nas","ip":["10.0.0.9"],"outboundTag":"direct"},
+			{"type":"field","ruleTag":"uqui-dns-allow","ip":["172.20.0.53"],"port":"53","outboundTag":"direct"},
+			{"type":"field","ruleTag":"uqui-dns-allow","ip":["10.0.0.53"],"port":"5353","outboundTag":"direct"},
+			{"type":"field","ruleTag":"uqui-dns-allow-8053","ip":["10.0.0.53"],"port":"8053","outboundTag":"direct"},
+			{"type":"field","ruleTag":"uqui-dns-allow-nas","ip":["10.0.0.9"],"outboundTag":"direct"},
 			{"type":"field","outboundTag":"blocked","ip":["geoip:private"]}
 		]}
 	}`
@@ -166,8 +166,8 @@ func TestEnsureDnsServerRouting_RebuildsEveryTaggedRule(t *testing.T) {
 	for _, rule := range rulesFromRaw(t, out) {
 		tags = append(tags, rule["ruleTag"])
 	}
-	// The admin's own "xui-dns-allow-nas" is not a port rule and stays.
-	want := []any{"xui-dns-allow-nas", "xui-dns-allow", "xui-dns-allow-5353", nil}
+	// The admin's own "uqui-dns-allow-nas" is not a port rule and stays.
+	want := []any{"uqui-dns-allow-nas", "uqui-dns-allow", "uqui-dns-allow-5353", nil}
 	if !reflect.DeepEqual(tags, want) {
 		t.Fatalf("ruleTags = %v, want %v: %s", tags, want, out)
 	}
@@ -314,7 +314,7 @@ func TestEnsureDnsServerRouting_UpdatesOwnedRuleWhenServersChange(t *testing.T) 
 		"dns": {"servers": ["172.20.0.53", "10.0.0.53"]},
 		"routing": {
 			"rules": [
-				{"type":"field","ruleTag":"xui-dns-allow","ip":["172.20.0.53"],"port":"53","outboundTag":"direct"},
+				{"type":"field","ruleTag":"uqui-dns-allow","ip":["172.20.0.53"],"port":"53","outboundTag":"direct"},
 				{"type":"field","outboundTag":"blocked","ip":["geoip:private"]}
 			]
 		}
@@ -340,7 +340,7 @@ func TestEnsureDnsServerRouting_RemovesOwnedRuleWhenNoLongerNeeded(t *testing.T)
 		"dns": {"servers": ["1.1.1.1"]},
 		"routing": {
 			"rules": [
-				{"type":"field","ruleTag":"xui-dns-allow","ip":["172.20.0.53"],"port":"53","outboundTag":"direct"},
+				{"type":"field","ruleTag":"uqui-dns-allow","ip":["172.20.0.53"],"port":"53","outboundTag":"direct"},
 				{"type":"field","outboundTag":"blocked","ip":["geoip:private"]}
 			]
 		}

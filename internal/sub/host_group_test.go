@@ -11,8 +11,8 @@ import (
 	"github.com/goccy/go-yaml"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 func seedClientGroup(t *testing.T, name string) *model.ClientGroup {

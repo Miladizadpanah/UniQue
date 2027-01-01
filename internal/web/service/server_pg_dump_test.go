@@ -20,7 +20,7 @@ func TestExportPostgresDBGivesUpOnAStalledServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("XUI_DB_DSN", "postgres://xui:secret@127.0.0.1:5432/xui?sslmode=disable")
+	t.Setenv("UQUI_DB_DSN", "postgres://uqui:secret@127.0.0.1:5432/uqui?sslmode=disable")
 	prev := pgDumpTimeout
 	pgDumpTimeout = 300 * time.Millisecond
 	t.Cleanup(func() { pgDumpTimeout = prev })

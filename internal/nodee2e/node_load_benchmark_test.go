@@ -24,14 +24,14 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // TestPairedProductionMixedCreate runs the #7410 topology against real receivers.
 func TestPairedProductionMixedCreate(t *testing.T) {
-	baseline := os.Getenv("XUI_NODE_E2E_PRE_UPGRADE_BINARY")
-	if baseline == "" || os.Getenv("XUI_NODE_E2E_POSTGRES_DSN") == "" || os.Getenv("XUI_NODE_E2E_XRAY_BINARY") == "" {
+	baseline := os.Getenv("UQUI_NODE_E2E_PRE_UPGRADE_BINARY")
+	if baseline == "" || os.Getenv("UQUI_NODE_E2E_POSTGRES_DSN") == "" || os.Getenv("UQUI_NODE_E2E_XRAY_BINARY") == "" {
 		t.Fatal("set the baseline panel, disposable PostgreSQL DSN, and Xray binary")
 	}
 	launchers := mixedReceiverLaunchers(t)
@@ -62,9 +62,9 @@ func TestPairedProductionMixedCreate(t *testing.T) {
 
 func mixedReceiverLaunchers(t *testing.T) [][]string {
 	t.Helper()
-	root := os.Getenv("XUI_NODE_E2E_RECEIVER_CGROUP_ROOT")
+	root := os.Getenv("UQUI_NODE_E2E_RECEIVER_CGROUP_ROOT")
 	if root == "" {
-		t.Fatal("set XUI_NODE_E2E_RECEIVER_CGROUP_ROOT to a delegated cgroup v2 directory")
+		t.Fatal("set UQUI_NODE_E2E_RECEIVER_CGROUP_ROOT to a delegated cgroup v2 directory")
 	}
 	wrapper := filepath.Join(t.TempDir(), "fixture-receiver")
 	const script = `#!/bin/sh
@@ -100,8 +100,8 @@ exec "$@"
 // TestPairedDisposableNodeLoad creates a fresh disposable PostgreSQL database per panel.
 // Running with node_load_bench keeps the paired, minutes-long measurement separate from CI.
 func TestPairedDisposableNodeLoad(t *testing.T) {
-	baseline := os.Getenv("XUI_NODE_E2E_PRE_UPGRADE_BINARY")
-	if baseline == "" || os.Getenv("XUI_NODE_E2E_POSTGRES_DSN") == "" || os.Getenv("XUI_NODE_E2E_XRAY_BINARY") == "" {
+	baseline := os.Getenv("UQUI_NODE_E2E_PRE_UPGRADE_BINARY")
+	if baseline == "" || os.Getenv("UQUI_NODE_E2E_POSTGRES_DSN") == "" || os.Getenv("UQUI_NODE_E2E_XRAY_BINARY") == "" {
 		t.Fatal("set the baseline panel, disposable PostgreSQL DSN, and Xray binary")
 	}
 	fixturePortOffset.Store(2000)
@@ -257,7 +257,7 @@ func runPairedLoad(t *testing.T, binary string) []loadMeasurement {
 			mu.Lock()
 			before := len(samples)
 			mu.Unlock()
-			logPath := filepath.Join(m.dir, "log", "3xui.log")
+			logPath := filepath.Join(m.dir, "log", "uqui.log")
 			logsBefore, _ := os.ReadFile(logPath)
 			var foreground []int
 			for j := range 64 {

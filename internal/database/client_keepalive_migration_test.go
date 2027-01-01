@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 type legacyKeepAliveClient struct {
@@ -21,7 +21,7 @@ func (legacyKeepAliveClient) TableName() string { return "clients" }
 
 func TestClientKeepAliveSQLiteMigrationPreservesLegacyScalarsAndAddsRanges(t *testing.T) {
 	dbDir := t.TempDir()
-	dbPath := filepath.Join(dbDir, "x-ui.db")
+	dbPath := filepath.Join(dbDir, "uq-ui.db")
 	legacy, err := sql.Open("sqlite3", dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -44,8 +44,8 @@ func TestClientKeepAliveSQLiteMigrationPreservesLegacyScalarsAndAddsRanges(t *te
 		t.Fatal(err)
 	}
 
-	t.Setenv("XUI_DB_FOLDER", dbDir)
-	t.Setenv("XUI_DB_TYPE", "sqlite")
+	t.Setenv("UQUI_DB_FOLDER", dbDir)
+	t.Setenv("UQUI_DB_TYPE", "sqlite")
 	if err := InitDB(dbPath); err != nil {
 		t.Fatalf("InitDB legacy schema: %v", err)
 	}

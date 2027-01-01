@@ -11,7 +11,7 @@ import (
 
 	"github.com/robfig/cron/v3"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
 )
 
 // All centralized background-job cadences must remain valid cron specs. This is
@@ -44,7 +44,7 @@ func TestJobCadencesAreValidCronSpecs(t *testing.T) {
 
 func TestStartXrayTrafficSchedulesImmediatelyAndDrainsOnStop(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dir)
+	t.Setenv("UQUI_DB_FOLDER", dir)
 	dbtest.InitDB(t, filepath.Join(dir, "startup.db"))
 
 	newTestCron := func() *cron.Cron {

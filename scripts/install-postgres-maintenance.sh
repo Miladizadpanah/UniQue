@@ -2,11 +2,11 @@
 # Explicit host-administrator setup and enrollment for optional PostgreSQL maintenance.
 set -euo pipefail
 
-STATE_DIR=${XUI_PG_MAINTENANCE_STATE_DIR:-/etc/3x-ui/postgres-maintenance}
-RUNNER_BIN=/usr/local/libexec/3x-ui-pg-maintenance
-PANEL_BIN=/usr/local/x-ui/x-ui
+STATE_DIR=${UQUI_PG_MAINTENANCE_STATE_DIR:-/etc/uq-ui/postgres-maintenance}
+RUNNER_BIN=/usr/local/libexec/uq-ui-pg-maintenance
+PANEL_BIN=/usr/local/uq-ui/uq-ui
 UNIT_DIR=/etc/systemd/system
-RUNNER_USER=xui-pg-maintenance
+RUNNER_USER=uqui-pg-maintenance
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 UNIT_SRC="$SCRIPT_DIR/../deploy/postgres-maintenance"
 PROVISION=false
@@ -30,7 +30,7 @@ Debian/Ubuntu hosts.
                     install missing matching pg_repack (>=1.5.3) and pgstattuple
                     from configured apt sources, apply restricted owner-mode
                     grants and minimal traversal ACLs, then enroll the runner
-  --enable-timer    enable and start 3x-ui-pg-maintenance.timer after enrollment
+  --enable-timer    enable and start uq-ui-pg-maintenance.timer after enrollment
   --enable-setting  verify a fresh runner observation for the active target and
                     enable only postgresAutoMaintenanceEnabled via the panel CLI
                     (preserves schedule and all unrelated settings)
@@ -39,7 +39,7 @@ Debian/Ubuntu hosts.
                     cooldown and recovery evidence
 
 Without --provision, this command never installs packages, extensions, roles, or
-database grants, and requires XUI_PG_MAINTENANCE_DATA_DIR and pg_repack already
+database grants, and requires UQUI_PG_MAINTENANCE_DATA_DIR and pg_repack already
 configured by the database administrator.
 EOF
 }
@@ -109,21 +109,21 @@ clear_inherited_pg_env() {
 
 print_systemd_status() {
   local timer_enabled="not-installed" timer_active="inactive" svc_active="inactive"
-  if [[ -e "$UNIT_DIR/3x-ui-pg-maintenance.timer" ]]; then
-    timer_enabled=$(systemctl is-enabled 3x-ui-pg-maintenance.timer 2>/dev/null || true)
-    timer_active=$(systemctl is-active 3x-ui-pg-maintenance.timer 2>/dev/null || true)
+  if [[ -e "$UNIT_DIR/uq-ui-pg-maintenance.timer" ]]; then
+    timer_enabled=$(systemctl is-enabled uq-ui-pg-maintenance.timer 2>/dev/null || true)
+    timer_active=$(systemctl is-active uq-ui-pg-maintenance.timer 2>/dev/null || true)
   fi
-  if [[ -e "$UNIT_DIR/3x-ui-pg-maintenance.service" ]]; then
-    svc_active=$(systemctl is-active 3x-ui-pg-maintenance.service 2>/dev/null || true)
+  if [[ -e "$UNIT_DIR/uq-ui-pg-maintenance.service" ]]; then
+    svc_active=$(systemctl is-active uq-ui-pg-maintenance.service 2>/dev/null || true)
   fi
   log "Timer unit: enabled=${timer_enabled:-unknown} active=${timer_active:-unknown}"
   log "Runner service: active=${svc_active:-unknown}"
 }
 
 assert_no_active_or_unresolved_maintenance() {
-  if [[ -e "$UNIT_DIR/3x-ui-pg-maintenance.service" ]]; then
+  if [[ -e "$UNIT_DIR/uq-ui-pg-maintenance.service" ]]; then
     local svc_state
-    svc_state=$(systemctl show --property=ActiveState --value 3x-ui-pg-maintenance.service 2>/dev/null || true)
+    svc_state=$(systemctl show --property=ActiveState --value uq-ui-pg-maintenance.service 2>/dev/null || true)
     case "$svc_state" in
       active|activating|deactivating|reloading)
         die "PostgreSQL maintenance is currently running ($svc_state); wait for it to finish before repeating setup"
@@ -150,10 +150,10 @@ if [[ "$SHOW_STATUS" == true ]]; then
 fi
 
 [[ $EUID -eq 0 ]] || die "run as root"
-[[ "$STATE_DIR" == /etc/3x-ui/postgres-maintenance ]] || die "systemd setup requires the default state directory"
+[[ "$STATE_DIR" == /etc/uq-ui/postgres-maintenance ]] || die "systemd setup requires the default state directory"
 
 command -v flock >/dev/null || die "flock is required"
-exec 9>/run/3x-ui-pg-maintenance-setup.lock
+exec 9>/run/uq-ui-pg-maintenance-setup.lock
 flock -w 5 9 || die "another maintenance setup is in progress"
 
 if [[ "$UNINSTALL" == true ]]; then
@@ -165,17 +165,17 @@ if [[ "$UNINSTALL" == true ]]; then
       docker|podman|lxc|lxc-libvirt|systemd-nspawn) die "containers are unsupported ($container_type)" ;;
     esac
   fi
-  if [[ -e "$UNIT_DIR/3x-ui-pg-maintenance.timer" ]]; then
-    systemctl disable --now 3x-ui-pg-maintenance.timer || die "could not stop the timer; state preserved"
+  if [[ -e "$UNIT_DIR/uq-ui-pg-maintenance.timer" ]]; then
+    systemctl disable --now uq-ui-pg-maintenance.timer || die "could not stop the timer; state preserved"
   fi
-  if [[ -e "$UNIT_DIR/3x-ui-pg-maintenance.service" ]]; then
-    systemctl stop 3x-ui-pg-maintenance.service || die "could not stop maintenance; state preserved"
+  if [[ -e "$UNIT_DIR/uq-ui-pg-maintenance.service" ]]; then
+    systemctl stop uq-ui-pg-maintenance.service || die "could not stop maintenance; state preserved"
   fi
   if [[ -e "$STATE_DIR/compaction.operation" ]] ||
      grep -Eq '"recovery_required":[[:space:]]*true|"outcome":[[:space:]]*"(recovery_required|running)"' "$STATE_DIR/state.json" 2>/dev/null; then
     die "maintenance is stopped but recovery is unresolved; runner and evidence were preserved"
   fi
-  rm -f "$UNIT_DIR/3x-ui-pg-maintenance.service" "$UNIT_DIR/3x-ui-pg-maintenance.timer"
+  rm -f "$UNIT_DIR/uq-ui-pg-maintenance.service" "$UNIT_DIR/uq-ui-pg-maintenance.timer"
   systemctl daemon-reload
   rm -f "$RUNNER_BIN" "$STATE_DIR/publication.in_progress"
   log "PostgreSQL maintenance uninstalled. Enrollment, cooldown and recovery evidence were preserved in $STATE_DIR."
@@ -189,27 +189,27 @@ check_host_platform
 command -v systemctl >/dev/null || die "systemctl is required"
 command -v runuser >/dev/null || die "runuser is required"
 [[ -x "$PANEL_BIN" ]] || die "installed panel binary $PANEL_BIN not found"
-[[ -f "$UNIT_SRC/3x-ui-pg-maintenance.service" && -f "$UNIT_SRC/3x-ui-pg-maintenance.timer" ]] ||
+[[ -f "$UNIT_SRC/uq-ui-pg-maintenance.service" && -f "$UNIT_SRC/uq-ui-pg-maintenance.timer" ]] ||
   die "systemd unit templates not found under $UNIT_SRC"
 
 # Refuse before changing packages, DB objects, or stopping the timer if maintenance is active or unresolved.
 assert_no_active_or_unresolved_maintenance
 clear_inherited_pg_env
 
-SETUP_DIR=$(mktemp -d /run/3x-ui-pg-maintenance.XXXXXX)
+SETUP_DIR=$(mktemp -d /run/uq-ui-pg-maintenance.XXXXXX)
 chmod 0700 "$SETUP_DIR"
 dsn_file="$SETUP_DIR/panel.dsn"
 maintain_dsn_file=""
 target=""
 expected_enabled=false
-data_dir=${XUI_PG_MAINTENANCE_DATA_DIR:-}
+data_dir=${UQUI_PG_MAINTENANCE_DATA_DIR:-}
 pg_major=0
 system_id=""
 pgstattuple_ready=false
 acl_paths_joined=""
 
 if [[ "$PROVISION" == true ]]; then
-  [[ -z "${XUI_PG_MAINTENANCE_DSN:-}" ]] || die "unset XUI_PG_MAINTENANCE_DSN for automated provisioning"
+  [[ -z "${UQUI_PG_MAINTENANCE_DSN:-}" ]] || die "unset UQUI_PG_MAINTENANCE_DSN for automated provisioning"
   preflight_args=(pg-maint-setup --phase=preflight --format=kv --dsn-file="$dsn_file")
   if [[ -n "$data_dir" ]]; then
     preflight_args+=(--data-dir "$data_dir")
@@ -249,13 +249,13 @@ else
   if grep -qx 'setting_enabled=true' <<<"$status_kv"; then
     expected_enabled=true
   fi
-  [[ "$data_dir" == /* && -d "$data_dir" ]] || die "set XUI_PG_MAINTENANCE_DATA_DIR to the local cluster's data directory"
-  if [[ -n "${XUI_PG_MAINTENANCE_DSN:-}" ]]; then
-    [[ "$XUI_PG_MAINTENANCE_DSN" != *$'\n'* && "$XUI_PG_MAINTENANCE_DSN" != *$'\r'* ]] || die "configuration must contain single-line values"
+  [[ "$data_dir" == /* && -d "$data_dir" ]] || die "set UQUI_PG_MAINTENANCE_DATA_DIR to the local cluster's data directory"
+  if [[ -n "${UQUI_PG_MAINTENANCE_DSN:-}" ]]; then
+    [[ "$UQUI_PG_MAINTENANCE_DSN" != *$'\n'* && "$UQUI_PG_MAINTENANCE_DSN" != *$'\r'* ]] || die "configuration must contain single-line values"
     maintain_dsn_file="$SETUP_DIR/maintain.dsn"
     (
       umask 077
-      printf '%s' "$XUI_PG_MAINTENANCE_DSN" >"$maintain_dsn_file"
+      printf '%s' "$UQUI_PG_MAINTENANCE_DSN" >"$maintain_dsn_file"
     )
   fi
 fi
@@ -298,23 +298,23 @@ fi
 "$PANEL_BIN" "${apply_args[@]}" || die "maintenance setup failed"
 
 if [[ "$ENABLE_TIMER" == true ]]; then
-  systemctl enable --now 3x-ui-pg-maintenance.timer
+  systemctl enable --now uq-ui-pg-maintenance.timer
   if [[ "$ENABLE_SETTING" != true ]]; then
-    log "Enabled 3x-ui-pg-maintenance.timer; activation still requires the panel setting."
+    log "Enabled uq-ui-pg-maintenance.timer; activation still requires the panel setting."
   fi
 else
   if [[ "$ENABLE_SETTING" == true ]]; then
-    if ! systemctl is-active --quiet 3x-ui-pg-maintenance.timer; then
-      die "--enable-setting requires an active 3x-ui-pg-maintenance.timer (pass --enable-timer)"
+    if ! systemctl is-active --quiet uq-ui-pg-maintenance.timer; then
+      die "--enable-setting requires an active uq-ui-pg-maintenance.timer (pass --enable-timer)"
     fi
   else
-    log "Installed runner and enrollment; timer is not enabled. Run systemctl enable --now 3x-ui-pg-maintenance.timer."
+    log "Installed runner and enrollment; timer is not enabled. Run systemctl enable --now uq-ui-pg-maintenance.timer."
   fi
 fi
 
 if [[ "$ENABLE_SETTING" == true ]]; then
-  systemctl is-enabled --quiet 3x-ui-pg-maintenance.timer || die "3x-ui-pg-maintenance.timer is not enabled"
-  systemctl is-active --quiet 3x-ui-pg-maintenance.timer || die "3x-ui-pg-maintenance.timer is not active"
+  systemctl is-enabled --quiet uq-ui-pg-maintenance.timer || die "uq-ui-pg-maintenance.timer is not enabled"
+  systemctl is-active --quiet uq-ui-pg-maintenance.timer || die "uq-ui-pg-maintenance.timer is not active"
 
   log "Waiting for a verified sandbox readiness observation from the systemd timer..."
   deadline=$((SECONDS + 80))
@@ -330,7 +330,7 @@ if [[ "$ENABLE_SETTING" == true ]]; then
     if grep -qx 'last_outcome=preflight_failed' <<<"$status_kv" &&
        grep -Eq '^last_observed_utc=[1-9][0-9]{3}-' <<<"$status_kv"; then
       fail_reason=$(awk -F= '$1 == "last_reason" {print $2; exit}' <<<"$status_kv")
-      die "runner sandbox readiness verification failed (${fail_reason:-preflight_failed}); inspect journalctl -u 3x-ui-pg-maintenance.service"
+      die "runner sandbox readiness verification failed (${fail_reason:-preflight_failed}); inspect journalctl -u uq-ui-pg-maintenance.service"
     fi
     ((SECONDS < deadline)) || die "timer has not recorded a healthy sandbox observation for this enrollment"
     sleep 2

@@ -3,8 +3,8 @@ package service
 import (
 	"errors"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 // nodeConfigHold is what a full reconcile pass could not settle. The node stays pending for it,

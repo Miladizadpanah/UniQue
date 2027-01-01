@@ -16,8 +16,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // prepareV6OnlyE2E installs the pinned core and a minimal API template for restart checks.
@@ -29,8 +29,8 @@ func prepareV6OnlyE2E(t *testing.T) *gorm.DB {
 	}
 	db := initTrafficTestDB(t)
 	dir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", dir)
-	t.Setenv("XUI_LOG_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_LOG_FOLDER", dir)
 	if err := os.Symlink(bin, filepath.Join(dir, xray.GetBinaryName())); err != nil {
 		t.Fatal(err)
 	}

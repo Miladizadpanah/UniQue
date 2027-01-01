@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/json_util"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 const (
@@ -27,7 +27,7 @@ var directOutbound = json_util.RawMessage(`[{"protocol":"freedom","tag":"direct"
 // on PostgreSQL every test of a package shares one schema, so nothing starts empty there.
 func initRoutingDB(t *testing.T) {
 	t.Helper()
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	db := database.GetDB()
 	for _, rows := range []any{&model.MasterRouting{}, &model.Node{}} {
 		if err := db.Where("1 = 1").Delete(rows).Error; err != nil {
@@ -230,7 +230,7 @@ func TestMasterRoutingDownloadsAGeofileTheRulesNameBeforeAskingTheCore(t *testin
 		t.Run(tc.name, func(t *testing.T) {
 			initRoutingDB(t)
 			binFolder := t.TempDir()
-			t.Setenv("XUI_BIN_FOLDER", binFolder)
+			t.Setenv("UQUI_BIN_FOLDER", binFolder)
 			unsetXrayAssetLocation(t)
 			serveGeoipIR(t, tc.upstream)
 			var onDisk []string
@@ -332,7 +332,7 @@ func TestRoutingRulesAreTestedByTheInstalledCore(t *testing.T) {
 	if err := os.Symlink(binary, filepath.Join(binDir, xray.GetBinaryName())); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("XUI_BIN_FOLDER", binDir)
+	t.Setenv("UQUI_BIN_FOLDER", binDir)
 	ok, _ := ActiveSharedRoutingRules([]byte(`[{"ip":["10.0.0.0/8"],"outboundTag":"blocked"},{"network":"udp","balancerTag":"lb"}]`))
 	if err := testRoutingRulesWithCore(ok, []string{"lb"}); err != nil {
 		t.Fatalf("valid rules refused: %v", err)

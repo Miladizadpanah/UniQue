@@ -17,11 +17,11 @@ import (
 	"google.golang.org/protobuf/proto"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec/nodepb"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/wirecodec"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/wirecodec/nodepb"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
 )
 
 // TestResetTrafficAcrossNodesPushesConcurrently covers the panel's per-client
@@ -116,7 +116,7 @@ func TestBulkDeleteStopsPushingToAHungNode(t *testing.T) {
 	if err := database.CloseDB(); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.InitDB(filepath.Join(os.Getenv("XUI_DB_FOLDER"), "x-ui.db")); err != nil {
+	if err := database.InitDB(filepath.Join(os.Getenv("UQUI_DB_FOLDER"), "uq-ui.db")); err != nil {
 		t.Fatal(err)
 	}
 	f.setHold(false)

@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testxray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testxray"
 )
 
 func TestInstallGeofilesStalledBodyTimesOutAndReleasesInFlight(t *testing.T) {
@@ -434,7 +434,7 @@ func TestGeofileSharedFetchPartialBatchFailureAllowsSuccessfulUpstreamWaiter(t *
 
 func TestGeofileClaimRechecksPresenceAndSkipsDuplicateDownload(t *testing.T) {
 	bin := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", bin)
+	t.Setenv("UQUI_BIN_FOLDER", bin)
 	unsetXrayAssetLocation(t)
 	cfg := configNamingGeofiles(t, geofileRule, "")
 	names := missingGeofiles(cfg)
@@ -684,7 +684,7 @@ func TestHardenedMasterRoutingAcceptDoesNotHoldLockAcrossGeofileDownload(t *test
 	coreAccepts(t)
 
 	binFolder := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", binFolder)
+	t.Setenv("UQUI_BIN_FOLDER", binFolder)
 	unsetXrayAssetLocation(t)
 
 	downloadStarted, closeRelease, _ := heldGeoipIRServer(t, "iran geo ranges")
@@ -745,7 +745,7 @@ func TestHardenedMasterRoutingStalePushDoesNotOverwriteRemoval(t *testing.T) {
 	t.Run("superseded by Remove", func(t *testing.T) {
 		initRoutingDB(t)
 		coreAccepts(t)
-		t.Setenv("XUI_BIN_FOLDER", t.TempDir())
+		t.Setenv("UQUI_BIN_FOLDER", t.TempDir())
 		unsetXrayAssetLocation(t)
 
 		downloadStarted, closeRelease, _ := heldGeoipIRServer(t, "iran geo ranges")
@@ -786,7 +786,7 @@ func TestHardenedMasterRoutingStalePushDoesNotOverwriteRemoval(t *testing.T) {
 	t.Run("superseded by newer Accept", func(t *testing.T) {
 		initRoutingDB(t)
 		coreAccepts(t)
-		t.Setenv("XUI_BIN_FOLDER", t.TempDir())
+		t.Setenv("UQUI_BIN_FOLDER", t.TempDir())
 		unsetXrayAssetLocation(t)
 
 		downloadStarted, closeRelease, _ := heldGeoipIRServer(t, "iran geo ranges")
@@ -829,7 +829,7 @@ func TestHardenedMasterRoutingStalePushDoesNotOverwriteRemoval(t *testing.T) {
 func TestHardenedMasterRoutingDeduplicatesConcurrentGeofileDownloads(t *testing.T) {
 	initRoutingDB(t)
 	coreAccepts(t)
-	t.Setenv("XUI_BIN_FOLDER", t.TempDir())
+	t.Setenv("UQUI_BIN_FOLDER", t.TempDir())
 	unsetXrayAssetLocation(t)
 
 	downloadStarted, closeRelease, hits := heldGeoipIRServer(t, "iran geo ranges")

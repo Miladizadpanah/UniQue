@@ -23,9 +23,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/maskcompat"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/streamcompat"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/common"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/maskcompat"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/streamcompat"
 )
 
 // Outbound is the minimal shape we emit for each parsed link.
@@ -135,7 +135,7 @@ func splitLines(s string) []string {
 //   - hysteria2:// (also hy2://)
 //   - wireguard:// (also wg://)
 //   - masque:// (v2rayNG form: WARP key in the userinfo, or a login in headers)
-//   - vpn:// (AmneziaWG: 3x-ui plain .conf or AmneziaVPN app key)
+//   - vpn:// (AmneziaWG: uq-ui plain .conf or AmneziaVPN app key)
 func ParseLink(link string) (*ParseResult, error) {
 	return parseLink(link, nil)
 }
@@ -841,7 +841,7 @@ const maxAmneziaVPNPayload = 1 << 20
 // 2000 links at the per-key cap would expand an 8 MiB body to 2 GB.
 const maxSubscriptionInflatedBytes = 8 << 20
 
-// parseAmneziaVPN reads a vpn:// link: 3x-ui writes base64url(.conf text), the AmneziaVPN
+// parseAmneziaVPN reads a vpn:// link: uq-ui writes base64url(.conf text), the AmneziaVPN
 // app base64url(qCompress(JSON)) with the .conf in containers[].awg.last_config.
 func parseAmneziaVPN(link string, inflateBudget *int) (*ParseResult, error) {
 	payload, err := base64DecodeFlexible(strings.TrimPrefix(link, "vpn://"))
@@ -1452,7 +1452,7 @@ func firstParam(p url.Values, keys ...string) string {
 	return ""
 }
 
-// realityPerRequestParams are picked per request by subscription servers (3x-ui randomizes
+// realityPerRequestParams are picked per request by subscription servers (uq-ui randomizes
 // sid/sni, older releases spx too), so they must not split one server into new identities.
 var realityPerRequestParams = map[string]bool{"sid": true, "sni": true, "spx": true}
 

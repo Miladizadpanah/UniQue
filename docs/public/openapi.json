@@ -1,9 +1,9 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "3X-UI Panel API",
+    "title": "UQ-UI Panel API",
     "version": "3.x",
-    "description": "Programmatic interface to a 3X-UI panel. Authenticate either by logging in (cookie) or with a scoped API token from Settings → Security → API Token (Bearer). Token access is limited by its admin, monitor, node-sync, or node-admin scope; treat admin tokens like the panel password."
+    "description": "Programmatic interface to a UQ-UI panel. Authenticate either by logging in (cookie) or with a scoped API token from Settings → Security → API Token (Bearer). Token access is limited by its admin, monitor, node-sync, or node-admin scope; treat admin tokens like the panel password."
   },
   "servers": [
     {
@@ -21,7 +21,7 @@
       "cookieAuth": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "3x-ui",
+        "name": "uq-ui",
         "description": "Session cookie set by POST /login. Browser-only."
       }
     },
@@ -5751,7 +5751,7 @@
         "type": "object"
       },
       "Node": {
-        "description": "Node represents a remote 3x-ui panel registered with the central panel.\nThe central panel polls each node's existing /panel/api/server/status\nendpoint over HTTP using the per-node ApiToken to populate the runtime\nstatus fields below.",
+        "description": "Node represents a remote uq-ui panel registered with the central panel.\nThe central panel polls each node's existing /panel/api/server/status\nendpoint over HTTP using the per-node ApiToken to populate the runtime\nstatus fields below.",
         "properties": {
           "activeCount": {
             "example": 23,
@@ -7389,7 +7389,7 @@
             "type": "array"
           },
           "installCommand": {
-            "example": "sudo /usr/local/x-ui/x-ui install-awg-kernel",
+            "example": "sudo /usr/local/uq-ui/uq-ui install-awg-kernel",
             "type": "string"
           },
           "ready": {
@@ -7841,7 +7841,7 @@
         "type": "object"
       },
       "Setting": {
-        "description": "Setting stores key-value configuration settings for the 3x-ui panel.",
+        "description": "Setting stores key-value configuration settings for the uq-ui panel.",
         "properties": {
           "id": {
             "type": "integer"
@@ -7916,7 +7916,7 @@
             "type": "string"
           },
           "link": {
-            "example": "https://acme.example/?utm_source=3x-ui",
+            "example": "https://acme.example/?utm_source=uq-ui",
             "type": "string"
           },
           "logo": {
@@ -8341,7 +8341,7 @@
             "type": "boolean"
           },
           "username": {
-            "example": "xui_bot",
+            "example": "uqui_bot",
             "type": "string"
           }
         },
@@ -8461,7 +8461,7 @@
         "type": "object"
       },
       "User": {
-        "description": "User represents a user account in the 3x-ui panel.",
+        "description": "User represents a user account in the uq-ui panel.",
         "properties": {
           "id": {
             "type": "integer"
@@ -8786,7 +8786,7 @@
     },
     {
       "name": "Nodes",
-      "description": "Manage remote 3x-ui panels acting as nodes for a central panel. All endpoints under /panel/api/nodes."
+      "description": "Manage remote uq-ui panels acting as nodes for a central panel. All endpoints under /panel/api/nodes."
     },
     {
       "name": "Hosts",
@@ -9022,7 +9022,7 @@
                         "enable": true,
                         "from": "2026-10-01T00:00:00Z",
                         "id": "acme-2026-10",
-                        "link": "https://acme.example/?utm_source=3x-ui",
+                        "link": "https://acme.example/?utm_source=uq-ui",
                         "logo": "/sponsors/logo/acme.png",
                         "name": "Acme VPS",
                         "slots": [
@@ -10294,7 +10294,7 @@
                         "detail": "awg"
                       }
                     ],
-                    "installCommand": "sudo /usr/local/x-ui/x-ui install-awg-kernel",
+                    "installCommand": "sudo /usr/local/uq-ui/uq-ui install-awg-kernel",
                     "ready": false
                   }
                 }
@@ -12119,7 +12119,7 @@
         "tags": [
           "Server"
         ],
-        "summary": "Check whether a newer 3x-ui release is available on GitHub. Optional query parameter channel (\"stable\" or \"dev\") requests release metadata for that specific track without changing this panel’s own setting.",
+        "summary": "Check whether a newer uq-ui release is available on GitHub. Optional query parameter channel (\"stable\" or \"dev\") requests release metadata for that specific track without changing this panel’s own setting.",
         "operationId": "get_panel_api_server_getPanelUpdateInfo",
         "parameters": [
           {
@@ -22089,9 +22089,9 @@
         "tags": [
           "Settings"
         ],
-        "summary": "Restart the entire 3x-ui process after a 3-second grace period. The connection drops immediately; the panel comes back online ~5-10 seconds later.",
+        "summary": "Restart the entire uq-ui process after a 3-second grace period. The connection drops immediately; the panel comes back online ~5-10 seconds later.",
         "operationId": "post_panel_api_setting_restartPanel",
-        "description": "The answer names the listener that took the call (port, tls) and the one the restarted panel opens (nextPort, nextTls), with XUI_PORT and an unloadable certificate pair already applied. A client reaching the panel through a proxy or a port mapping compares port and tls with the address it used, and follows a change only where they match.",
+        "description": "The answer names the listener that took the call (port, tls) and the one the restarted panel opens (nextPort, nextTls), with UQUI_PORT and an unloadable certificate pair already applied. A client reaching the panel through a proxy or a port mapping compares port and tls with the address it used, and follows a change only where they match.",
         "responses": {
           "200": {
             "description": "Successful response",
@@ -22227,7 +22227,7 @@
                     "groupPrivacy": false,
                     "inlineEnabled": true,
                     "running": true,
-                    "username": "xui_bot"
+                    "username": "uqui_bot"
                   }
                 }
               }
@@ -24101,8 +24101,8 @@
                   },
                   "userAgent": {
                     "type": "string",
-                    "default": "3x-ui-outbound-sub/1.0",
-                    "description": "Custom User-Agent sent when fetching this subscription. Defaults to \"3x-ui-outbound-sub/1.0\"."
+                    "default": "uq-ui-outbound-sub/1.0",
+                    "description": "Custom User-Agent sent when fetching this subscription. Defaults to \"uq-ui-outbound-sub/1.0\"."
                   },
                   "updateInterval": {
                     "type": "integer",
@@ -24199,8 +24199,8 @@
                   },
                   "userAgent": {
                     "type": "string",
-                    "default": "3x-ui-outbound-sub/1.0",
-                    "description": "Custom User-Agent sent when fetching this subscription. Defaults to \"3x-ui-outbound-sub/1.0\"."
+                    "default": "uq-ui-outbound-sub/1.0",
+                    "description": "Custom User-Agent sent when fetching this subscription. Defaults to \"uq-ui-outbound-sub/1.0\"."
                   },
                   "updateInterval": {
                     "type": "integer",

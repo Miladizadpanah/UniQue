@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
+	"github.com/Miladizadpanah/UniQue/v3/internal/eventbus"
 
 	"github.com/shirou/gopsutil/v4/cpu"
 )

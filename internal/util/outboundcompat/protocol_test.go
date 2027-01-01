@@ -6,7 +6,7 @@ import (
 
 	"github.com/xtls/xray-core/infra/conf"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/util/outboundcompat"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/outboundcompat"
 )
 
 // builtProxy is what the core would run for raw, so an alias and its long name can be compared.

@@ -13,10 +13,10 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func TestNodePresenceFencesAndCoverage(t *testing.T) {
@@ -133,7 +133,7 @@ func TestNodePresenceFencesAndCoverage(t *testing.T) {
 }
 
 func TestNodePresenceSurvivesPostgresAccountingFailure(t *testing.T) {
-	if os.Getenv("XUI_DB_TYPE") != database.DialectPostgres {
+	if os.Getenv("UQUI_DB_TYPE") != database.DialectPostgres {
 		t.Skip("requires PostgreSQL")
 	}
 	db, svc, snap, _ := sharedHomedSnapshotFixture(t, true)

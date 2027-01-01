@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // routeExternalInformTo sends every notification to server, whatever public host the URI names.
@@ -71,7 +71,7 @@ type informReport struct {
 }
 
 func TestExternalInformSumsDeltasUntilTheIntervalPasses(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	inform := new(externalTrafficInform)
 	enableExternalInform(t, inform, "http://192.0.2.1/traffic", 60)
 	reports := make(chan informReport, 4)
@@ -128,7 +128,7 @@ func TestExternalInformSumsDeltasUntilTheIntervalPasses(t *testing.T) {
 }
 
 func TestExternalInformKeepsPaceWithTheAccountingPoll(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	inform := new(externalTrafficInform)
 	enableExternalInform(t, inform, "http://192.0.2.1/traffic", 0)
 	// The poll fires on whole seconds, each time a few milliseconds late by a different amount.
@@ -142,7 +142,7 @@ func TestExternalInformKeepsPaceWithTheAccountingPoll(t *testing.T) {
 }
 
 func TestExternalInformSendsAFailedBatchOnlyOnce(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	inform := new(externalTrafficInform)
 	enableExternalInform(t, inform, "http://192.0.2.1/traffic?token=synthetic-secret", 0)
 	var bodies []string
@@ -193,7 +193,7 @@ func TestExternalInformSendsAFailedBatchOnlyOnce(t *testing.T) {
 }
 
 func TestXrayTrafficSkipsInvalidExternalInformWithoutLosingCommittedDeltas(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	db := database.GetDB()
 	client := xray.ClientTraffic{Email: "legacy-inform@example.test", Enable: true}
 	if err := db.Create(&client).Error; err != nil {
@@ -253,7 +253,7 @@ func TestXrayTrafficSkipsInvalidExternalInformWithoutLosingCommittedDeltas(t *te
 }
 
 func TestExternalInformRefusesAPrivateDestinationAtDialTime(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -281,7 +281,7 @@ func TestExternalInformRefusesAPrivateDestinationAtDialTime(t *testing.T) {
 }
 
 func TestXrayTrafficRunDoesNotWaitForAStalledReceiver(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	release := make(chan struct{})
 	reached := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {

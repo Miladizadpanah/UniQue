@@ -8,9 +8,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/inboundmove"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/inboundmove"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // An inbound moves onto a node that knows its client already, from before or from another inbound.
@@ -39,7 +39,7 @@ func TestInboundMovesToANodeThatKnowsItsClient(t *testing.T) {
 		{"another client of that name in capitals", "", entry(oursUUID, "C", "sub"), false, ErrMoveDestinationConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := initNodeSnapshotDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+			db := initNodeSnapshotDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 			held, err := pushTo(t, tc.by, "in-41001-tcp", 41001, tc.held)
 			if err != nil {
 				t.Fatal(err)

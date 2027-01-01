@@ -23,7 +23,7 @@ import (
 )
 
 func TestManagedOpenVPNAvailabilityAndNativeOnlyConfig(t *testing.T) {
-	const key = "XUI_EXPERIMENTAL_OPENVPN"
+	const key = "UQUI_EXPERIMENTAL_OPENVPN"
 	native := json.RawMessage(`{"tag":"direct","protocol":"freedom","settings":{}}`)
 	profile := configuredOutbound{Tag: "vpn", Protocol: Protocol, Settings: Settings{
 		Profile: testProfile(t, false),
@@ -84,7 +84,7 @@ func TestManagedOpenVPNAvailabilityAndNativeOnlyConfig(t *testing.T) {
 }
 
 func TestManagedOpenVPNTransformAndProbeStayFailClosed(t *testing.T) {
-	t.Setenv("XUI_EXPERIMENTAL_OPENVPN", "1")
+	t.Setenv("UQUI_EXPERIMENTAL_OPENVPN", "1")
 	var manager Manager
 	t.Cleanup(manager.Close)
 	base := configuredOutbound{Tag: "vpn", Protocol: Protocol, Settings: Settings{
@@ -586,7 +586,7 @@ func TestManagedOpenVPNApplyRecoversTransientAndHoldsTerminalFailures(t *testing
 }
 
 func TestManagedOpenVPNCandidateReleaseOwnership(t *testing.T) {
-	t.Setenv("XUI_EXPERIMENTAL_OPENVPN", "1")
+	t.Setenv("UQUI_EXPERIMENTAL_OPENVPN", "1")
 	var manager Manager
 	t.Cleanup(manager.Close)
 	entry := configuredOutbound{Tag: "vpn", Protocol: Protocol, Settings: Settings{

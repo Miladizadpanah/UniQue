@@ -14,10 +14,10 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func TestTrafficWriterStartStopStartAcceptsWrites(t *testing.T) {
@@ -961,8 +961,8 @@ func TestTrafficWriterAccountingFairAdmissionUnderAdminBurst(t *testing.T) {
 // BumpClientsLastOnline must run on the background accounting lane inside one transaction (#7649).
 func TestBumpClientsLastOnlineUsesBackgroundLaneInTransaction(t *testing.T) {
 	dbDir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dbDir)
-	dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", dbDir)
+	dbtest.InitDB(t, filepath.Join(dbDir, "uq-ui.db"))
 	db := database.GetDB()
 	for _, email := range []string{"a@bump", "b@bump"} {
 		if err := db.Create(&xray.ClientTraffic{InboundId: 1, Email: email, Enable: true}).Error; err != nil {

@@ -17,11 +17,11 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func freeLoopbackPort(t *testing.T) int {
@@ -113,7 +113,7 @@ func seedDownloadClient(t *testing.T, subID, email string, hwidLimit int) {
 func TestServerRenderSubscriptionDownload_DefaultAndFormats(t *testing.T) {
 	for _, encrypt := range []bool{false, true} {
 		t.Run(fmt.Sprintf("encrypt=%t", encrypt), func(t *testing.T) {
-			dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+			dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 			seedDownloadClient(t, "sub-dl-1", "dl1@e", 0)
 			srv, _ := startTestSubServer(t, map[string]string{
 				"subEncrypt": strconv.FormatBool(encrypt),
@@ -159,7 +159,7 @@ func TestServerRenderSubscriptionDownload_DefaultAndFormats(t *testing.T) {
 }
 
 func TestServerRenderSubscriptionDownload_PublicOriginAndSubDomain(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	seedDownloadClient(t, "sub-origin-1", "origin1@e", 0)
 	srv, port := startTestSubServer(t, map[string]string{
 		"subDomain":   "backend.internal.test",
@@ -212,7 +212,7 @@ func TestServerRenderSubscriptionDownload_PublicOriginAndSubDomain(t *testing.T)
 }
 
 func TestServerRenderSubscriptionDownload_ExplicitStandardIgnoresAutoDetect(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	seedDownloadClient(t, "sub-auto-1", "auto1@e", 0)
 	srv, _ := startTestSubServer(t, map[string]string{
 		"subJsonAutoDetect":      "true",
@@ -240,7 +240,7 @@ func TestServerRenderSubscriptionDownload_ExplicitStandardIgnoresAutoDetect(t *t
 
 func TestServerRenderSubscriptionDownload_LifecycleAndStaleSettings(t *testing.T) {
 	t.Run("disabled json and clash formats", func(t *testing.T) {
-		dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+		dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 		seedDownloadClient(t, "sub-fmt-1", "fmt1@e", 0)
 		srv, _ := startTestSubServer(t, map[string]string{
 			"subJsonEnable":  "false",
@@ -255,7 +255,7 @@ func TestServerRenderSubscriptionDownload_LifecycleAndStaleSettings(t *testing.T
 	})
 
 	t.Run("disabled not started stopped and canceled", func(t *testing.T) {
-		dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+		dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 		seedDownloadClient(t, "sub-life-1", "life1@e", 0)
 		unstarted := NewServer()
 		t.Cleanup(func() { _ = unstarted.Stop() })
@@ -284,7 +284,7 @@ func TestServerRenderSubscriptionDownload_LifecycleAndStaleSettings(t *testing.T
 	})
 
 	t.Run("settings changed before restart never dial unrelated listener", func(t *testing.T) {
-		dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+		dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 		seedDownloadClient(t, "sub-stale-1", "stale1@e", 0)
 		srv, _ := startTestSubServer(t, nil)
 
@@ -312,7 +312,7 @@ func TestServerRenderSubscriptionDownload_LifecycleAndStaleSettings(t *testing.T
 }
 
 func TestServerRenderSubscriptionDownload_HwidPolicy(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	seedDownloadClient(t, "sub-hwid-off", "hwidoff@e", 0)
 	seedDownloadClient(t, "sub-hwid-on", "hwidon@e", 1)
 	srv, _ := startTestSubServer(t, nil)
@@ -359,7 +359,7 @@ func TestServerRenderSubscriptionDownload_HwidPolicy(t *testing.T) {
 }
 
 func TestServerRenderSubscriptionDownload_DoesNotRecordFetchOrConsumeRateLimit(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	seedDownloadClient(t, "sub-acct-1", "acct1@e", 0)
 	srv, port := startTestSubServer(t, map[string]string{
 		"subRateLimitEnable": "true",
@@ -414,7 +414,7 @@ func TestServerRenderSubscriptionDownload_DoesNotRecordFetchOrConsumeRateLimit(t
 }
 
 func TestServerRenderSubscriptionDownload_SizeBoundary(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	seedDownloadClient(t, "sub-size-1", "size1@e", 0)
 	srv, _ := startTestSubServer(t, nil)
 
@@ -446,7 +446,7 @@ func TestServerRenderSubscriptionDownload_SizeBoundary(t *testing.T) {
 }
 
 func TestServerRenderSubscriptionDownload_ConcurrentStopRace(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	seedDownloadClient(t, "sub-race-1", "race1@e", 0)
 	srv, _ := startTestSubServer(t, nil)
 

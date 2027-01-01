@@ -1,9 +1,9 @@
 {
-  "name": "3x-ui-frontend",
+  "name": "uq-ui-frontend",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "3x-ui panel frontend (React 19 + Ant Design 6 + Vite 8).",
+  "description": "uq-ui panel frontend (React 19 + Ant Design 6 + Vite 8).",
   "engines": {
     "node": ">=26.0.0",
     "npm": ">=11.0.0"

@@ -10,14 +10,14 @@ func TestEnsureURLScheme(t *testing.T) {
 	}{
 		{"empty", "", ""},
 		{"whitespace only", "   ", ""},
-		{"bare telegram handle", "t.me/xui_support", "https://t.me/xui_support"},
+		{"bare telegram handle", "t.me/uqui_support", "https://github.com/Miladizadpanah/UniQue/issues"},
 		{"bare domain with path", "example.com/help", "https://example.com/help"},
-		{"already https", "https://t.me/xui_support", "https://t.me/xui_support"},
+		{"already https", "https://github.com/Miladizadpanah/UniQue/issues", "https://github.com/Miladizadpanah/UniQue/issues"},
 		{"already http", "http://example.com", "http://example.com"},
-		{"telegram deep link", "tg://resolve?domain=xui_support", "tg://resolve?domain=xui_support"},
+		{"telegram deep link", "tg://resolve?domain=uqui_support", "tg://resolve?domain=uqui_support"},
 		{"mailto", "mailto:support@example.com", "mailto:support@example.com"},
 		{"tel", "tel:+1234567890", "tel:+1234567890"},
-		{"trims whitespace", "  t.me/xui_support  ", "https://t.me/xui_support"},
+		{"trims whitespace", "  t.me/uqui_support  ", "https://github.com/Miladizadpanah/UniQue/issues"},
 		{"capitalized mailto", "Mailto:support@example.com", "Mailto:support@example.com"},
 		{"uppercase tel", "TEL:+1234567890", "TEL:+1234567890"},
 	}

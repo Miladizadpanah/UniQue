@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-const executableIdentityChildEnv = "XUI_EXEC_IDENTITY_CHILD_HELPER"
+const executableIdentityChildEnv = "UQUI_EXEC_IDENTITY_CHILD_HELPER"
 
 // TestExecutableIdentityChild runs as a deterministic helper process for identity tests.
 func TestExecutableIdentityChild(t *testing.T) {

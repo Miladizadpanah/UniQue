@@ -113,7 +113,7 @@ describe('RuleFormModal says why the core would refuse a rule', () => {
 describe('RuleFormModal rule tag', () => {
   it.each([
     ['guest', 'Another rule already uses this tag'],
-    ['xui-dns-allow-5353', 'The panel uses this tag for its own DNS rules'],
+    ['uqui-dns-allow-5353', 'The panel uses this tag for its own DNS rules'],
   ])('refuses %s', async (tag, message) => {
     const onConfirm = openRule({ type: 'field', port: 53, outboundTag: 'direct' }, ['guest']);
     type('Rule tag', tag);
@@ -125,7 +125,7 @@ describe('RuleFormModal rule tag', () => {
   it('leaves the tag of a rule the panel manages in place', async () => {
     const managed = {
       type: 'field',
-      ruleTag: 'xui-dns-allow',
+      ruleTag: 'uqui-dns-allow',
       ip: ['10.0.0.1'],
       port: '53',
       outboundTag: 'direct',

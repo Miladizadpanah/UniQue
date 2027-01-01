@@ -6,11 +6,11 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	wgutil "github.com/mhsanaei/3x-ui/v3/internal/util/wireguard"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	wgutil "github.com/Miladizadpanah/UniQue/v3/internal/util/wireguard"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 // A subscribed amneziawg outbound is bridged to the egress listener by tag, so it needs its
@@ -25,7 +25,7 @@ func TestDesiredOutboundInstancesForSubscribedAmneziaWG(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+			dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 			priv, pub, err := wgutil.GenerateWireguardKeypair()
 			if err != nil {
 				t.Fatal(err)
@@ -59,7 +59,7 @@ func TestDesiredOutboundInstancesForSubscribedAmneziaWG(t *testing.T) {
 
 // Config generation drops a disabled outbound, so a device for it would keep a tunnel up that nothing dials.
 func TestDesiredOutboundInstancesSkipsDisabledTemplateOutbound(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	priv, pub, err := wgutil.GenerateWireguardKeypair()
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +95,7 @@ func TestDesiredOutboundInstancesSkipsDisabledTemplateOutbound(t *testing.T) {
 
 // The device list must follow the outbounds the core config bridges, under the tags it bridges them by.
 func TestDesiredOutboundInstancesFollowTheGeneratedConfig(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	priv, pub, err := wgutil.GenerateWireguardKeypair()
 	if err != nil {
 		t.Fatal(err)

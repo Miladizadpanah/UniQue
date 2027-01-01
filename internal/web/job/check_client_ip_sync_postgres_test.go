@@ -10,11 +10,11 @@ import (
 	"github.com/op/go-logging"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	xuilogger "github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	uquilogger "github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 func TestClientIpWritersPreserveCanonicalBytes(t *testing.T) {
@@ -159,7 +159,7 @@ func processObservedCreateConflictPreservesUnion(t *testing.T) {
 }
 
 func TestClientIpSyncPostgresScanner(t *testing.T) {
-	if os.Getenv("XUI_DB_TYPE") != "postgres" || os.Getenv("XUI_DB_DSN") == "" {
+	if os.Getenv("UQUI_DB_TYPE") != "postgres" || os.Getenv("UQUI_DB_DSN") == "" {
 		t.Skip("requires PostgreSQL")
 	}
 	for _, tc := range []struct {
@@ -186,8 +186,8 @@ func TestClientIpSyncPostgresScanner(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(cleanup)
-			t.Setenv("XUI_LOG_FOLDER", t.TempDir())
-			loggerInitOnce.Do(func() { xuilogger.InitLogger(logging.ERROR) })
+			t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
+			loggerInitOnce.Do(func() { uquilogger.InitLogger(logging.ERROR) })
 			t.Cleanup(func() { _ = database.CloseDB() })
 			if err := database.InitDB(""); err != nil {
 				t.Fatal(err)

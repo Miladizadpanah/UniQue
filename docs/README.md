@@ -1,45 +1,45 @@
 <p align="center">
-  <a href="https://docs.sanaei.dev">
+  <a href="https://github.com/Miladizadpanah/UniQue/tree/main/docs">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="public/logo-dark.png" />
-      <img src="public/logo-light.png" alt="3x-ui" width="180" />
+      <img src="public/logo-light.png" alt="uq-ui" width="180" />
     </picture>
   </a>
 </p>
 
-<h1 align="center">3x-ui Documentation</h1>
+<h1 align="center">uq-ui Documentation</h1>
 
 <p align="center">
   The official documentation and product site for
-  <a href="https://github.com/MHSanaei/3x-ui"><b>3x-ui</b></a> —
+  <a href="https://github.com/Miladizadpanah/UniQue"><b>uq-ui</b></a> —
   an advanced web panel for managing Xray-core servers.
 </p>
 
 <p align="center">
-  <a href="https://docs.sanaei.dev"><img src="https://img.shields.io/badge/docs-docs.sanaei.dev-22d3ee?style=flat-square" alt="Live site" /></a>
-  <a href="https://github.com/MHSanaei/3x-ui/actions/workflows/docs-ci.yml"><img src="https://github.com/MHSanaei/3x-ui/actions/workflows/docs-ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/Miladizadpanah/UniQue/tree/main/docs"><img src="https://img.shields.io/badge/docs-uq-ui docs-10b981?style=flat-square" alt="Live site" /></a>
+  <a href="https://github.com/Miladizadpanah/UniQue/actions/workflows/docs-ci.yml"><img src="https://github.com/Miladizadpanah/UniQue/actions/workflows/docs-ci.yml/badge.svg" alt="CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="License: GPL-3.0" /></a>
   <img src="https://img.shields.io/badge/Next.js-16-black?style=flat-square&logo=next.js" alt="Next.js 16" />
-  <img src="https://img.shields.io/badge/Fumadocs-17-0ea5e9?style=flat-square" alt="Fumadocs 17" />
+  <img src="https://img.shields.io/badge/Fumadocs-17-10b981?style=flat-square" alt="Fumadocs 17" />
 </p>
 
 <p align="center">
-  <a href="https://docs.sanaei.dev"><b>Read the docs →</b></a>
+  <a href="https://github.com/Miladizadpanah/UniQue/tree/main/docs"><b>Read the docs →</b></a>
 </p>
 
 ---
 
 ## Overview
 
-This directory (`docs/` in the [3x-ui](https://github.com/MHSanaei/3x-ui) monorepo) contains
-the source for [docs.sanaei.dev](https://docs.sanaei.dev) — a static-first documentation and
+This directory (`docs/` in the [uq-ui](https://github.com/Miladizadpanah/UniQue) monorepo) contains
+the source for [uq-ui docs](https://github.com/Miladizadpanah/UniQue/tree/main/docs) — a static-first documentation and
 marketing site built with [Fumadocs](https://fumadocs.dev) on Next.js. It has **no backend,
 no database, and no auth**: every page is prerendered and every tool runs entirely in the
 browser.
 
 ## What's inside
 
-The documentation walks you through 3x-ui from first install to day-to-day operation:
+The documentation walks you through uq-ui from first install to day-to-day operation:
 
 - **Getting Started** — installation, first login, and updating or uninstalling the panel.
 - **Configuration** — the panel, inbounds, REALITY, transports, clients, subscriptions, and share links.

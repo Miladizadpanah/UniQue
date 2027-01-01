@@ -26,7 +26,7 @@ describe('http-init fetch wrapper', () => {
   beforeEach(async () => {
     vi.resetModules();
     document.head.innerHTML = '';
-    delete (window as { X_UI_BASE_PATH?: string }).X_UI_BASE_PATH;
+    delete (window as { UQ_UI_BASE_PATH?: string }).UQ_UI_BASE_PATH;
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     reloadMock = vi.fn();
@@ -106,7 +106,7 @@ describe('http-init fetch wrapper', () => {
   });
 
   it('prepends the base path to request and csrf-token URLs', async () => {
-    window.X_UI_BASE_PATH = '/xui';
+    window.UQ_UI_BASE_PATH = '/uqui';
     http.setupHttp();
     fetchMock.mockImplementation((url: string) =>
       Promise.resolve(url.endsWith('/csrf-token') ? csrfResponse('fresh') : okEnvelope()),
@@ -114,8 +114,8 @@ describe('http-init fetch wrapper', () => {
 
     await http.httpRequest('POST', '/panel/api/x', { a: 1 });
 
-    expect(urlOf(0)).toBe('/xui/csrf-token');
-    expect(urlOf(1)).toBe('/xui/panel/api/x');
+    expect(urlOf(0)).toBe('/uqui/csrf-token');
+    expect(urlOf(1)).toBe('/uqui/panel/api/x');
   });
 
   it('refreshes the token and retries once on 403', async () => {
@@ -150,7 +150,7 @@ describe('http-init fetch wrapper', () => {
   });
 
   it('reloads the current page once on 401 and never settles', async () => {
-    window.X_UI_BASE_PATH = '/xui';
+    window.UQ_UI_BASE_PATH = '/uqui';
     document.head.innerHTML = '<meta name="csrf-token" content="tok">';
     http.setupHttp();
     fetchMock.mockResolvedValue(new Response('', { status: 401 }));

@@ -3,7 +3,7 @@ package runtime
 import (
 	"strings"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 // An inbound the panel calls n<id>-x is x on node id. A node with nodes of its own can have an n<id>-x as

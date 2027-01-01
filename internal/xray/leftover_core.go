@@ -10,7 +10,7 @@ import (
 
 	psprocess "github.com/shirou/gopsutil/v4/process"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
 )
 
 // stopLeftoverCores stops the cores of a panel that was killed before it could stop them.

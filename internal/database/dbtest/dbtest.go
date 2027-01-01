@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
 )
 
 var migrated struct {
@@ -51,7 +51,7 @@ func InitDB(t testing.TB, path string) {
 
 func migratedTemplate() ([]byte, error) {
 	migrated.once.Do(func() {
-		dir, err := os.MkdirTemp("", "xui-dbtest-")
+		dir, err := os.MkdirTemp("", "uqui-dbtest-")
 		if err != nil {
 			migrated.err = err
 			return

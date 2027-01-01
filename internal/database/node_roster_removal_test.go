@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 func rosterRemovals(t *testing.T) []model.NodeRosterRemoval {
@@ -20,7 +20,7 @@ func rosterRemovals(t *testing.T) []model.NodeRosterRemoval {
 
 // A push acknowledges every row up to its mark, so a later removal must never reuse an id.
 func TestRecordRosterRemovalsAlwaysNumbersAboveEarlierRows(t *testing.T) {
-	if err := InitDB(filepath.Join(t.TempDir(), "x-ui.db")); err != nil {
+	if err := InitDB(filepath.Join(t.TempDir(), "uq-ui.db")); err != nil {
 		t.Fatalf("InitDB: %v", err)
 	}
 	t.Cleanup(func() { _ = CloseDB() })
@@ -42,7 +42,7 @@ func TestRecordRosterRemovalsAlwaysNumbersAboveEarlierRows(t *testing.T) {
 }
 
 func TestInboundMoveForgetsRosterRemovals(t *testing.T) {
-	if err := InitDB(filepath.Join(t.TempDir(), "x-ui.db")); err != nil {
+	if err := InitDB(filepath.Join(t.TempDir(), "uq-ui.db")); err != nil {
 		t.Fatalf("InitDB: %v", err)
 	}
 	t.Cleanup(func() { _ = CloseDB() })
@@ -62,7 +62,7 @@ func TestInboundMoveForgetsRosterRemovals(t *testing.T) {
 }
 
 func TestRosterRemovalsMigration(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "x-ui.db")
+	path := filepath.Join(t.TempDir(), "uq-ui.db")
 	if err := InitDB(path); err != nil {
 		t.Fatalf("InitDB: %v", err)
 	}

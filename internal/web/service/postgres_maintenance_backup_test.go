@@ -14,9 +14,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/pgmaintenance"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/pgmaintenance"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
 )
 
 func seedMaintenancePanelFixture(t *testing.T, sourceDSN string) int64 {
@@ -52,9 +52,9 @@ func seedMaintenancePanelFixture(t *testing.T, sourceDSN string) int64 {
 }
 
 func TestPostgresBackupRefusesWhileCompactionCoordinationIsHeld(t *testing.T) {
-	adminDSN := strings.TrimSpace(os.Getenv("XUI_TEST_PG_DSN"))
+	adminDSN := strings.TrimSpace(os.Getenv("UQUI_TEST_PG_DSN"))
 	if adminDSN == "" {
-		t.Skip("set XUI_TEST_PG_DSN to run real PostgreSQL backup coordination tests")
+		t.Skip("set UQUI_TEST_PG_DSN to run real PostgreSQL backup coordination tests")
 	}
 	if runtime.GOOS == "windows" {
 		t.Skip("the isolated core executable fixture requires a POSIX environment")
@@ -64,7 +64,7 @@ func TestPostgresBackupRefusesWhileCompactionCoordinationIsHeld(t *testing.T) {
 	}
 	stateDir := t.TempDir()
 	t.Setenv(pgmaintenance.StateDirEnv, stateDir)
-	sourceDSN := pgThrowawayDatabase(t, adminDSN, "xui_backup_lock_source")
+	sourceDSN := pgThrowawayDatabase(t, adminDSN, "uqui_backup_lock_source")
 	openPgPanelDatabase(t, sourceDSN)
 	sqliteImportTestCore(t)
 	coord, err := database.AcquirePostgresCoordination(context.Background(), sourceDSN, true)
@@ -78,15 +78,15 @@ func TestPostgresBackupRefusesWhileCompactionCoordinationIsHeld(t *testing.T) {
 }
 
 func TestPostgresConcurrentBackupsShareCoordination(t *testing.T) {
-	adminDSN := strings.TrimSpace(os.Getenv("XUI_TEST_PG_DSN"))
+	adminDSN := strings.TrimSpace(os.Getenv("UQUI_TEST_PG_DSN"))
 	if adminDSN == "" {
-		t.Skip("set XUI_TEST_PG_DSN to run real PostgreSQL backup coordination tests")
+		t.Skip("set UQUI_TEST_PG_DSN to run real PostgreSQL backup coordination tests")
 	}
 	if runtime.GOOS == "windows" {
 		t.Skip("the isolated core executable fixture requires a POSIX environment")
 	}
 	t.Setenv(pgmaintenance.StateDirEnv, t.TempDir())
-	sourceDSN := pgThrowawayDatabase(t, adminDSN, "xui_concurrent_backup_source")
+	sourceDSN := pgThrowawayDatabase(t, adminDSN, "uqui_concurrent_backup_source")
 	openPgPanelDatabase(t, sourceDSN)
 	sqliteImportTestCore(t)
 
@@ -119,9 +119,9 @@ func TestPostgresConcurrentBackupsShareCoordination(t *testing.T) {
 }
 
 func TestPostgresAutoMaintenanceBackupRestoreAndCoordination(t *testing.T) {
-	adminDSN := strings.TrimSpace(os.Getenv("XUI_TEST_PG_DSN"))
+	adminDSN := strings.TrimSpace(os.Getenv("UQUI_TEST_PG_DSN"))
 	if adminDSN == "" {
-		t.Skip("set XUI_TEST_PG_DSN to run real PostgreSQL maintenance backup/restore tests")
+		t.Skip("set UQUI_TEST_PG_DSN to run real PostgreSQL maintenance backup/restore tests")
 	}
 	if runtime.GOOS == "windows" {
 		t.Skip("the isolated core executable fixture requires a POSIX environment")
@@ -134,7 +134,7 @@ func TestPostgresAutoMaintenanceBackupRestoreAndCoordination(t *testing.T) {
 	t.Setenv(pgmaintenance.StateDirEnv, stateDir)
 	t.Setenv(pgmaintenance.DSNEnv, "")
 	t.Setenv(pgmaintenance.PGRepackEnv, repack)
-	sourceDSN := pgThrowawayDatabase(t, adminDSN, "xui_maint_backup_source")
+	sourceDSN := pgThrowawayDatabase(t, adminDSN, "uqui_maint_backup_source")
 	openPgPanelDatabase(t, sourceDSN)
 	t.Setenv(pgmaintenance.DSNEnv, sourceDSN)
 	seedPanelSettings(t, map[string]string{
@@ -291,7 +291,7 @@ func TestPostgresAutoMaintenanceBackupRestoreAndCoordination(t *testing.T) {
 	if len(dump) == 0 {
 		t.Fatal("backup after compaction is empty")
 	}
-	destinationDSN := pgThrowawayDatabase(t, adminDSN, "xui_maint_backup_destination")
+	destinationDSN := pgThrowawayDatabase(t, adminDSN, "uqui_maint_backup_destination")
 	openPgPanelDatabase(t, destinationDSN)
 	if err := database.GetDB().Exec("CREATE EXTENSION pg_repack; CREATE EXTENSION pgstattuple").Error; err != nil {
 		t.Fatal(err)

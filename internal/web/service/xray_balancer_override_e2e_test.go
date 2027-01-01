@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/testport"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testport"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // Real-core tests: the bugs they pin live in how RoutingService rebuilds
@@ -93,7 +93,7 @@ func startBalancerTestXrayOnPort(t *testing.T, spec balancerTestConfig, apiPort 
 	if err := os.Symlink(bin, filepath.Join(binDir, xray.GetBinaryName())); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("XUI_BIN_FOLDER", binDir)
+	t.Setenv("UQUI_BIN_FOLDER", binDir)
 
 	process := xray.NewTestProcess(spec.build(t, apiPort), filepath.Join(binDir, "config.json"))
 	if err := process.Start(); err != nil {
@@ -124,7 +124,7 @@ func startBalancerTestXrayOnPort(t *testing.T, spec balancerTestConfig, apiPort 
 // startNodeBridgeTestXray adds the database a node probe reads its outbound's state from.
 func startNodeBridgeTestXray(t *testing.T) (*xray.Process, int) {
 	t.Helper()
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	return startBalancerTestXray(t, balancerTestConfig{outbounds: allBalancerTestOutbounds})
 }
 

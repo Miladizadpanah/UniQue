@@ -38,7 +38,7 @@ export const routes: RouteObject[] = [
 ];
 
 function computeBasename() {
-  const raw = (typeof window !== 'undefined' && window.X_UI_BASE_PATH) || '/';
+  const raw = (typeof window !== 'undefined' && window.UQ_UI_BASE_PATH) || '/';
   const trimmed = raw.replace(/\/+$/, '');
   return `${trimmed}/panel`;
 }

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/util/netsafe"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/netsafe"
 )
 
 // dnsAllowRuleTag marks the routing rules this file manages. Both
@@ -18,7 +18,7 @@ import (
 // untouched, so it is a stable provenance marker: only rules carrying it
 // (or legacy managed rules recognized by exact content, see
 // managedDnsAllowRule) are ever stripped and rebuilt.
-const dnsAllowRuleTag = "xui-dns-allow"
+const dnsAllowRuleTag = "uqui-dns-allow"
 
 // dnsAllowPortRuleTag matches the tag of a managed rule after the first: the core refuses
 // a config in which two rules share a ruleTag, so each further port gets its own.

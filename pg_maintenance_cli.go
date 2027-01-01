@@ -18,10 +18,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/pgmaintenance"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/pgmaintenance"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 type pgMaintSetupOutput struct {
@@ -73,10 +73,10 @@ func effectivePanelDatabase(ctx context.Context, envPath string) (string, string
 	}
 	env, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
 	if err != nil {
-		return "", "", errors.New("cannot verify the running x-ui service environment")
+		return "", "", errors.New("cannot verify the running uq-ui service environment")
 	}
 	if got, err := panelServicePID(ctx); err != nil || got != pid {
-		return "", "", errors.New("x-ui service changed during preflight; retry setup")
+		return "", "", errors.New("uq-ui service changed during preflight; retry setup")
 	}
 	if err := matchPanelDatabaseEnv(env, dbType, dsn); err != nil {
 		return "", "", err
@@ -85,22 +85,22 @@ func effectivePanelDatabase(ctx context.Context, envPath string) (string, string
 }
 
 func panelServicePID(ctx context.Context) (int, error) {
-	out, err := exec.CommandContext(ctx, "systemctl", "show", "--property=MainPID", "--value", "x-ui.service").Output()
+	out, err := exec.CommandContext(ctx, "systemctl", "show", "--property=MainPID", "--value", "uq-ui.service").Output()
 	if err != nil {
-		return 0, errors.New("cannot verify x-ui.service via systemd")
+		return 0, errors.New("cannot verify uq-ui.service via systemd")
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
 	if err != nil || pid < 0 {
-		return 0, errors.New("invalid systemd main PID for x-ui.service")
+		return 0, errors.New("invalid systemd main PID for uq-ui.service")
 	}
 	return pid, nil
 }
 
 func panelServiceOfflineConfig(ctx context.Context) (loadState, envProp, envFilesProp string, err error) {
 	out, err := exec.CommandContext(ctx, "systemctl", "show",
-		"--property=LoadState", "--property=Environment", "--property=EnvironmentFiles", "x-ui.service").Output()
+		"--property=LoadState", "--property=Environment", "--property=EnvironmentFiles", "uq-ui.service").Output()
 	if err != nil {
-		return "", "", "", errors.New("cannot verify offline x-ui.service configuration via systemd")
+		return "", "", "", errors.New("cannot verify offline uq-ui.service configuration via systemd")
 	}
 	for _, line := range strings.Split(string(out), "\n") {
 		key, val, ok := strings.Cut(strings.TrimRight(line, "\r"), "=")
@@ -124,13 +124,13 @@ func matchPanelDatabaseEnv(env []byte, dbType, dsn string) error {
 	for entry := range bytes.SplitSeq(env, []byte{0}) {
 		key, value, _ := bytes.Cut(entry, []byte("="))
 		switch string(key) {
-		case "XUI_DB_TYPE":
+		case "UQUI_DB_TYPE":
 			if string(value) == dbType {
 				typeCount++
 			} else {
 				typeCount += 2
 			}
-		case "XUI_DB_DSN":
+		case "UQUI_DB_DSN":
 			if string(value) == dsn {
 				dsnCount++
 			} else {
@@ -139,7 +139,7 @@ func matchPanelDatabaseEnv(env []byte, dbType, dsn string) error {
 		}
 	}
 	if typeCount != 1 || dsnCount != 1 {
-		return errors.New("running x-ui database configuration differs from the installed environment or cannot be proven; align the service configuration before setup")
+		return errors.New("running uq-ui database configuration differs from the installed environment or cannot be proven; align the service configuration before setup")
 	}
 	return nil
 }
@@ -148,7 +148,7 @@ type maintenanceTimerChecker func(ctx context.Context) error
 
 func checkMaintenanceTimerActive(ctx context.Context) error {
 	for _, check := range []string{"is-enabled", "is-active"} {
-		if err := exec.CommandContext(ctx, "systemctl", check, "--quiet", "3x-ui-pg-maintenance.timer").Run(); err != nil {
+		if err := exec.CommandContext(ctx, "systemctl", check, "--quiet", "uq-ui-pg-maintenance.timer").Run(); err != nil {
 			return errors.New("PostgreSQL maintenance timer must be enabled and active")
 		}
 	}
@@ -180,10 +180,10 @@ func enableVerifiedPostgresMaintenance(ctx context.Context, dsn, expectedTarget 
 }
 
 func enableVerifiedPostgresMaintenanceWithTimerCheck(ctx context.Context, dsn, expectedTarget string, expectedEnabled *bool, checkTimer maintenanceTimerChecker) error {
-	if err := os.Setenv("XUI_DB_TYPE", "postgres"); err != nil {
+	if err := os.Setenv("UQUI_DB_TYPE", "postgres"); err != nil {
 		return err
 	}
-	if err := os.Setenv("XUI_DB_DSN", dsn); err != nil {
+	if err := os.Setenv("UQUI_DB_DSN", dsn); err != nil {
 		return err
 	}
 	if err := database.OpenInitializedDB(config.GetDBPath()); err != nil {
@@ -219,11 +219,11 @@ func runPostgresMaintenanceSetup(args []string) {
 	fs.StringVar(&pgRepackPath, "pg-repack", "", "Verified pg_repack executable path")
 	fs.StringVar(&envPath, "env-file", panelMaintenanceEnvPath(), "Panel environment file path")
 	fs.StringVar(&format, "format", "json", "Output format: json or kv")
-	fs.StringVar(&panelBin, "panel-bin", "/usr/local/x-ui/x-ui", "Installed panel binary path")
-	fs.StringVar(&runnerBin, "runner-bin", "/usr/local/libexec/3x-ui-pg-maintenance", "Installed runner binary path")
+	fs.StringVar(&panelBin, "panel-bin", "/usr/local/uq-ui/uq-ui", "Installed panel binary path")
+	fs.StringVar(&runnerBin, "runner-bin", "/usr/local/libexec/uq-ui-pg-maintenance", "Installed runner binary path")
 	fs.StringVar(&unitSrc, "unit-src", "", "Directory containing systemd unit templates")
 	fs.StringVar(&unitDir, "unit-dir", "/etc/systemd/system", "Systemd unit installation directory")
-	fs.StringVar(&runnerUser, "runner-user", "xui-pg-maintenance", "Unprivileged runner OS user")
+	fs.StringVar(&runnerUser, "runner-user", "uqui-pg-maintenance", "Unprivileged runner OS user")
 	fs.StringVar(&systemID, "system-id", "", "Verified PostgreSQL system identifier")
 	fs.IntVar(&pgMajor, "pg-major", 0, "Verified PostgreSQL major version")
 	fs.BoolVar(&pgstattupleReady, "pgstattuple-ready", false, "Whether pgstattuple is already installed or available")
@@ -357,7 +357,7 @@ func runPostgresMaintenanceSetup(args []string) {
 
 	exe, err := os.Executable()
 	if err != nil || exe == "" {
-		exe = "/usr/local/x-ui/x-ui"
+		exe = "/usr/local/uq-ui/uq-ui"
 	}
 	mode := "inspect"
 	if phase == "provision" {
@@ -719,8 +719,8 @@ func runPostgresMaintenanceApply(ctx context.Context, cfg applyCLIConfig) error 
 			RunnerBin:  cfg.runnerBin,
 			UnitDir:    cfg.unitDir,
 			PanelBin:   cfg.panelBin,
-			ServiceSrc: filepath.Join(cfg.unitSrc, "3x-ui-pg-maintenance.service"),
-			TimerSrc:   filepath.Join(cfg.unitSrc, "3x-ui-pg-maintenance.timer"),
+			ServiceSrc: filepath.Join(cfg.unitSrc, "uq-ui-pg-maintenance.service"),
+			TimerSrc:   filepath.Join(cfg.unitSrc, "uq-ui-pg-maintenance.timer"),
 			RunnerUser: cfg.runnerUser,
 			RunnerUID:  -1,
 			RunnerGID:  -1,
@@ -760,7 +760,7 @@ func runPostgresMaintenanceApply(ctx context.Context, cfg applyCLIConfig) error 
 			}
 			// Manual mode never installs packages, extensions, roles, or database grants.
 			if plan.DataDir == "" || !filepath.IsAbs(plan.DataDir) {
-				return errors.New("set XUI_PG_MAINTENANCE_DATA_DIR to the local cluster's data directory")
+				return errors.New("set UQUI_PG_MAINTENANCE_DATA_DIR to the local cluster's data directory")
 			}
 			dirMajor, err := parsePostgresMajorFromDataDir(plan.DataDir)
 			if err != nil {
@@ -802,9 +802,9 @@ func runPostgresMaintenanceApply(ctx context.Context, cfg applyCLIConfig) error 
 				pgmaintenance.DSNEnv + "=" + cfg.maintainDSN,
 				pgmaintenance.PGRepackEnv + "=" + plan.PGRepackPath,
 				pgmaintenance.DataDirEnv + "=" + plan.DataDir,
-				"XUI_PG_MAINTENANCE_PANEL_DSN=" + cfg.panelDSN,
-				"XUI_PG_MAINTENANCE_SYSTEM_IDENTIFIER=" + plan.SystemID,
-				"XUI_PG_MAINTENANCE_EXPECTED_TARGET=" + cfg.expectedTarget,
+				"UQUI_PG_MAINTENANCE_PANEL_DSN=" + cfg.panelDSN,
+				"UQUI_PG_MAINTENANCE_SYSTEM_IDENTIFIER=" + plan.SystemID,
+				"UQUI_PG_MAINTENANCE_EXPECTED_TARGET=" + cfg.expectedTarget,
 				pgmaintenance.StateDirEnv + "=" + stateDir,
 			}
 			var stdout, stderr bytes.Buffer

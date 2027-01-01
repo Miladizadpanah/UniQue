@@ -12,11 +12,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/entity"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/entity"
 )
 
 const (
@@ -40,7 +40,7 @@ func TestPortConflictWithPanelListeners(t *testing.T) {
 	cases := []struct {
 		name     string
 		settings map[string]string
-		xuiPort  string
+		uquiPort  string
 		inbound  model.Inbound
 		want     string
 	}{
@@ -79,13 +79,13 @@ func TestPortConflictWithPanelListeners(t *testing.T) {
 			want:     "port 2053 (tcp) already used by this panel's own web listener on 127.0.0.2",
 		},
 		{
-			name:    "XUI_PORT moves the web listener off the stored port",
-			xuiPort: "9000",
+			name:    "UQUI_PORT moves the web listener off the stored port",
+			uquiPort: "9000",
 			inbound: model.Inbound{Port: 2053, Protocol: model.VLESS, StreamSettings: rawTCPStream, Settings: vlessNoUsers},
 		},
 		{
-			name:    "XUI_PORT is the port the web listener holds",
-			xuiPort: "9000",
+			name:    "UQUI_PORT is the port the web listener holds",
+			uquiPort: "9000",
 			inbound: model.Inbound{Port: 9000, Protocol: model.VLESS, StreamSettings: rawTCPStream, Settings: vlessNoUsers},
 			want:    "port 9000 (tcp) already used by this panel's own web listener on *",
 		},
@@ -93,7 +93,7 @@ func TestPortConflictWithPanelListeners(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			setupConflictDB(t)
-			t.Setenv("XUI_PORT", tc.xuiPort)
+			t.Setenv("UQUI_PORT", tc.uquiPort)
 			seedPanelSettings(t, tc.settings)
 
 			conflict, err := (&InboundService{}).checkPortConflict(&tc.inbound, 0)
@@ -249,7 +249,7 @@ func TestResetSettingsReportsInboundsOnTheDefaultPorts(t *testing.T) {
 // the file an operator would download from Back Up.
 func restoreBackupBytes(t *testing.T, settings map[string]string, inbounds ...*model.Inbound) []byte {
 	t.Helper()
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
 	path := config.GetDBPath()
 	dbtest.InitDB(t, path)
 	useFreeXrayAPIPort(t)

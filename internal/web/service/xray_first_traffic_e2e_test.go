@@ -28,11 +28,11 @@ import (
 	"github.com/google/uuid"
 	stats "github.com/xtls/xray-core/app/stats/command"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	wgutil "github.com/mhsanaei/3x-ui/v3/internal/util/wireguard"
-	noderuntime "github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	wgutil "github.com/Miladizadpanah/UniQue/v3/internal/util/wireguard"
+	noderuntime "github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func TestManagedXrayFirstTrafficAfterStartAndReplacement(t *testing.T) {
@@ -42,8 +42,8 @@ func TestManagedXrayFirstTrafficAfterStartAndReplacement(t *testing.T) {
 	}
 	db := initTrafficTestDB(t)
 	dir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", dir)
-	t.Setenv("XUI_LOG_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_LOG_FOLDER", dir)
 	t.Cleanup(func() {
 		if t.Failed() {
 			data, _ := os.ReadFile(filepath.Join(dir, "error.log"))
@@ -161,8 +161,8 @@ func TestManagedXrayKeepsTrafficWhenColdReplacementIsRejected(t *testing.T) {
 		t.Skip("set XRAY_E2E_BINARY to run real-core recovery")
 	}
 	dir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", dir)
-	t.Setenv("XUI_LOG_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_LOG_FOLDER", dir)
 	if err := os.Symlink(bin, filepath.Join(dir, xray.GetBinaryName())); err != nil {
 		t.Fatal(err)
 	}
@@ -237,8 +237,8 @@ func TestManagedXrayTuicRelayReconcileKeepsAuthorizationAndTraffic(t *testing.T)
 	}
 	setupConflictDB(t)
 	dir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", dir)
-	t.Setenv("XUI_LOG_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_LOG_FOLDER", dir)
 	if err := os.Symlink(bin, filepath.Join(dir, xray.GetBinaryName())); err != nil {
 		t.Fatal(err)
 	}
@@ -399,8 +399,8 @@ func TestManagedXrayVerifiedStartupVariantsAndSamePortFence(t *testing.T) {
 	setupConflictDB(t)
 	resetXrayAdmissionGlobals(t)
 	dir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", dir)
-	t.Setenv("XUI_LOG_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_LOG_FOLDER", dir)
 	if err := os.Symlink(bin, filepath.Join(dir, xray.GetBinaryName())); err != nil {
 		t.Fatal(err)
 	}
@@ -595,8 +595,8 @@ func TestManagedXrayVerifiedStartupXHTTP3UnixAndMultiInbound(t *testing.T) {
 	setupConflictDB(t)
 	resetXrayAdmissionGlobals(t)
 	dir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", dir)
-	t.Setenv("XUI_LOG_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_LOG_FOLDER", dir)
 	if err := os.Symlink(bin, filepath.Join(dir, xray.GetBinaryName())); err != nil {
 		t.Fatal(err)
 	}
@@ -612,9 +612,9 @@ func TestManagedXrayVerifiedStartupXHTTP3UnixAndMultiInbound(t *testing.T) {
 	apiPort := freeLoopbackPort(t)
 	h3Port := freeLoopbackPort(t)
 	allowedID := uuid.New()
-	unixPermPath := filepath.Join(dir, "xui-perm.sock") + ",0666"
-	absTag := fmt.Sprintf("@xui-stageb-abs-%d", os.Getpid())
-	padTag := fmt.Sprintf("@@xui-stageb-pad-%d", os.Getpid())
+	unixPermPath := filepath.Join(dir, "uqui-perm.sock") + ",0666"
+	absTag := fmt.Sprintf("@uqui-stageb-abs-%d", os.Getpid())
+	padTag := fmt.Sprintf("@@uqui-stageb-pad-%d", os.Getpid())
 
 	inbounds := []xray.InboundConfig{
 		{
@@ -675,8 +675,8 @@ func TestManagedXrayOwnershipUnavailableFailsClosedAndReconciles(t *testing.T) {
 	setupConflictDB(t)
 	resetXrayAdmissionGlobals(t)
 	dir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", dir)
-	t.Setenv("XUI_LOG_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_LOG_FOLDER", dir)
 	if err := os.Symlink(bin, filepath.Join(dir, xray.GetBinaryName())); err != nil {
 		t.Fatal(err)
 	}

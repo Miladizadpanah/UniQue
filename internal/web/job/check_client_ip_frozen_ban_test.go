@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 func banLineCount(t *testing.T, email string) int {
@@ -16,7 +16,7 @@ func banLineCount(t *testing.T, email string) int {
 		if os.IsNotExist(err) {
 			return 0
 		}
-		t.Fatalf("read 3xipl.log: %v", err)
+		t.Fatalf("read uqipl.log: %v", err)
 	}
 	return strings.Count(string(body), "[LIMIT_IP] Email = "+email)
 }

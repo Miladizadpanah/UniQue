@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/tuic"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/tuic"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func generateTestCertForJob(t *testing.T) (certPEM, keyPEM []byte) {
@@ -197,7 +197,7 @@ func TestTuicSpeedSampleIntervalUsesElapsedPollTime(t *testing.T) {
 // Authenticated idle TUIC clients emit 0/0 rows via aggregateTuicClientTraffic and must convert delayed expiry (#7536).
 func TestTuicZeroDeltaOnlineClientConvertsDelayedStartExpiry(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dir)
+	t.Setenv("UQUI_DB_FOLDER", dir)
 	dbtest.InitDB(t, filepath.Join(dir, "tuic-delayed.db"))
 	db := database.GetDB()
 

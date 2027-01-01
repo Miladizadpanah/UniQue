@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // collectOutgoingTrafficWith counts the reads of core's last counters and checks when each one runs.

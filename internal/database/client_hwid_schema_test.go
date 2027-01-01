@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
@@ -34,8 +34,8 @@ func assertClientHwidSchema(t *testing.T, db *gorm.DB) {
 
 func TestClientHwidSchemaSQLite(t *testing.T) {
 	dbDir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dbDir)
-	if err := InitDB(filepath.Join(dbDir, "x-ui.db")); err != nil {
+	t.Setenv("UQUI_DB_FOLDER", dbDir)
+	if err := InitDB(filepath.Join(dbDir, "uq-ui.db")); err != nil {
 		t.Fatalf("InitDB: %v", err)
 	}
 	t.Cleanup(func() { _ = CloseDB() })
@@ -43,9 +43,9 @@ func TestClientHwidSchemaSQLite(t *testing.T) {
 }
 
 func TestClientHwidSchemaPostgres(t *testing.T) {
-	dsn := strings.TrimSpace(os.Getenv("XUI_TEST_PG_DSN"))
+	dsn := strings.TrimSpace(os.Getenv("UQUI_TEST_PG_DSN"))
 	if dsn == "" {
-		t.Skip("set XUI_TEST_PG_DSN to a reachable Postgres to run this test")
+		t.Skip("set UQUI_TEST_PG_DSN to a reachable Postgres to run this test")
 	}
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
@@ -108,8 +108,8 @@ func TestClientHwidBanMigrationPreservesDevices(t *testing.T) {
 // and leave sub_id reads on the unique (sub_id, hwid_hash) index.
 func TestUpgradeDropsUnusedClientHwidIndexes(t *testing.T) {
 	dbDir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dbDir)
-	path := filepath.Join(dbDir, "x-ui.db")
+	t.Setenv("UQUI_DB_FOLDER", dbDir)
+	path := filepath.Join(dbDir, "uq-ui.db")
 	if err := InitDB(path); err != nil {
 		t.Fatalf("InitDB: %v", err)
 	}

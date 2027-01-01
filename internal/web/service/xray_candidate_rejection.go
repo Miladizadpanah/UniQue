@@ -16,8 +16,8 @@ import (
 
 	"github.com/xtls/xray-core/common/platform"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // ErrXrayCandidateDeferred reports that an ordinary apply was deferred by retry admission.

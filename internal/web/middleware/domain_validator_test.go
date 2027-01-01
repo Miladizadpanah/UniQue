@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
 
 	"github.com/gin-gonic/gin"
 )
@@ -89,7 +89,7 @@ func TestDomainValidatorLogsRejectedHostOnce(t *testing.T) {
 	router.Use(DomainValidatorMiddleware("panel.example.com", ""))
 	router.GET("/panel/api/server/status", func(c *gin.Context) { c.Status(http.StatusOK) })
 
-	const host = "3x-ui-mismatch-test:2053"
+	const host = "uq-ui-mismatch-test:2053"
 	for i := 0; i < 3; i++ {
 		req := httptest.NewRequest(http.MethodGet, "/panel/api/server/status", nil)
 		req.Host = host

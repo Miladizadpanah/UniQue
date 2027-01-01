@@ -30,7 +30,7 @@ Repeated alerts for one event and source are limited to one successful send per 
 
 Reports summarize the host, panel and Xray versions, CPU, memory, disk, uptime, and inbound/client counts, including disabled, expired, and depleted entries. Reports also run when Xray is stopped. This channel has no remote commands or file-backup feature, and does not include subscription links or client configuration files in reports.
 
-Traffic totals cover client statistics managed by this panel, deduplicated by client email. Used traffic is upload plus download. Remaining traffic sums each client's non-negative quota balance; when a runtime quota is unset, the client's configured quota is used. If there are no client statistics or any client has no configured quota, the remaining total reads **Quota not configured**. These values do not represent a VPS provider's billing allowance or traffic outside 3x-ui.
+Traffic totals cover client statistics managed by this panel, deduplicated by client email. Used traffic is upload plus download. Remaining traffic sums each client's non-negative quota balance; when a runtime quota is unset, the client's configured quota is used. If there are no client statistics or any client has no configured quota, the remaining total reads **Quota not configured**. These values do not represent a VPS provider's billing allowance or traffic outside uq-ui.
 
 ## Custom gateway protocol, version 1
 
@@ -44,7 +44,7 @@ The panel sends an HTTPS `POST` with `Content-Type: application/json` and, when 
   "event": "cpu.high",
   "hostname": "my-server",
   "occurred_at": "2026-11-04T12:00:00Z",
-  "text": "3x-ui · my-server\nHigh CPU usage: 92.00%; threshold: 80%"
+  "text": "uq-ui · my-server\nHigh CPU usage: 92.00%; threshold: 80%"
 }
 ```
 

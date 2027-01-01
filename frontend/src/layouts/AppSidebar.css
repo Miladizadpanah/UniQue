@@ -44,6 +44,12 @@
   overflow: hidden;
 }
 
+.brand-block .brand-logo {
+  border-radius: 7px;
+  margin-inline-end: 9px;
+  flex-shrink: 0;
+}
+
 .brand-block {
   display: inline-flex;
   align-items: center;

@@ -16,22 +16,22 @@ import (
 	"github.com/op/go-logging"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	xuilogger "github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	uquilogger "github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
 )
 
 // setupScaleJobDB mirrors the service package's scale gating: Postgres via
-// XUI_DB_TYPE/XUI_DB_DSN, SQLite via XUI_SCALE_TEST=1, skip otherwise.
+// UQUI_DB_TYPE/UQUI_DB_DSN, SQLite via UQUI_SCALE_TEST=1, skip otherwise.
 func setupScaleJobDB(t *testing.T) {
 	t.Helper()
-	loggerInitOnce.Do(func() { xuilogger.InitLogger(logging.ERROR) })
-	t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+	loggerInitOnce.Do(func() { uquilogger.InitLogger(logging.ERROR) })
+	t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 
-	if os.Getenv("XUI_DB_TYPE") == "postgres" && strings.TrimSpace(os.Getenv("XUI_DB_DSN")) != "" {
+	if os.Getenv("UQUI_DB_TYPE") == "postgres" && strings.TrimSpace(os.Getenv("UQUI_DB_DSN")) != "" {
 		cleanup, err := testpg.IsolatePackage("job_ip_scale")
 		if err != nil {
 			t.Fatal(err)
@@ -43,17 +43,17 @@ func setupScaleJobDB(t *testing.T) {
 		}
 		return
 	}
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("XUI_SCALE_TEST"))) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("UQUI_SCALE_TEST"))) {
 	case "1", "true", "yes":
 		dbtest.InitDB(t, filepath.Join(t.TempDir(), "scale.db"))
 		return
 	}
-	t.Skip("set XUI_SCALE_TEST=1 (sqlite) or XUI_DB_TYPE=postgres + XUI_DB_DSN (postgres) to run the scale benchmark")
+	t.Skip("set UQUI_SCALE_TEST=1 (sqlite) or UQUI_DB_TYPE=postgres + UQUI_DB_DSN (postgres) to run the scale benchmark")
 }
 
 func scaleJobSizes(t *testing.T, def ...int) []int {
 	t.Helper()
-	raw := strings.TrimSpace(os.Getenv("XUI_SCALE_SIZES"))
+	raw := strings.TrimSpace(os.Getenv("UQUI_SCALE_SIZES"))
 	if raw == "" {
 		return def
 	}
@@ -65,7 +65,7 @@ func scaleJobSizes(t *testing.T, def ...int) []int {
 		}
 		n, err := strconv.Atoi(part)
 		if err != nil || n <= 0 {
-			t.Fatalf("XUI_SCALE_SIZES: invalid size %q", part)
+			t.Fatalf("UQUI_SCALE_SIZES: invalid size %q", part)
 		}
 		out = append(out, n)
 	}

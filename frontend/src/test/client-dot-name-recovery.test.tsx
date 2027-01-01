@@ -21,7 +21,7 @@ describe('legacy dot-name client recovery', () => {
 
   beforeEach(() => {
     requests.length = 0;
-    window.X_UI_BASE_PATH = `${ORIGIN}/audit/`;
+    window.UQ_UI_BASE_PATH = `${ORIGIN}/audit/`;
     setupHttp();
     vi.stubGlobal(
       'fetch',
@@ -56,7 +56,7 @@ describe('legacy dot-name client recovery', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    delete window.X_UI_BASE_PATH;
+    delete window.UQ_UI_BASE_PATH;
     setupHttp();
   });
 

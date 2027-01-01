@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // installCore replaces the core on disk the way an update does.
@@ -28,7 +28,7 @@ func TestXrayVersionWithoutARunningCore(t *testing.T) {
 		t.Skip("the fake cores are shell scripts")
 	}
 	binFolder := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", binFolder)
+	t.Setenv("UQUI_BIN_FOLDER", binFolder)
 	t.Cleanup(SetXrayProcessForTest(nil))
 	binary, runs := filepath.Join(binFolder, xray.GetBinaryName()), filepath.Join(t.TempDir(), "runs")
 

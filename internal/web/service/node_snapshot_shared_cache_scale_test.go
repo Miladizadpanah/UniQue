@@ -12,17 +12,17 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	noderuntime "github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	noderuntime "github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // Reuses the two-node cycle fixture, measuring the master's target-node merge
 // separately so outside ownership can vary without changing its reported workload.
 func TestNodeSnapshotSharedCacheScale(t *testing.T) {
-	if os.Getenv("XUI_SHARED_CACHE_BENCH") != "1" {
-		t.Skip("set XUI_SHARED_CACHE_BENCH=1 and XUI_SCALE_TEST=1 or PostgreSQL to measure")
+	if os.Getenv("UQUI_SHARED_CACHE_BENCH") != "1" {
+		t.Skip("set UQUI_SHARED_CACHE_BENCH=1 and UQUI_SCALE_TEST=1 or PostgreSQL to measure")
 	}
 	for _, n := range scaleSizes(t, 512, 4096) {
 		for _, sharing := range []string{"none", "mixed", "all"} {

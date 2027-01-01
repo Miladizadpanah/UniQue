@@ -21,18 +21,18 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
 )
 
 func TestMigrateData_CompositeKeyTableLargerThanBatch(t *testing.T) {
-	dsn := os.Getenv("XUI_TEST_PG_DSN")
+	dsn := os.Getenv("UQUI_TEST_PG_DSN")
 	if dsn == "" {
-		t.Skip("set XUI_TEST_PG_DSN to a reachable Postgres to run this test")
+		t.Skip("set UQUI_TEST_PG_DSN to a reachable Postgres to run this test")
 	}
 
 	// Seed a pre-outbox SQLite source with >500 client_inbounds rows.
-	srcPath := t.TempDir() + "/x-ui.db"
+	srcPath := t.TempDir() + "/uq-ui.db"
 	src, err := gorm.Open(sqlite.Open(srcPath), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
@@ -90,12 +90,12 @@ func TestMigrateData_CompositeKeyTableLargerThanBatch(t *testing.T) {
 }
 
 func TestMigrateData_PreservesFalseDefaultedColumns(t *testing.T) {
-	dsn := os.Getenv("XUI_TEST_PG_DSN")
+	dsn := os.Getenv("UQUI_TEST_PG_DSN")
 	if dsn == "" {
-		t.Skip("set XUI_TEST_PG_DSN to a reachable Postgres to run this test")
+		t.Skip("set UQUI_TEST_PG_DSN to a reachable Postgres to run this test")
 	}
 
-	srcPath := t.TempDir() + "/x-ui.db"
+	srcPath := t.TempDir() + "/uq-ui.db"
 	src, err := gorm.Open(sqlite.Open(srcPath), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
@@ -176,14 +176,14 @@ func TestMigrateData_PreservesFalseDefaultedColumns(t *testing.T) {
 }
 
 func TestMigrateData_FailedCopyLeavesDestinationUntouched(t *testing.T) {
-	dsn := os.Getenv("XUI_TEST_PG_DSN")
+	dsn := os.Getenv("UQUI_TEST_PG_DSN")
 	if dsn == "" {
-		t.Skip("set XUI_TEST_PG_DSN to a reachable Postgres to run this test")
+		t.Skip("set UQUI_TEST_PG_DSN to a reachable Postgres to run this test")
 	}
 
 	seedSource := func(username string) string {
 		t.Helper()
-		srcPath := t.TempDir() + "/x-ui.db"
+		srcPath := t.TempDir() + "/uq-ui.db"
 		src, err := gorm.Open(sqlite.Open(srcPath), &gorm.Config{Logger: logger.Discard})
 		if err != nil {
 			t.Fatalf("open sqlite: %v", err)
@@ -341,38 +341,38 @@ func TestPostgresConfigWithSearchPath_URIAndKeyValue(t *testing.T) {
 	}{
 		{
 			name:     "uri_postgres_with_query",
-			dsn:      "postgres://xui:s3cr%40t@db.example.test:5433/panel?sslmode=disable",
+			dsn:      "postgres://uqui:s3cr%40t@db.example.test:5433/panel?sslmode=disable",
 			wantHost: "db.example.test",
 			wantDB:   "panel",
-			wantUser: "xui",
+			wantUser: "uqui",
 		},
 		{
 			name:     "uri_postgresql_overwrites_existing_search_path",
-			dsn:      "postgresql://xui:pass@localhost:5432/panel?sslmode=disable&search_path=public",
+			dsn:      "postgresql://uqui:pass@localhost:5432/panel?sslmode=disable&search_path=public",
 			wantHost: "localhost",
 			wantDB:   "panel",
-			wantUser: "xui",
+			wantUser: "uqui",
 		},
 		{
 			name:     "uri_without_query",
-			dsn:      "postgres://xui@127.0.0.1:5432/panel",
+			dsn:      "postgres://uqui@127.0.0.1:5432/panel",
 			wantHost: "127.0.0.1",
 			wantDB:   "panel",
-			wantUser: "xui",
+			wantUser: "uqui",
 		},
 		{
 			name:     "keyword_value",
-			dsn:      "host=127.0.0.1 port=5432 user=xui password=secret dbname=panel sslmode=disable",
+			dsn:      "host=127.0.0.1 port=5432 user=uqui password=secret dbname=panel sslmode=disable",
 			wantHost: "127.0.0.1",
 			wantDB:   "panel",
-			wantUser: "xui",
+			wantUser: "uqui",
 		},
 		{
 			name:     "keyword_value_overwrites_search_path",
-			dsn:      "host=localhost user=xui dbname=panel search_path=public sslmode=disable",
+			dsn:      "host=localhost user=uqui dbname=panel search_path=public sslmode=disable",
 			wantHost: "localhost",
 			wantDB:   "panel",
-			wantUser: "xui",
+			wantUser: "uqui",
 		},
 	}
 
@@ -394,12 +394,12 @@ func TestPostgresConfigWithSearchPath_URIAndKeyValue(t *testing.T) {
 }
 
 func TestResyncPostgresSequences_NeverRewindsAndPreservesEmptyStart(t *testing.T) {
-	dsn := os.Getenv("XUI_TEST_PG_DSN")
+	dsn := os.Getenv("UQUI_TEST_PG_DSN")
 	if dsn == "" {
-		dsn = os.Getenv("XUI_DB_DSN")
+		dsn = os.Getenv("UQUI_DB_DSN")
 	}
 	if dsn == "" {
-		t.Skip("set XUI_TEST_PG_DSN to a reachable Postgres to run this test")
+		t.Skip("set UQUI_TEST_PG_DSN to a reachable Postgres to run this test")
 	}
 
 	admin, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Discard})
@@ -722,18 +722,18 @@ func TestCopyInboundMoveTablesAcceptLegacySourceAndPreserveReservations(t *testi
 }
 
 func TestMigrateData_InboundMoveReservationsRoundTrip(t *testing.T) {
-	dsn := os.Getenv("XUI_TEST_PG_DSN")
+	dsn := os.Getenv("UQUI_TEST_PG_DSN")
 	if dsn == "" {
-		t.Skip("set XUI_TEST_PG_DSN for PostgreSQL migration tests")
+		t.Skip("set UQUI_TEST_PG_DSN for PostgreSQL migration tests")
 	}
-	t.Setenv("XUI_DB_TYPE", DialectPostgres)
-	t.Setenv("XUI_DB_DSN", dsn)
+	t.Setenv("UQUI_DB_TYPE", DialectPostgres)
+	t.Setenv("UQUI_DB_DSN", dsn)
 	cleanup, err := testpg.IsolatePackage("inbound_move_round_trip")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(cleanup)
-	dsn = os.Getenv("XUI_DB_DSN")
+	dsn = os.Getenv("UQUI_DB_DSN")
 	require := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -944,7 +944,7 @@ func TestCopyMigrationDataHandlesScopedInboundTrigger(t *testing.T) {
 	}
 }
 
-// `x-ui migrate-db` copies an old SQLite file straight into PostgreSQL.
+// `uq-ui migrate-db` copies an old SQLite file straight into PostgreSQL.
 func TestCopyMigrationDataMarksRemovalsAnOldSourceNeverRecorded(t *testing.T) {
 	dst, _ := snapshotRevisionDDLDB(t, DialectPostgres)
 	srcPath := t.TempDir() + "/src.db"
@@ -974,7 +974,7 @@ var tablesOfV3130 = []string{
 	"master_routings",
 }
 
-// `x-ui migrate-db` reads a backup as it is, before any upgrade gave it the tables of this release.
+// `uq-ui migrate-db` reads a backup as it is, before any upgrade gave it the tables of this release.
 func TestCopyAcceptsASourceWithoutTheTablesAddedSince(t *testing.T) {
 	src := openCopyTestDB(t, t.TempDir()+"/source.db")
 	dst := openCopyTestDB(t, t.TempDir()+"/destination.db")

@@ -12,16 +12,16 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 func TestClientKeepAlivePostgresMigrationPreservesLegacyScalars(t *testing.T) {
-	dsn := strings.TrimSpace(os.Getenv("XUI_TEST_PG_DSN"))
+	dsn := strings.TrimSpace(os.Getenv("UQUI_TEST_PG_DSN"))
 	if dsn == "" {
-		dsn = strings.TrimSpace(os.Getenv("XUI_DB_DSN"))
+		dsn = strings.TrimSpace(os.Getenv("UQUI_DB_DSN"))
 	}
 	if dsn == "" {
-		t.Skip("set XUI_TEST_PG_DSN or XUI_DB_DSN to run the PostgreSQL keepAlive migration test")
+		t.Skip("set UQUI_TEST_PG_DSN or UQUI_DB_DSN to run the PostgreSQL keepAlive migration test")
 	}
 	admin, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	if err != nil {
@@ -55,8 +55,8 @@ func TestClientKeepAlivePostgresMigrationPreservesLegacyScalars(t *testing.T) {
 		parsed.RawQuery = query.Encode()
 		scoped = parsed.String()
 	}
-	t.Setenv("XUI_DB_TYPE", "postgres")
-	t.Setenv("XUI_DB_DSN", scoped)
+	t.Setenv("UQUI_DB_TYPE", "postgres")
+	t.Setenv("UQUI_DB_DSN", scoped)
 
 	legacy, err := gorm.Open(postgres.Open(scoped), &gorm.Config{})
 	if err != nil {

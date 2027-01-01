@@ -17,11 +17,11 @@ import (
 func copyDatabase(t *testing.T, from, to string) {
 	t.Helper()
 	for _, suffix := range []string{"", "-wal", "-shm"} {
-		target := filepath.Join(to, "x-ui.db"+suffix)
+		target := filepath.Join(to, "uq-ui.db"+suffix)
 		if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
-		source, err := os.Open(filepath.Join(from, "x-ui.db"+suffix))
+		source, err := os.Open(filepath.Join(from, "uq-ui.db"+suffix))
 		if os.IsNotExist(err) && suffix != "" {
 			continue
 		}
@@ -44,7 +44,7 @@ func copyDatabase(t *testing.T, from, to string) {
 // for the node's own edits and deleted everything made since.
 func TestRestoredNodeGetsTheMastersConfigBack(t *testing.T) {
 	bin := panelBinary(t)
-	if os.Getenv("XUI_NODE_E2E_POSTGRES_DSN") != "" {
+	if os.Getenv("UQUI_NODE_E2E_POSTGRES_DSN") != "" {
 		t.Skip("the backup in this test is a copy of the SQLite file")
 	}
 	master, node := newPanel(t, bin, "master"), newPanel(t, bin, "node")

@@ -5,21 +5,21 @@ import (
 	"path"
 	"strings"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/web/entity"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/middleware"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/session"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/entity"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/middleware"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/session"
 
 	"github.com/gin-gonic/gin"
 )
 
-// XUIController is the main controller for the X-UI panel, serving the SPA shell.
-type XUIController struct {
+// UQUIController is the main controller for the UQ-UI panel, serving the SPA shell.
+type UQUIController struct {
 	BaseController
 }
 
-// NewXUIController creates a new XUIController and initializes its routes.
-func NewXUIController(g *gin.RouterGroup) *XUIController {
-	a := &XUIController{}
+// NewUQUIController creates a new UQUIController and initializes its routes.
+func NewUQUIController(g *gin.RouterGroup) *UQUIController {
+	a := &UQUIController{}
 	a.initRouter(g)
 	return a
 }
@@ -30,7 +30,7 @@ func NewXUIController(g *gin.RouterGroup) *XUIController {
 // browser; React Router takes over and renders the correct page from the URL.
 // The /panel/api, /panel/setting, /panel/xray sub-routers register POST/JSON
 // endpoints on different paths and stay untouched by the shell handler.
-func (a *XUIController) initRouter(g *gin.RouterGroup) {
+func (a *UQUIController) initRouter(g *gin.RouterGroup) {
 	g = g.Group("/panel")
 	g.Use(a.checkLogin)
 	g.Use(middleware.CSRFMiddleware(getRemoteIp))
@@ -55,7 +55,7 @@ func (a *XUIController) initRouter(g *gin.RouterGroup) {
 // panelSPA serves the React SPA shell. Every GET under /panel/ that isn't an
 // API endpoint returns the same index.html — React Router reads the URL and
 // mounts the matching page on the client.
-func (a *XUIController) panelSPA(c *gin.Context) {
+func (a *UQUIController) panelSPA(c *gin.Context) {
 	serveDistPage(c, "index.html")
 }
 
@@ -63,7 +63,7 @@ func (a *XUIController) panelSPA(c *gin.Context) {
 // not explicitly registered in Gin. It intentionally runs from engine.NoRoute
 // instead of a /panel/*path wildcard so explicit JSON/API routes keep their
 // normal routing semantics.
-func (a *XUIController) HandleNoRoutePanelSPA(c *gin.Context) bool {
+func (a *UQUIController) HandleNoRoutePanelSPA(c *gin.Context) bool {
 	if !isPanelSPAFallbackRequest(c) {
 		return false
 	}
@@ -132,7 +132,7 @@ func acceptsHTML(accept string) bool {
 
 // csrfToken hands the session CSRF token to the SPA. GET skips CSRFMiddleware, and
 // checkLogin still gates it: an anonymous XHR caller gets 401.
-func (a *XUIController) csrfToken(c *gin.Context) {
+func (a *UQUIController) csrfToken(c *gin.Context) {
 	token, err := session.EnsureCSRFToken(c)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, entity.Msg{Success: false, Msg: err.Error()})

@@ -7,12 +7,12 @@ import (
 	"os"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 func TestNodeMixedBulkDeleteRecreationAccounting(t *testing.T) {
 	bin := panelBinary(t)
-	old := os.Getenv("XUI_NODE_E2E_OLD_BINARY")
+	old := os.Getenv("UQUI_NODE_E2E_OLD_BINARY")
 	if old == "" {
 		t.Skip("requires a baseline panel")
 	}

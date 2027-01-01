@@ -9,7 +9,7 @@ function template(rules: unknown[]): XraySettingsValue {
 
 const privateDns = {
   type: 'field',
-  ruleTag: 'xui-dns-allow',
+  ruleTag: 'uqui-dns-allow',
   ip: ['10.0.0.53'],
   port: '53',
   outboundTag: 'direct',

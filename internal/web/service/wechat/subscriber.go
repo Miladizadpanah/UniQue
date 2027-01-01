@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/eventbus"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/common"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 type Subscriber struct {
@@ -206,5 +206,5 @@ func (s *Subscriber) format(event eventbus.Event) (string, bool) {
 	default:
 		return "", false
 	}
-	return strings.Join(append([]string{"3x-ui · " + title}, fields...), "\n"), true
+	return strings.Join(append([]string{"uq-ui · " + title}, fields...), "\n"), true
 }

@@ -13,8 +13,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
 )
 
 type signalContext struct {
@@ -316,7 +316,7 @@ func TestSubServiceContextSettingsCacheLeaderCancelKeepsPublicRender(t *testing.
 
 func testSubServiceSettingsCacheLeaderCancelKeepsPublicRender(t *testing.T, legacy bool) {
 	t.Helper()
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	seedSubInbound(t, "cache-real", "cache", 44301, 0, `{"network":"tcp","security":"none"}`)
 	cached := NewSubService("")
 	t.Cleanup(cached.enableSettingsCache())
@@ -375,7 +375,7 @@ func testSubServiceSettingsCacheLeaderCancelKeepsPublicRender(t *testing.T, lega
 }
 
 func TestSubServiceContextSettingsCachePublicLeaderSurvivesCanceledDownload(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	seedSubInbound(t, "cache-real", "cache", 44301, 0, `{"network":"tcp","security":"none"}`)
 	cached := NewSubService("")
 	t.Cleanup(cached.enableSettingsCache())

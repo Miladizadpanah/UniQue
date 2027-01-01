@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Extract definitions only: sourcing x-ui.sh would run its privileged entry point.
+// Extract definitions only: sourcing uq-ui.sh would run its privileged entry point.
 func menuBasePathFunction(source, name string) string {
 	_, body, ok := strings.Cut("\n"+source, "\n"+name+"() {\n")
 	if !ok {
@@ -81,14 +81,14 @@ func TestMenuWebBasePath(t *testing.T) {
 	if err != nil {
 		t.Fatal("bash is required for the menu regression tests")
 	}
-	sourceBytes, err := os.ReadFile("x-ui.sh")
+	sourceBytes, err := os.ReadFile("uq-ui.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	source := string(sourceBytes)
 	driver := `set -u
 red= green= yellow= blue= plain=
-xui_folder=$TEST_MENU_CLI_DIR
+uqui_folder=$TEST_MENU_CLI_DIR
 restart() { echo restart >> "$TEST_MENU_DIR/events"; }
 gen_random_string() {
     [[ "$1" == 18 ]] || return 1
@@ -180,7 +180,7 @@ gen_random_string() {
 					t.Fatal(err)
 				}
 			}
-			if err := os.WriteFile(filepath.Join(cliDir, "x-ui"), []byte(menuBasePathCLI), 0o700); err != nil {
+			if err := os.WriteFile(filepath.Join(cliDir, "uq-ui"), []byte(menuBasePathCLI), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

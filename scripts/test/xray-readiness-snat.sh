@@ -37,7 +37,7 @@ run_fixture() {
           --dport 38190 -j SNAT --to-source "$target"
         ;;
     esac
-    export XUI_TEST_XRAY_LOOPBACK_SNAT="$1" XRAY_E2E_BINARY="$3"
+    export UQUI_TEST_XRAY_LOOPBACK_SNAT="$1" XRAY_E2E_BINARY="$3"
     if [[ "$1" == *-without-net-admin ]]; then
       exec setpriv --bounding-set=-net_admin "$2" -test.v -test.count=1 -test.run "$4"
     fi

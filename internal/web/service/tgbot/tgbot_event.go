@@ -8,8 +8,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
+	"github.com/Miladizadpanah/UniQue/v3/internal/eventbus"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/common"
 )
 
 var cachedHostname string

@@ -106,7 +106,7 @@ func cleanAPIPath(p string) (string, error) {
 func addCallAPITool(s *sdk.Server, d *dispatcher) {
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "call_api",
-		Description: "Call any 3x-ui panel API route directly. Use it only when no dedicated tool fits; " +
+		Description: "Call any uq-ui panel API route directly. Use it only when no dedicated tool fits; " +
 			"call get_openapi_spec first to find the route, its method and body shape.",
 		Annotations: destructive(),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in callAPIInput) (*sdk.CallToolResult, any, error) {

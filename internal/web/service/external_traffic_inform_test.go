@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
 )
 
 func TestExternalTrafficInformIntervalSurvivesLegacySave(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	service := new(SettingService)
 	all, err := service.GetAllSetting()
 	if err != nil {

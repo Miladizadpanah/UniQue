@@ -28,11 +28,11 @@ COPY --from=frontend /src/internal/web/dist ./internal/web/dist
 
 ENV CGO_ENABLED=1
 ENV CGO_CFLAGS="-D_LARGEFILE64_SOURCE"
-RUN go build -ldflags "-w -s" -o build/x-ui .
+RUN go build -ldflags "-w -s" -o build/uq-ui .
 RUN ./DockerInit.sh "$TARGETARCH" "$TARGETVARIANT"
 
 # ========================================================
-# Stage: Final Image of 3x-ui
+# Stage: Final Image of uq-ui
 # ========================================================
 FROM alpine
 ENV TZ=Asia/Tehran
@@ -48,7 +48,7 @@ RUN apk add --no-cache --update \
 
 COPY --from=builder /app/build/ /app/
 COPY --from=builder /app/DockerEntrypoint.sh /app/
-COPY --from=builder /app/x-ui.sh /usr/bin/x-ui
+COPY --from=builder /app/uq-ui.sh /usr/bin/uq-ui
 COPY --from=builder /app/internal/web/translation /app/internal/web/translation
 
 
@@ -61,15 +61,15 @@ RUN rm -f /etc/fail2ban/jail.d/alpine-ssh.conf \
 
 RUN chmod +x \
   /app/DockerEntrypoint.sh \
-  /app/x-ui \
-  /usr/bin/x-ui
+  /app/uq-ui \
+  /usr/bin/uq-ui
 
-ENV XUI_IN_DOCKER="true"
-ENV XUI_MAIN_FOLDER="/app"
-ENV XUI_ENABLE_FAIL2BAN="true"
-ENV XUI_DB_TYPE=""
-ENV XUI_DB_DSN=""
+ENV UQUI_IN_DOCKER="true"
+ENV UQUI_MAIN_FOLDER="/app"
+ENV UQUI_ENABLE_FAIL2BAN="true"
+ENV UQUI_DB_TYPE=""
+ENV UQUI_DB_DSN=""
 EXPOSE 2053
-VOLUME [ "/etc/x-ui" ]
-CMD [ "./x-ui" ]
+VOLUME [ "/etc/uq-ui" ]
+CMD [ "./uq-ui" ]
 ENTRYPOINT [ "/app/DockerEntrypoint.sh" ]

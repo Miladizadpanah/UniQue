@@ -22,11 +22,11 @@ import (
 	"github.com/op/go-logging"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	xuilogger "github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/link"
-	wgutil "github.com/mhsanaei/3x-ui/v3/internal/util/wireguard"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	uquilogger "github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/link"
+	wgutil "github.com/Miladizadpanah/UniQue/v3/internal/util/wireguard"
 )
 
 func TestOutboundSubscriptionCreatePropagatesAllocationDatabaseFailures(t *testing.T) {
@@ -181,7 +181,7 @@ func TestOutboundSubscriptionRefreshKeepsTagsWhenRealityParamsRotate(t *testing.
 	pbk := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
 	type server struct{ remark, address string }
 	var servers []server
-	// A 3x-ui upstream picks sid and sni at random per request, and older releases spx too (#6556).
+	// A uq-ui upstream picks sid and sni at random per request, and older releases spx too (#6556).
 	subID := serveOutboundSubscription(t, "sub", func(n int) string {
 		lines := make([]string, 0, len(servers))
 		for _, s := range servers {
@@ -1457,7 +1457,7 @@ func TestRefreshAllEnabledTreatsIdentityOnlyChangesAsUnchanged(t *testing.T) {
 // racing tick otherwise stores identities from its fetch under the manual outbounds.
 func TestRefreshAllEnabledDoesNotDesyncConcurrentManualRefresh(t *testing.T) {
 	setupSettingTestDB(t)
-	xuilogger.InitLogger(logging.WARNING)
+	uquilogger.InitLogger(logging.WARNING)
 	const node = "vless://00000000-0000-4000-8000-000000000000@8.8.8.8:443?security=tls&type=tcp#Node"
 	// Unread tracking param: identical outbound bytes, a different identity —
 	// the smallest change the selective write would persist alone.
@@ -1546,7 +1546,7 @@ func TestRefreshAllEnabledDoesNotDesyncConcurrentManualRefresh(t *testing.T) {
 	if tickedRefreshed != 0 || tickedChanged != 0 {
 		t.Fatalf("racing tick counted %d refreshed/%d changed; its stale result must count as a failed refresh", tickedRefreshed, tickedChanged)
 	}
-	for _, line := range xuilogger.GetLogs(200, "warning") {
+	for _, line := range uquilogger.GetLogs(200, "warning") {
 		if strings.Contains(line, "refresh failed") && strings.Contains(line, "reconfigured, or refreshed concurrently") {
 			return
 		}
@@ -1558,7 +1558,7 @@ func TestRefreshAllEnabledDoesNotDesyncConcurrentManualRefresh(t *testing.T) {
 // close(release) must not freeze the whole suite behind the held handler.
 func TestRefreshAllEnabledConcurrentManualRefreshReleaseOnFailure(t *testing.T) {
 	setupSettingTestDB(t)
-	xuilogger.InitLogger(logging.WARNING)
+	uquilogger.InitLogger(logging.WARNING)
 	const node = "vless://00000000-0000-4000-8000-000000000000@8.8.8.8:443?security=tls&type=tcp#Node"
 	// The held tick still downloads this (identity-only retag); the manual
 	// request that follows is answered 500, so Refresh fails mid-race.
@@ -1665,7 +1665,7 @@ func TestRefreshAllEnabledConcurrentManualRefreshReleaseOnFailure(t *testing.T) 
 // commits tags generated under the old prefix/UA/flags over the edited row.
 func TestRefreshAllEnabledStaleFetchCannotCommitAcrossReconfiguration(t *testing.T) {
 	setupSettingTestDB(t)
-	xuilogger.InitLogger(logging.WARNING)
+	uquilogger.InitLogger(logging.WARNING)
 	const node = "vless://00000000-0000-4000-8000-000000000000@8.8.8.8:443?security=tls&type=tcp#Node"
 
 	requests := 0
@@ -1733,7 +1733,7 @@ func TestRefreshAllEnabledStaleFetchCannotCommitAcrossReconfiguration(t *testing
 		t.Fatalf("tag_prefix = %q, want the admin's changed- kept", after.TagPrefix)
 	}
 	voidedLogged := false
-	for _, line := range xuilogger.GetLogs(200, "warning") {
+	for _, line := range uquilogger.GetLogs(200, "warning") {
 		if strings.Contains(line, "refresh failed") && strings.Contains(line, "reconfigured, or refreshed concurrently") {
 			voidedLogged = true
 			break

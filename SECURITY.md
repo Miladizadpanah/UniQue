@@ -3,24 +3,19 @@
 ## Reporting a vulnerability
 
 Do not open a public issue for anything you believe is exploitable — an
-authentication bypass, remote code execution, injection, secret or
-credential exposure, privilege escalation. A public report gives attackers
-a head start against every 3x-ui deployment.
+authentication bypass, remote code execution, injection, secret or credential
+exposure, or a subscription/access-control leak.
 
-Instead, use GitHub's private vulnerability reporting: open this
-repository's **Security** tab and click **Report a vulnerability**. Include
-the affected 3x-ui version, reproduction steps, and the impact you see.
-You will receive replies in the advisory thread.
+Use GitHub's private vulnerability reporting instead:
 
-If you cannot use GitHub's private reporting, email the security contact
-at ho3ein.sanaei@gmail.com. Automated reports from Anthropic's OSS Scanner
-also go to this address.
+1. Open the [Security tab](https://github.com/Miladizadpanah/UniQue/security).
+2. Click **Report a vulnerability**.
+3. Include reproduction steps, affected versions and impact.
 
-There is no bug-bounty program. Fixes ship in the next release, and the
-advisory is published after a fixed version is available.
+You will receive a response as soon as possible. Please allow reasonable time
+for a fix before any public disclosure.
 
 ## Supported versions
 
-Only the latest release receives security fixes. Update with the install
-script or your package channel and confirm the problem still exists before
-reporting.
+Only the latest released version receives security fixes. Update from inside
+the panel (Settings → Update) or re-run the installer.

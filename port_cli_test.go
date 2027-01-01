@@ -3,17 +3,17 @@ package main
 import (
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service/panel"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service/panel"
 )
 
-// A refused port must make `x-ui setting` fail (#7726), while the other options
+// A refused port must make `uq-ui setting` fail (#7726), while the other options
 // in the same command still apply as before.
 func TestUpdateSettingRefusedPortFails(t *testing.T) {
-	t.Setenv("XUI_DB_TYPE", "sqlite")
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("UQUI_DB_TYPE", "sqlite")
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
 	dbtest.InitDB(t, config.GetDBPath())
 	s := &service.SettingService{}
 	before, err := s.GetPort()

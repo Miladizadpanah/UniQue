@@ -91,7 +91,7 @@ func TestProcessListeningSocketsCoversTCPUDPIPv6AndUnix(t *testing.T) {
 	var unixPath string
 	if runtime.GOOS != "windows" {
 		// t.TempDir() names the test, which overflows darwin's 104-byte sun_path.
-		dir, err := os.MkdirTemp("", "xui")
+		dir, err := os.MkdirTemp("", "uqui")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -256,8 +256,8 @@ func TestXrayAPIInitForProcessFencesForeignAndRetiredProcess(t *testing.T) {
 
 	t.Run("foreign PID on API port is rejected", func(t *testing.T) {
 		binDir := t.TempDir()
-		t.Setenv("XUI_BIN_FOLDER", binDir)
-		t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+		t.Setenv("UQUI_BIN_FOLDER", binDir)
+		t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 		script := "#!/bin/sh\ncase \"$*\" in\n-version) echo 'Xray 26.10.21 (fake)' ;;\n'-c '*) exec sleep 30 ;;\n*) exit 0 ;;\nesac\n"
 		if err := os.WriteFile(GetBinaryPath(), []byte(script), 0o700); err != nil {
 			t.Fatal(err)

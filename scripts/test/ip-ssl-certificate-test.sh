@@ -55,7 +55,7 @@ printf '13 0 * * * /unrelated-cron\n' > "$CRON_FILE"
 acme="$TEMP/acme home/acme.sh"
 legacy="$TEMP/legacy certificates"
 cert_dir="$TEMP/cert's directory"
-state="$cert_dir/.xui-ip-ssl"
+state="$cert_dir/.uqui-ip-ssl"
 runner="$state/renew-v1"
 mkdir -p "$cert_dir" "$legacy/$ipv4" "$legacy/${ipv4}_ecc" "$legacy/example.net_ecc"
 printf "CERT_HOME='%s'\n" "$legacy" > "${acme%/*}/account.conf"
@@ -246,13 +246,13 @@ printf 'PASS: issuance, installation, SAN, key, partial and permission failures 
 
 # shellcheck disable=SC2317,SC2329
 mv() {
-    if [[ "$*" == *'.xui-retired-'* && "${!#}" == "$legacy/${ipv4}_ecc" ]]; then return 1; fi
+    if [[ "$*" == *'.uqui-retired-'* && "${!#}" == "$legacy/${ipv4}_ecc" ]]; then return 1; fi
     command mv "$@"
 }
 ISSUE_MODE=fail
 reject issue
 grep -Fq "$state/pending" "$TEMP/rejected" || fail 'journal location missing from recovery error'
-compgen -G "$legacy/.xui-retired-*-${ipv4}_ecc" >/dev/null || fail 'only renewal recovery copy was discarded'
+compgen -G "$legacy/.uqui-retired-*-${ipv4}_ecc" >/dev/null || fail 'only renewal recovery copy was discarded'
 unset -f mv
 reject issue
 legacy_is_intact || fail 'subsequent attempt did not finish ACME recovery'
@@ -313,8 +313,8 @@ if ! live_is new; then fail 'cleanup interruption changed the committed pair'; f
 recovery_status=0
 RENEW_MODE=skip "$runner" || recovery_status=$?
 if [[ "$(readlink -- "$state/current")" != "$committed" ||
-    "$(readlink -- "$cert_dir/fullchain.pem")" != .xui-ip-ssl/current/fullchain.pem ||
-    "$(readlink -- "$cert_dir/privkey.pem")" != .xui-ip-ssl/current/privkey.pem ]] || ! live_is new; then
+    "$(readlink -- "$cert_dir/fullchain.pem")" != .uqui-ip-ssl/current/fullchain.pem ||
+    "$(readlink -- "$cert_dir/privkey.pem")" != .uqui-ip-ssl/current/privkey.pem ]] || ! live_is new; then
     fail 'scheduled recovery replaced the committed aliases after interrupted cleanup'
 fi
 ((recovery_status == 0)) || fail 'scheduled recovery did not survive interrupted journal cleanup'
@@ -339,7 +339,7 @@ printf "Le_Alt='no'\n" > "$legacy/$ipv4/$ipv4.conf"
 [[ "$(grep -cx 'arg=--listen-v4' "$ACME_LOG")" == 1 && "$(grep -cx 'arg=--listen-v6' "$ACME_LOG")" == 1 ]] || fail 'dual-stack flags absent'
 [[ "$(grep -cx "arg=$ipv6" "$ACME_LOG")" == 1 ]] || fail 'IPv6 SAN duplicated or missing'
 grep -Fq '/unrelated-cron' "$CRON_FILE" || fail 'crontab lost an unrelated entry'
-[[ "$(grep -c 'x-ui managed IP certificate' "$CRON_FILE")" == 1 ]] || fail 'persistent cron missing or duplicated'
+[[ "$(grep -c 'uq-ui managed IP certificate' "$CRON_FILE")" == 1 ]] || fail 'persistent cron missing or duplicated'
 cmp "$TEMP/account.conf" "${acme%/*}/account.conf" || fail 'global account config changed'
 grep -qx 'unrelated certificate' "$legacy/example.net_ecc/marker"
 export RELOAD_FAIL=0 RENEW_MODE=skip
@@ -478,7 +478,7 @@ for busy in ${MOCK_SS_BUSY_PORTS:-}; do
     printf 'LISTEN 0 128 [::]:%s [::]:*\n' "$busy"
 done
 SS
-cat > "$TEMP/panel/x-ui" <<'PANEL'
+cat > "$TEMP/panel/uq-ui" <<'PANEL'
 #!/usr/bin/env bash
 if [[ "$1" == setting ]]; then printf 'webBasePath: /test/\nport: 2053\n'; else printf 'configured\n' >> "$RELOAD_LOG.panel"; fi
 PANEL
@@ -486,10 +486,10 @@ cat > "$TEMP/mockbin/systemctl" <<'SERVICE'
 #!/usr/bin/env bash
 printf 'systemctl %s\n' "$*" >> "$RELOAD_LOG"
 SERVICE
-chmod +x "$TEMP/panel/x-ui" "$TEMP/mockbin/systemctl" "$TEMP/mockbin/ss"
+chmod +x "$TEMP/panel/uq-ui" "$TEMP/mockbin/systemctl" "$TEMP/mockbin/ss"
 export PATH="$TEMP/mockbin:$PATH"
 export MOCK_SS_BUSY_PORTS=""
-export xui_folder="$TEMP/panel" release=ubuntu
+export uqui_folder="$TEMP/panel" release=ubuntu
 export red='' green='' yellow='' blue='' plain=''
 LOGI() { printf '%s\n' "$*"; }
 LOGE() { printf '%s\n' "$*" >&2; }
@@ -503,10 +503,10 @@ ip() {
     printf '2: eth0 inet6 2001:4860::1/64 scope global valid_lft forever preferred_lft forever\n'
 }
 fixture new
-source_function "$ROOT/x-ui.sh" is_port_in_use
-declare -F is_port_in_use > /dev/null || fail 'x-ui is_port_in_use was not extracted'
-source_function "$ROOT/x-ui.sh" confirm
-source_function "$ROOT/x-ui.sh" ssl_cert_issue_for_ip
+source_function "$ROOT/uq-ui.sh" is_port_in_use
+declare -F is_port_in_use > /dev/null || fail 'uq-ui is_port_in_use was not extracted'
+source_function "$ROOT/uq-ui.sh" confirm
+source_function "$ROOT/uq-ui.sh" ssl_cert_issue_for_ip
 if ! ssl_cert_issue_for_ip "$TEMP/menu-cert" <<< "$(printf 'y\ny\n%s\ny\n' "$port")" > "$TEMP/menu-output" 2>&1; then
     cat "$TEMP/menu-output"; fail 'management menu issuance failed'
 fi
@@ -527,7 +527,7 @@ reset_menu_case() {
 
 assert_menu_abort_state() {
     local label=$1 cert_dir=$2
-    [[ ! -e "$cert_dir/.xui-ip-ssl" ]] || fail "$label created certificate transaction state"
+    [[ ! -e "$cert_dir/.uqui-ip-ssl" ]] || fail "$label created certificate transaction state"
     [[ ! -s "$ACME_LOG" ]] || { cat "$ACME_LOG"; fail "$label contacted ACME"; }
     [[ "$(cat "$CRON_FILE")" == '13 0 * * * /unrelated-cron' ]] || fail "$label changed renewal registration"
     [[ ! -s "$RELOAD_LOG" && ! -s "$RELOAD_LOG.panel" ]] || fail "$label changed panel or service state"
@@ -574,7 +574,7 @@ assert_menu_success_state() {
     grep -Fq 'https://[2001:4860::1]:2053/test/' "$TEMP/menu-output" || fail "$label lost IPv6 access URL"
     grep -q configured "$RELOAD_LOG.panel" || fail "$label did not configure panel certificate paths"
     grep -q restarted "$RELOAD_LOG.panel" || fail "$label did not restart panel after consent"
-    grep -Fq 'x-ui managed IP certificate' "$CRON_FILE" || fail "$label did not register renewal"
+    grep -Fq 'uq-ui managed IP certificate' "$CRON_FILE" || fail "$label did not register renewal"
     grep -Fq '/unrelated-cron' "$CRON_FILE" || fail "$label disturbed unrelated cron"
 }
 
@@ -621,7 +621,7 @@ source_function "$ROOT/install.sh" is_port_in_use
 declare -F is_port_in_use > /dev/null || fail 'install.sh is_port_in_use was not extracted'
 source_function "$ROOT/install.sh" prompt_or_default
 source_function "$ROOT/install.sh" setup_ip_certificate
-export NONINTERACTIVE=1 XUI_ACME_HTTP_PORT="$port" XUI_ACME_EMAIL=ssl-test@example.invalid
+export NONINTERACTIVE=1 UQUI_ACME_HTTP_PORT="$port" UQUI_ACME_EMAIL=ssl-test@example.invalid
 if ! setup_ip_certificate 198.51.100.8 '2001:4860::1' "$TEMP/installer-cert" </dev/null > "$TEMP/install-output" 2>&1; then
     cat "$TEMP/install-output"; fail 'installer issuance failed'
 fi
@@ -631,7 +631,7 @@ grep -qx 'arg=--register-account' "$ACME_LOG" || fail 'configured account email 
 printf 'PASS: real installer function installs both IP SANs and retains renewal setup\n'
 
 installer_busy=18443
-export NONINTERACTIVE=1 XUI_ACME_HTTP_PORT="$installer_busy" MOCK_SS_BUSY_PORTS="$installer_busy"
+export NONINTERACTIVE=1 UQUI_ACME_HTTP_PORT="$installer_busy" MOCK_SS_BUSY_PORTS="$installer_busy"
 : > "$ACME_LOG"
 : > "$RELOAD_LOG"
 : > "$RELOAD_LOG.panel"
@@ -654,7 +654,7 @@ grep -Fq 'cannot proceed in non-interactive mode' "$TEMP/installer-busy-output" 
 if grep -Fq 'arg=--issue' "$ACME_LOG"; then fail 'noninteractive busy installer contacted ACME'; fi
 [[ "$(cat "$CRON_FILE")" == '13 0 * * * /unrelated-cron' ]] || fail 'noninteractive busy installer changed renewal registration'
 [[ ! -s "$RELOAD_LOG" && ! -s "$RELOAD_LOG.panel" ]] || fail 'noninteractive busy installer changed panel or service state'
-[[ ! -e "$installer_busy_dir/.xui-ip-ssl" ]] || fail 'noninteractive busy installer created certificate transaction state'
+[[ ! -e "$installer_busy_dir/.uqui-ip-ssl" ]] || fail 'noninteractive busy installer created certificate transaction state'
 [[ "$(cat "$installer_busy_dir/fullchain.pem")" == 'existing-cert' &&
     "$(cat "$installer_busy_dir/privkey.pem")" == 'existing-key' ]] || fail 'noninteractive busy installer changed existing certificate files'
 
@@ -666,7 +666,7 @@ source_function "$ROOT/install.sh" prompt_and_setup_ssl
 : > "$RELOAD_LOG"
 : > "$RELOAD_LOG.panel"
 printf '13 0 * * * /unrelated-cron\n' > "$CRON_FILE"
-export XUI_SSL_MODE=ip XUI_SSL_IPV6="" XUI_ACME_HTTP_PORT="$installer_busy" MOCK_SS_BUSY_PORTS="$installer_busy"
+export UQUI_SSL_MODE=ip UQUI_SSL_IPV6="" UQUI_ACME_HTTP_PORT="$installer_busy" MOCK_SS_BUSY_PORTS="$installer_busy"
 SSL_HOST=""
 if ! prompt_and_setup_ssl 2053 /test 198.51.100.8 </dev/null > "$TEMP/prompt-busy-output" 2>&1; then
     cat "$TEMP/prompt-busy-output"; fail 'failed occupied-port IP certificate aborted installer recovery path'

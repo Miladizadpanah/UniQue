@@ -45,7 +45,7 @@ func isolatedInstallerEnv(t *testing.T, pathDir, tmpDir string, extra ...string)
 		overrides[key] = true
 	}
 	env := filterEnv(os.Environ(),
-		"XUI_", "TEST_", "BASH_FUNC_",
+		"UQUI_", "TEST_", "BASH_FUNC_",
 		"PATH=", "TMPDIR=", "HOME=", "LC_ALL=", "LANG=",
 		"BASH_ENV=", "ENV=", "CDPATH=", "SHELLOPTS=", "BASHOPTS=", "POSIXLY_CORRECT=", "IFS=",
 	)
@@ -100,19 +100,19 @@ func readInstallerLog(t *testing.T, path string) string {
 
 func TestPanelInstallFunctionCollisionRegression(t *testing.T) {
 	bash := requireBash(t)
-	sourceBytes, err := os.ReadFile("x-ui.sh")
+	sourceBytes, err := os.ReadFile("uq-ui.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	source := string(sourceBytes)
 	if regexp.MustCompile(`(?m)^install\(\)\s*\{`).MatchString(source) {
-		t.Error("x-ui.sh still defines install(), shadowing the external utility")
+		t.Error("uq-ui.sh still defines install(), shadowing the external utility")
 	}
 	if !regexp.MustCompile(`(?m)^install_panel\(\)\s*\{`).MatchString(source) {
-		t.Error("x-ui.sh is missing the renamed install_panel() function")
+		t.Error("uq-ui.sh is missing the renamed install_panel() function")
 	}
 	if regexp.MustCompile(`(?m)^[ \t]*install[ \t]+-`).MatchString(source) {
-		t.Error("x-ui.sh still calls install without the command prefix")
+		t.Error("uq-ui.sh still calls install without the command prefix")
 	}
 
 	dir := realTempDir(t)
@@ -139,7 +139,7 @@ install() { log_call install "$@"; return 0; }
 `
 	t.Run("menu option 1 invokes install_panel", func(t *testing.T) {
 		logPath := filepath.Join(t.TempDir(), "calls.log")
-		driver := stubs + scriptFunction(t, "x-ui.sh", "show_menu") + "\nshow_menu\n"
+		driver := stubs + scriptFunction(t, "uq-ui.sh", "show_menu") + "\nshow_menu\n"
 		out, exit := runInstallerDriver(t, bash, driver, "1\n", dir,
 			isolatedInstallerEnv(t, filepath.Join(dir, "empty-bin"), tmpDir, "TEST_LOG="+logPath))
 		if exit != 0 {
@@ -150,12 +150,12 @@ install() { log_call install "$@"; return 0; }
 		}
 	})
 
-	t.Run("x-ui install command invokes install_panel with zero args", func(t *testing.T) {
+	t.Run("uq-ui install command invokes install_panel with zero args", func(t *testing.T) {
 		logPath := filepath.Join(t.TempDir(), "calls.log")
 		const marker = "\nif [[ $# -gt 0 ]]; then\n"
 		start := strings.Index(source, marker)
 		if start < 0 {
-			t.Fatal("x-ui.sh: missing CLI dispatch block")
+			t.Fatal("uq-ui.sh: missing CLI dispatch block")
 		}
 		dispatch := source[start+1:]
 		driver := stubs + "set -- install\n" + dispatch
@@ -172,8 +172,8 @@ install() { log_call install "$@"; return 0; }
 
 func TestPostgresWriteEnvUsesExternalInstallUtility(t *testing.T) {
 	bash := requireBash(t)
-	fn := scriptFunction(t, "x-ui.sh", "pg_write_env")
-	const dsn = "postgres://xui:secret@127.0.0.1:5432/xui?sslmode=disable"
+	fn := scriptFunction(t, "uq-ui.sh", "pg_write_env")
+	const dsn = "postgres://uqui:secret@127.0.0.1:5432/uqui?sslmode=disable"
 
 	for _, tc := range []struct {
 		name   string
@@ -184,15 +184,15 @@ func TestPostgresWriteEnvUsesExternalInstallUtility(t *testing.T) {
 		{
 			name:   "preserves unrelated entries in existing environment file",
 			seeded: true,
-			seed:   "# panel settings\nOTHER_KEY='value with spaces'\nXUI_DB_TYPE=sqlite\nXUI_DB_DSN=postgres://old\n",
+			seed:   "# panel settings\nOTHER_KEY='value with spaces'\nUQUI_DB_TYPE=sqlite\nUQUI_DB_DSN=postgres://old\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := realTempDir(t)
 			binDir := filepath.Join(dir, "bin")
 			tmpDir := filepath.Join(dir, "tmp")
-			envDir := filepath.Join(dir, "etc", "x-ui")
-			envFile := filepath.Join(envDir, "x-ui.env")
+			envDir := filepath.Join(dir, "etc", "uq-ui")
+			envFile := filepath.Join(envDir, "uq-ui.env")
 			eventLog := filepath.Join(dir, "install.log")
 			panelLog := filepath.Join(dir, "panel.log")
 			for _, path := range []string{binDir, tmpDir} {
@@ -221,7 +221,7 @@ mkdir -p -- "$4"
 chmod 0755 -- "$4"
 `)
 			driver := `set -u
-xui_env_file_path() { printf '%s\n' "$TEST_ENVFILE"; }
+uqui_env_file_path() { printf '%s\n' "$TEST_ENVFILE"; }
 install() {
     printf 'panel install %s\n' "$*" >> "$TEST_PANEL_LOG"
     return 99
@@ -251,7 +251,7 @@ install() {
 			if got := info.Mode().Perm(); got != 0o600 {
 				t.Errorf("env file mode = %o, want 0600", got)
 			}
-			want := "XUI_DB_TYPE=postgres\nXUI_DB_DSN=" + dsn + "\n"
+			want := "UQUI_DB_TYPE=postgres\nUQUI_DB_DSN=" + dsn + "\n"
 			if tc.seeded {
 				want = "# panel settings\nOTHER_KEY='value with spaces'\n" + want
 			}
@@ -268,7 +268,7 @@ install() {
 
 func TestPostgresOpenSUSEInstallUsesExternalDirectoryCreation(t *testing.T) {
 	bash := requireBash(t)
-	baseFn := scriptFunction(t, "x-ui.sh", "pg_install_local")
+	baseFn := scriptFunction(t, "uq-ui.sh", "pg_install_local")
 
 	for _, tc := range []struct {
 		name       string
@@ -387,7 +387,7 @@ install() {
 			if exit != 0 {
 				t.Fatalf("exit = %d, want 0:\n%s\nevents:\n%s", exit, out, events)
 			}
-			if !strings.Contains(out, "postgres://fixture8:fixture24@127.0.0.1:5432/xui?sslmode=disable") {
+			if !strings.Contains(out, "postgres://fixture8:fixture24@127.0.0.1:5432/uqui?sslmode=disable") {
 				t.Errorf("DSN output missing:\n%s", out)
 			}
 			installPos := strings.Index(events, installLine+"\n")

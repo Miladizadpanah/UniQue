@@ -14,15 +14,15 @@ import (
 	stats "github.com/xtls/xray-core/app/stats/command"
 	"google.golang.org/grpc"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testport"
-	"github.com/mhsanaei/3x-ui/v3/internal/testxray"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/job"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testport"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testxray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/json_util"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/job"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 type shutdownTrafficStats struct {
@@ -47,8 +47,8 @@ func (s *shutdownTrafficStats) QueryStats(_ context.Context, req *stats.QuerySta
 func startShutdownCoreFixture(t *testing.T, backendPort int) *xray.Process {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", dir)
-	t.Setenv("XUI_LOG_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_LOG_FOLDER", dir)
 	t.Setenv("TESTXRAY_API_FORWARD_ADDR", net.JoinHostPort("127.0.0.1", strconv.Itoa(backendPort)))
 	if err := os.WriteFile(xray.GetBinaryPath(), []byte(testxray.CoreScript("26.10.21", true)), 0o755); err != nil {
 		t.Fatal(err)
@@ -85,8 +85,8 @@ func TestGracefulShutdownPersistsFinalXrayTraffic(t *testing.T) {
 		t.Skip("uses a shell stub for the managed process")
 	}
 	dir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dir)
-	dbtest.InitDB(t, filepath.Join(dir, "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", dir)
+	dbtest.InitDB(t, filepath.Join(dir, "uq-ui.db"))
 	db := database.GetDB()
 	inbound := model.Inbound{Tag: "shutdown-in", Protocol: model.VLESS, Enable: true, Settings: "{}"}
 	if err := db.Create(&inbound).Error; err != nil {

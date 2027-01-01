@@ -13,7 +13,7 @@ import (
 	coregeodata "github.com/xtls/xray-core/common/geodata"
 	"github.com/xtls/xray-core/infra/conf"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/xray/geodata"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray/geodata"
 )
 
 // routingRuleKeys are the matchers infra/conf/router.go reads. Ports stay raw because an

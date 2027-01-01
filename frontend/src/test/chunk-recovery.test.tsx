@@ -149,14 +149,14 @@ describe('stale chunk recovery', () => {
     reload = vi.fn();
     useStorage(createStorage());
     installLocation(reload);
-    window.X_UI_BASE_PATH = '/secret/';
+    window.UQ_UI_BASE_PATH = '/secret/';
     document.body.innerHTML = '<div id="message"></div><div id="app"></div>';
     startTracking();
   });
 
   afterEach(() => {
     stopTracking();
-    delete window.X_UI_BASE_PATH;
+    delete window.UQ_UI_BASE_PATH;
     vi.clearAllMocks();
   });
 
@@ -217,7 +217,7 @@ describe('stale chunk recovery', () => {
   });
 
   test('another base path and a later entry bundle each recover once', async () => {
-    window.X_UI_BASE_PATH = '/alpha/';
+    window.UQ_UI_BASE_PATH = '/alpha/';
     await boot();
     window.dispatchEvent(preloadEvent());
     expect(reload).toHaveBeenCalledTimes(1);
@@ -226,7 +226,7 @@ describe('stale chunk recovery', () => {
     expect(alphaKey).toContain(entryModuleUrl());
 
     vi.resetModules();
-    window.X_UI_BASE_PATH = '/beta/';
+    window.UQ_UI_BASE_PATH = '/beta/';
     await boot();
     window.dispatchEvent(preloadEvent());
     expect(reload).toHaveBeenCalledTimes(2);

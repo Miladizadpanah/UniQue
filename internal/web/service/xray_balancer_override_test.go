@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // The core takes any string as an override and closes every connection routed

@@ -204,13 +204,13 @@ describe('DetachClientsModal HTTP requests', () => {
   });
 
   beforeEach(() => {
-    window.X_UI_BASE_PATH = 'http://localhost';
+    window.UQ_UI_BASE_PATH = 'http://localhost';
     setupHttp();
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    delete window.X_UI_BASE_PATH;
+    delete window.UQ_UI_BASE_PATH;
     setupHttp();
   });
 

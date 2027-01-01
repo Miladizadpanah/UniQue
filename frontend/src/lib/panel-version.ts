@@ -1,4 +1,4 @@
-// Mirror of internal/util/version: classify official 3x-ui stable tags
+// Mirror of internal/util/version: classify official uq-ui stable tags
 // ("vMAJOR.MINOR.PATCH") and dev builds ("dev+<hex>"), and compare versions
 // strictly within a channel.
 export type PanelChannel = 'stable' | 'dev' | 'unknown';

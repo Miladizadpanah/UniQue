@@ -15,15 +15,15 @@ import (
 
 	"github.com/op/go-logging"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	xuilogger "github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
-	"github.com/mhsanaei/3x-ui/v3/internal/testxray"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	uquilogger "github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testxray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func TestDatabaseRestoreDrainsAnInFlightNodePoll(t *testing.T) {
@@ -35,10 +35,10 @@ func TestDatabaseRestoreDrainsAnInFlightNodePoll(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(cleanup)
-	xuilogger.InitLogger(logging.ERROR)
+	uquilogger.InitLogger(logging.ERROR)
 	uploadPath := filepath.Join(t.TempDir(), "upload.db")
-	backend := os.Getenv("XUI_DB_TYPE")
-	t.Setenv("XUI_DB_TYPE", "sqlite")
+	backend := os.Getenv("UQUI_DB_TYPE")
+	t.Setenv("UQUI_DB_TYPE", "sqlite")
 	if err := database.InitDB(uploadPath); err != nil {
 		t.Fatal(err)
 	}
@@ -62,11 +62,11 @@ func TestDatabaseRestoreDrainsAnInFlightNodePoll(t *testing.T) {
 	if err := database.CloseDB(); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("XUI_DB_TYPE", backend)
+	t.Setenv("UQUI_DB_TYPE", backend)
 	target := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", target)
+	t.Setenv("UQUI_DB_FOLDER", target)
 	livePath := filepath.Join(t.TempDir(), "actual.db")
-	configuredPath := filepath.Join(target, "x-ui.db")
+	configuredPath := filepath.Join(target, "uq-ui.db")
 	dbtest.InitDB(t, livePath)
 	if backend != database.DialectPostgres {
 		if err := os.Symlink(livePath, configuredPath); err != nil {
@@ -74,8 +74,8 @@ func TestDatabaseRestoreDrainsAnInFlightNodePoll(t *testing.T) {
 		}
 	}
 	binDir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", binDir)
-	t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+	t.Setenv("UQUI_BIN_FOLDER", binDir)
+	t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 	restoreCore := service.SetXrayProcessForTest(nil)
 	t.Cleanup(func() {
 		if process := service.XrayProcess(); process != nil {

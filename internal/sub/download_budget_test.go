@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 func seedSmallAndHugeInbounds(t *testing.T, subID string) {
@@ -24,7 +24,7 @@ func seedSmallAndHugeInbounds(t *testing.T, subID string) {
 }
 
 func TestServerRenderSubscriptionDownload_InternalBudgetOverflowFailsClosed(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	seedSmallAndHugeInbounds(t, "sub-budget")
 	srv, _ := startTestSubServer(t, map[string]string{"subEncrypt": "false"})
 
@@ -57,7 +57,7 @@ func TestServerRenderSubscriptionDownload_InternalBudgetOverflowFailsClosed(t *t
 }
 
 func TestServerRenderSubscriptionDownload_Base64GrowthRejected(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	inbound := seedSubInbound(t, "sub-b64", "b64", 44301, 0, `{"network":"tcp","security":"none"}`)
 	if err := database.GetDB().Model(inbound).Update("remark", strings.Repeat("r", 7<<20)).Error; err != nil {
 		t.Fatalf("set raw remark: %v", err)
@@ -73,7 +73,7 @@ func TestServerRenderSubscriptionDownload_Base64GrowthRejected(t *testing.T) {
 func TestServerRenderSubscriptionDownload_ExternalLinkBudgetFailsClosed(t *testing.T) {
 	for _, format := range []string{"standard", "json", "clash"} {
 		t.Run(format, func(t *testing.T) {
-			dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+			dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 			seedSubInbound(t, "sub-ext-budget", "ext", 44301, 0, `{"network":"tcp","security":"none"}`)
 			var rec model.ClientRecord
 			if err := database.GetDB().Where("sub_id = ?", "sub-ext-budget").First(&rec).Error; err != nil {
@@ -99,7 +99,7 @@ func TestServerRenderSubscriptionDownload_ExternalLinkBudgetFailsClosed(t *testi
 }
 
 func TestServerRenderSubscriptionDownload_PreservesHiddenBalancerAndNormalOutput(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	shown := seedSubInbound(t, "sub-semantics", "shown", 4717, 2, tcpTLSStream)
 	hidden := seedSubInbound(t, "sub-semantics", "hidden", 4716, 1, wsTLSStream)
 	if err := database.GetDB().Model(hidden).Update("exclude_from_sub", true).Error; err != nil {
@@ -149,7 +149,7 @@ func TestServerRenderSubscriptionDownload_PreservesHiddenBalancerAndNormalOutput
 }
 
 func TestServerRenderSubscriptionDownload_InternalBudgetExactBoundary(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	inbound := seedSubInbound(t, "sub-boundary", "boundary", 44301, 0, `{"network":"tcp","security":"none"}`)
 	if err := database.GetDB().Model(inbound).Update("remark", "r").Error; err != nil {
 		t.Fatalf("set baseline remark: %v", err)

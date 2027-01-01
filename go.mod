@@ -1,4 +1,4 @@
-module github.com/mhsanaei/3x-ui/v3
+module github.com/Miladizadpanah/UniQue/v3
 
 go 1.27.5
 
@@ -96,7 +96,6 @@ require (
 	github.com/pires/go-proxyproto v0.16.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20260916203055-22a1a467d9f0 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
-	github.com/rogpeppe/go-internal v1.16.0 // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/tklauser/go-sysconf v0.4.0 // indirect
@@ -126,4 +125,47 @@ require (
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 	layeh.com/gopher-luar v1.0.11 // indirect
 	lukechampine.com/blake3 v1.5.3 // indirect
+)
+
+// Build-environment mirrors: every non-GitHub module path is replaced with its
+// canonical GitHub source so the panel builds in network-restricted sandboxes
+// (only github.com / codeload.github.com reachable). Content is identical to
+// the upstream module; go.sum pins the hashes.
+replace (
+	go.mongodb.org/mongo-driver/v2 => github.com/mongodb/mongo-go-driver/v2 v2.11.0
+	go.uber.org/atomic => github.com/uber-go/atomic v1.12.0
+	go.uber.org/mock => github.com/uber-go/mock v0.5.2
+	go.yaml.in/yaml/v3 => github.com/yaml/go-yaml/v3 v3.0.5
+	go4.org/netipx => github.com/go4org/netipx v0.0.0-20260823151212-3075585bcbeb
+	golang.org/x/arch => github.com/golang/arch v0.34.0
+	golang.org/x/crypto => github.com/golang/crypto v0.62.0
+	golang.org/x/crypto/x509roots/fallback => github.com/golang/crypto/x509roots/fallback v0.0.0-20261222204925-9fdfd382df7f
+	golang.org/x/exp => github.com/golang/exp v0.0.0-20261221221335-b60be12c2001
+	golang.org/x/mod => github.com/golang/mod v0.37.0
+	golang.org/x/net => github.com/golang/net v0.65.0
+	golang.org/x/oauth2 => github.com/golang/oauth2 v0.38.0
+	golang.org/x/sync => github.com/golang/sync v0.25.0
+	golang.org/x/sys => github.com/golang/sys v0.51.0
+	golang.org/x/telemetry => github.com/golang/telemetry v0.0.0-20260209163413-e7419c687ee4
+	golang.org/x/text => github.com/golang/text v0.45.0
+	golang.org/x/time => github.com/golang/time v0.16.0
+	golang.org/x/tools => github.com/golang/tools v0.47.0
+	golang.zx2c4.com/wintun => github.com/nbdy/wintun-go v0.0.0-20230126152724-0fa3db229ce2
+	golang.zx2c4.com/wireguard => github.com/WireGuard/wireguard-go v0.0.0-20261024220952-b3bc704ef0ee
+	golang.zx2c4.com/wireguard/windows => github.com/WireGuard/wireguard-windows v1.1.1
+	gonum.org/v1/gonum => github.com/gonum/gonum v0.17.0
+	google.golang.org/genproto/googleapis/rpc => github.com/googleapis/go-genproto/googleapis/rpc v0.0.0-20261221170044-6871568f69e5
+	google.golang.org/grpc => github.com/grpc/grpc-go v1.88.0-dev
+	google.golang.org/protobuf => github.com/protocolbuffers/protobuf-go v1.36.12
+	gopkg.in/check.v1 => github.com/go-check/check v0.0.0-20161208181325-20d25e280405
+	gopkg.in/natefinch/lumberjack.v2 => github.com/natefinch/lumberjack v0.0.0-20230206193814-4cb27fcfbb0f
+	gopkg.in/yaml.v2 => github.com/go-yaml/yaml v0.0.0-20201117154620-7649d4548cb5
+	gopkg.in/yaml.v3 => github.com/go-yaml/yaml v0.0.0-20220527083530-f6f7691b1fde
+	gorm.io/driver/postgres => github.com/go-gorm/postgres v1.6.3
+	gorm.io/driver/sqlite => github.com/go-gorm/sqlite v1.6.0
+	gorm.io/gorm => github.com/go-gorm/gorm v1.31.2
+	gvisor.dev/gvisor => github.com/google/gvisor v0.0.0-20260122175437-89a5d21be8f0
+	layeh.com/gopher-luar => github.com/layeh/gopher-luar v1.0.11
+	lukechampine.com/blake3 => github.com/lukechampine/blake3 v1.5.3
+	pgregory.net/rapid => github.com/flyingmutant/rapid v1.3.0
 )

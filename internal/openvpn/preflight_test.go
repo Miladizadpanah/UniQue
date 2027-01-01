@@ -12,7 +12,7 @@ import (
 )
 
 func TestExpressVPNPreflightAndManagedCandidate(t *testing.T) {
-	t.Setenv("XUI_EXPERIMENTAL_OPENVPN", "")
+	t.Setenv("UQUI_EXPERIMENTAL_OPENVPN", "")
 	source := "fast-io\ncomp-lzo no\nfragment 1300\nmssfix 1200\nns-cert-type server\n" +
 		"verify-x509-name hidden-peer- name-prefix\nauth-user-pass\nauth SHA512\ncipher AES-256-GCM\nkey-direction 1\n" +
 		testProfile(t, false) + "<tls-auth>\n-----BEGIN OpenVPN Static key V1-----\n" +

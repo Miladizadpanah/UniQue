@@ -146,7 +146,8 @@
         "emptyPassword": "الباسورد مطلوب",
         "wrongUsernameOrPassword": "اسم المستخدم أو كلمة المرور أو كود المصادقة الثنائية غير صحيح.",
         "successLogin": "لقد تم تسجيل الدخول إلى حسابك بنجاح."
-      }
+      },
+      "brand": "لوحة UniQue"
     },
     "index": {
       "cpu": "المعالج",
@@ -165,7 +166,7 @@
       "xrayUpdates": "تحديثات Xray",
       "xraySwitchClickDesk": "اختار بحذر، النسخ القديمة ممكن ما تتوافقش مع الإعدادات الحالية.",
       "updatePanel": "تحديث البانل",
-      "panelUpdateDesc": "ده هيحدث 3X-UI لآخر إصدار وهيعيد تشغيل خدمة البانل.",
+      "panelUpdateDesc": "ده هيحدث UQ-UI لآخر إصدار وهيعيد تشغيل خدمة البانل.",
       "panelUpdateDockerNotice": "تعمل هذه اللوحة من صورة Docker ولا يمكنها تحديث نفسها في مكانها. اسحب الصورة والوسم المُعدَّين وأعد إنشاء الحاوية على المضيف، أو حدّث الشيفرة المصدرية وأعد البناء عند استخدام Compose القائم على البناء.",
       "currentPanelVersion": "إصدار البانل الحالي",
       "latestPanelVersion": "أحدث إصدار للبانل",
@@ -231,10 +232,10 @@
       "xraySwitchVersionDialogDesc": "سيؤدي هذا إلى تغيير إصدار Xray إلى #version#.",
       "xraySwitchVersionPopover": "تم تحديث Xray بنجاح",
       "panelUpdateDialog": "هل فعلاً عايز تحدث البانل؟",
-      "panelUpdateDialogDesc": "ده هيحدث 3X-UI للإصدار #version# وهيعيد تشغيل البانل.",
+      "panelUpdateDialogDesc": "ده هيحدث UQ-UI للإصدار #version# وهيعيد تشغيل البانل.",
       "panelUpdateStartedPopover": "بدأ تحديث البانل",
       "panelUpdateFailedTitle": "فشل تحديث البانل",
-      "panelUpdateFailedDesc": "لم يكتمل التحديث بنجاح. تحقق من سجلات الخادم، أو نفّذ الأمر «x-ui update» من سطر الأوامر.",
+      "panelUpdateFailedDesc": "لم يكتمل التحديث بنجاح. تحقق من سجلات الخادم، أو نفّذ الأمر «uq-ui update» من سطر الأوامر.",
       "panelUpdateUnknownTitle": "تعذّر التأكد من اكتمال التحديث",
       "panelUpdateUnknownDesc": "لم تُبلغ اللوحة بنتيجة في الوقت المحدد. أعد تحميل الصفحة للتحقق من الإصدار الحالي، أو تحقق من سجلات الخادم.",
       "geofileUpdateDialog": "هل تريد حقًا تحديث ملف الجغرافيا؟",
@@ -1013,7 +1014,7 @@
       "unblockHwidConfirm": "السماح لهذا الجهاز بجلب هذا الاشتراك مرة أخرى؟",
       "hwidBlockHint": "يسري حظر الأجهزة على هذا الاشتراك حتى لو كان حد HWID هو 0. مسح القائمة لا يلغي الحظر.",
       "clearHwidsConfirm": "إزالة كل الأجهزة غير المحظورة؟ ستُسجّل مجددًا عند جلب الاشتراك التالي. ستظل الأجهزة المحظورة محظورة.",
-      "limitIpFail2banMissing": "Fail2ban غير مثبّت، لذا لا يمكن تطبيق حد عناوين IP. ثبّت Fail2ban من قائمة x-ui النصية لتفعيل هذا الخيار.",
+      "limitIpFail2banMissing": "Fail2ban غير مثبّت، لذا لا يمكن تطبيق حد عناوين IP. ثبّت Fail2ban من قائمة uq-ui النصية لتفعيل هذا الخيار.",
       "limitIpFail2banWindows": "Fail2ban غير متوفّر على نظام Windows، لذا لا يمكن تطبيق حد عناوين IP.",
       "limitIpDisabled": "ميزة حد عناوين IP معطّلة على هذا الخادم.",
       "password": "كلمة المرور",
@@ -1656,7 +1657,7 @@
       "subAnnounce": "إعلان",
       "subAnnounceDesc": "نص الإعلان المعروض في عميل VPN. يدعم رموز هوية العميل: {{EMAIL}}, {{ID}}, {{SHORT_ID}}, {{SUB_ID}}, {{TELEGRAM_ID}}.",
       "subThemeDir": "مجلد قالب الاشتراك",
-      "subThemeDirDesc": "المسار المطلق لمجلد يحتوي على قالب مخصص (index.html/sub.html) لصفحة الاشتراك (مثل /etc/3x-ui/sub_templates/my-theme/). اتركه فارغًا لاستخدام الصفحة الافتراضية.",
+      "subThemeDirDesc": "المسار المطلق لمجلد يحتوي على قالب مخصص (index.html/sub.html) لصفحة الاشتراك (مثل /etc/uq-ui/sub_templates/my-theme/). اتركه فارغًا لاستخدام الصفحة الافتراضية.",
       "subThemeDirDocs": "دليل القالب ↗",
       "subEnableRouting": "تفعيل التوجيه",
       "happLinkEnable": "روابط اشتراك مشفّرة",
@@ -2254,7 +2255,7 @@
       "postgresMaintenance": {
         "title": "صيانة PostgreSQL",
         "descriptionText": "المفتاح يحدد الحالة المطلوبة؛ وتُظهر الشارة جاهزية المضيف المُتحقَّق منها. تعمل فقط عندما يتجاوز public.clients جميع حدود التضخم وتنجح فحوصات سلامة المضيف، باستخدام المنطقة الزمنية المحلية للخادم.",
-        "setupHint": "لتجهيز هذا المضيف وتسجيله، شغّل sudo x-ui -> PostgreSQL Management -> Setup & Enable Automatic Maintenance.",
+        "setupHint": "لتجهيز هذا المضيف وتسجيله، شغّل sudo uq-ui -> PostgreSQL Management -> Setup & Enable Automatic Maintenance.",
         "time": "وقت الصيانة",
         "timeDesc": "نافذة يومية بتوقيت الخادم المحلي بصيغة HH:mm مع مهلة سماح 5 دقائق. تُطبَّق التغييرات دون إعادة تشغيل اللوحة.",
         "status": {
@@ -3049,12 +3050,12 @@
     },
     "sponsors": {
       "title": "الرعاة",
-      "intro": "شركات تدعم تطوير 3X-UI. تُفتح روابط الرعاة في علامة تبويب جديدة.",
+      "intro": "شركات تدعم تطوير UQ-UI. تُفتح روابط الرعاة في علامة تبويب جديدة.",
       "become": "كن راعيًا",
       "tag": "راعٍ",
       "visit": "زيارة",
       "yourBrand": "علامتك التجارية هنا",
-      "yourBrandText": "ضع شركتك أمام آلاف مسؤولي الخوادم الذين يفتحون 3X-UI كل يوم."
+      "yourBrandText": "ضع شركتك أمام آلاف مسؤولي الخوادم الذين يفتحون UQ-UI كل يوم."
     }
   },
   "tgbot": {
@@ -3098,7 +3099,7 @@
       "report": "🕰 التقارير المجدولة: {{ .RunTime }}\r\n",
       "datetime": "⏰ التاريخ والوقت: {{ .DateTime }}\r\n",
       "hostname": "💻 المضيف: {{ .Hostname }}\r\n",
-      "version": "🚀 نسخة 3X-UI: {{ .Version }}\r\n",
+      "version": "🚀 نسخة UQ-UI: {{ .Version }}\r\n",
       "xrayVersion": "📡 نسخة Xray: {{ .XrayVersion }}\r\n",
       "ipv6": "🌐 IPv6: {{ .IPv6 }}\r\n",
       "ipv4": "🌐 IPv4: {{ .IPv4 }}\r\n",
@@ -3336,10 +3337,10 @@
   },
   "discord": {
     "test": {
-      "title": "اختبار إشعارات Discord في 3x-ui",
+      "title": "اختبار إشعارات Discord في uq-ui",
       "body": "هذا إشعار تجريبي يؤكد أن إشعارات Discord مُعدّة بشكل صحيح."
     },
-    "footer": "لوحة 3x-ui",
+    "footer": "لوحة uq-ui",
     "fields": {
       "panelVersion": "إصدار اللوحة",
       "xrayCore": "نواة Xray",
@@ -3374,13 +3375,13 @@
       "loginFailed": "فشل تسجيل الدخول"
     },
     "report": {
-      "title": "📊 تقرير حالة 3x-ui",
+      "title": "📊 تقرير حالة uq-ui",
       "summary": "تقرير دوري عن حالة الخادم والوكيل لـ **{{ .Host }}**",
-      "footer": "تقرير 3x-ui المجدول • الجدول: {{ .RunTime }}"
+      "footer": "تقرير uq-ui المجدول • الجدول: {{ .RunTime }}"
     },
     "commands": {
-      "helpTitle": "🤖 أوامر بوت Discord في 3x-ui",
-      "helpDescription": "الأوامر المتاحة لمراقبة خادم 3x-ui وإدارته:",
+      "helpTitle": "🤖 أوامر بوت Discord في uq-ui",
+      "helpDescription": "الأوامر المتاحة لمراقبة خادم uq-ui وإدارته:",
       "helpStatus": "عرض حمل النظام والذاكرة والمعالج والاتصالات والمستخدمين المتصلين",
       "helpReport": "إنشاء تقرير حالة كامل (مع نسخة احتياطية لقاعدة البيانات إن كانت مفعّلة)",
       "helpBackup": "إرسال ملف النسخة الاحتياطية لقاعدة البيانات فورًا",
@@ -3388,10 +3389,10 @@
       "helpInbounds": "عرض كل الواردات المُعدّة مع المنافذ وإحصاءات العملاء",
       "helpRestart": "إعادة تشغيل نواة Xray",
       "helpHelp": "عرض قائمة الأوامر المتاحة هذه",
-      "statusTitle": "⚡ حالة خادم 3x-ui",
+      "statusTitle": "⚡ حالة خادم uq-ui",
       "statusDescription": "مقاييس التشغيل الحالية لـ **{{ .Host }}**",
       "backupTitle": "🗄️ نسخة احتياطية لقاعدة البيانات",
-      "backupDescription": "أرشيف النسخة الاحتياطية لـ 3x-ui أُنشئ في `{{ .Time }}`",
+      "backupDescription": "أرشيف النسخة الاحتياطية لـ uq-ui أُنشئ في `{{ .Time }}`",
       "backupUnavailable": "❌ خدمة النسخ الاحتياطي غير متاحة",
       "backupFailed": "❌ تعذّرت قراءة النسخة الاحتياطية لقاعدة البيانات: {{ .Error }}",
       "usageHint": "⚠️ الاستخدام: `!usage <email>` أو `/usage <email>`",
@@ -3441,14 +3442,14 @@
   },
   "wechat": {
     "test": {
-      "title": "اختبار إشعارات WeChat من 3x-ui",
-      "body": "هذا إشعار تجريبي من 3x-ui. لا يتضمن أي ملفات لقاعدة البيانات أو الإعدادات."
+      "title": "اختبار إشعارات WeChat من uq-ui",
+      "body": "هذا إشعار تجريبي من uq-ui. لا يتضمن أي ملفات لقاعدة البيانات أو الإعدادات."
     },
     "report": {
-      "title": "تقرير حالة 3x-ui",
+      "title": "تقرير حالة uq-ui",
       "counts": "الإجمالي: {{ .Total }} | معطل: {{ .Disabled }} | منتهي الصلاحية: {{ .Expired }} | مستنفد: {{ .Depleted }}",
-      "trafficUsed": "حركة البيانات المستخدمة في 3x-ui",
-      "trafficRemaining": "حركة البيانات المتبقية في 3x-ui",
+      "trafficUsed": "حركة البيانات المستخدمة في uq-ui",
+      "trafficRemaining": "حركة البيانات المتبقية في uq-ui",
       "trafficQuotaUnset": "لم يتم إعداد الحصة"
     }
   },

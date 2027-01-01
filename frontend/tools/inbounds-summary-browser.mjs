@@ -91,7 +91,7 @@ try {
   assert.ok(address && typeof address !== 'string');
   const base = new URL('http://127.0.0.1:' + address.port);
   browser = await chromium.launch({
-    channel: process.env.XUI_SUMMARY_CHROME_CHANNEL || 'chrome',
+    channel: process.env.UQUI_SUMMARY_CHROME_CHANNEL || 'chrome',
     headless: true,
     args: ['--disable-background-networking'],
   });

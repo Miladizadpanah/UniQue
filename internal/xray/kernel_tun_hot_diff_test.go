@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/json_util"
 )
 
 const (

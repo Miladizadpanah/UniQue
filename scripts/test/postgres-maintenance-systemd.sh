@@ -4,7 +4,7 @@ set -euo pipefail
 
 [[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 1; }
 [[ -d /run/systemd/system ]] || { echo "systemd is required" >&2; exit 1; }
-[[ -x /usr/local/x-ui/x-ui ]] || { echo "stage the panel binary at /usr/local/x-ui/x-ui first" >&2; exit 1; }
+[[ -x /usr/local/uq-ui/uq-ui ]] || { echo "stage the panel binary at /usr/local/uq-ui/uq-ui first" >&2; exit 1; }
 command -v runuser >/dev/null
 expected_major=${1:?pass the disposable PostgreSQL major}
 fixture_port=${2:?pass the disposable PostgreSQL port}
@@ -22,15 +22,15 @@ pg_createdb() {
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "$SCRIPT_DIR/../.." && pwd)
-STATE_DIR=/etc/3x-ui/postgres-maintenance
-PREFIX=xui_maint_systemd
+STATE_DIR=/etc/uq-ui/postgres-maintenance
+PREFIX=uqui_maint_systemd
 ROLE=${PREFIX}_role
 DB=${PREFIX}_db
 SUPER_ROLE=${PREFIX}_super
 AUTO_ROLE=${PREFIX}_auto_role
 AUTO_DB=${PREFIX}_auto_db
 PASSWORD=MaintenancePass123
-PANEL_ENV=/etc/default/x-ui
+PANEL_ENV=/etc/default/uq-ui
 PANEL_ENV_BACKUP=""
 data_dir=$(pg_psql -qAt -d postgres -c 'SHOW data_directory')
 pg_major=$(pg_psql -qAt -d postgres -c "SELECT current_setting('server_version_num')::int / 10000")
@@ -59,8 +59,8 @@ cleanup() {
     rm -f "$PANEL_ENV"
   fi
   if command -v setfacl >/dev/null 2>&1; then
-    setfacl -x u:xui-pg-maintenance "$data_dir" >/dev/null 2>&1 || true
-    setfacl -x u:xui-pg-maintenance /etc/3x-ui >/dev/null 2>&1 || true
+    setfacl -x u:uqui-pg-maintenance "$data_dir" >/dev/null 2>&1 || true
+    setfacl -x u:uqui-pg-maintenance /etc/uq-ui >/dev/null 2>&1 || true
   fi
 }
 trap cleanup EXIT
@@ -119,7 +119,7 @@ dump_safe_maintenance_diagnostics() {
     echo "DIAG [$label] state.json:" >&2
     grep -E '"(outcome|reason|last_attempt_utc|last_attempt_local_date|last_success_utc|last_observed_utc|recovery_required)"' "$STATE_DIR/state.json" >&2 || true
   fi
-  journalctl -u 3x-ui-pg-maintenance.service --no-pager -n 30 >&2 || true
+  journalctl -u uq-ui-pg-maintenance.service --no-pager -n 30 >&2 || true
 }
 
 assert_no_compaction_attempt() {
@@ -165,14 +165,14 @@ wait_for_compaction() {
   done
   if [[ "$completed" != true ]]; then
     echo "systemd timer did not complete maintenance in time" >&2
-    journalctl -u 3x-ui-pg-maintenance.service --no-pager -n 30 >&2 || true
+    journalctl -u uq-ui-pg-maintenance.service --no-pager -n 30 >&2 || true
     exit 1
   fi
 }
 
 # === Phase 1: Preserve existing manual low-level enrollment contract ===
-id xui-pg-maintenance >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin xui-pg-maintenance
-setfacl -m u:xui-pg-maintenance:--x "$data_dir"
+id uqui-pg-maintenance >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin uqui-pg-maintenance
+setfacl -m u:uqui-pg-maintenance:--x "$data_dir"
 pg_psql -qAt -d postgres -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null
 pg_psql -qAt -d postgres -c "DROP ROLE IF EXISTS \"$ROLE\"" >/dev/null
 pg_psql -qAt -d postgres -c "CREATE ROLE \"$ROLE\" LOGIN PASSWORD '$PASSWORD' NOSUPERUSER"
@@ -180,11 +180,11 @@ pg_createdb -O "$ROLE" "$DB"
 pg_psql -qAt -d "$DB" -v ON_ERROR_STOP=1 <<SQL
 CREATE EXTENSION pgstattuple;
 CREATE EXTENSION pg_repack;
-CREATE FUNCTION pg_catalog.xui_maintenance_data_directory() RETURNS text
+CREATE FUNCTION pg_catalog.uqui_maintenance_data_directory() RETURNS text
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
   RETURN pg_catalog.current_setting('data_directory');
-REVOKE ALL ON FUNCTION pg_catalog.xui_maintenance_data_directory() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system(), pg_catalog.xui_maintenance_data_directory(),
+REVOKE ALL ON FUNCTION pg_catalog.uqui_maintenance_data_directory() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system(), pg_catalog.uqui_maintenance_data_directory(),
   public.pgstattuple_approx(regclass) TO "$ROLE";
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA repack FROM PUBLIC;
 GRANT USAGE, CREATE ON SCHEMA repack TO "$ROLE";
@@ -202,8 +202,8 @@ SQL
 seed_bloated_tables "$DB" "$ROLE" "03:00"
 
 cat >"$PANEL_ENV" <<EOF
-XUI_DB_TYPE=postgres
-XUI_DB_DSN=postgres://$ROLE:$PASSWORD@127.0.0.1:$fixture_port/$DB?sslmode=disable
+UQUI_DB_TYPE=postgres
+UQUI_DB_DSN=postgres://$ROLE:$PASSWORD@127.0.0.1:$fixture_port/$DB?sslmode=disable
 EOF
 phase1_before=$(snapshot_clients_metrics "$DB")
 IFS='|' read -r size_before heap_before _ filenode_before toast_before idx_nodes_before <<<"$phase1_before"
@@ -211,22 +211,22 @@ IFS='|' read -r size_before heap_before _ filenode_before toast_before idx_nodes
 
 (
   cd "$REPO_ROOT"
-  XUI_PG_MAINTENANCE_DATA_DIR="$data_dir" bash scripts/install-postgres-maintenance.sh --enable-timer
+  UQUI_PG_MAINTENANCE_DATA_DIR="$data_dir" bash scripts/install-postgres-maintenance.sh --enable-timer
 )
 [[ -f "$STATE_DIR/runner.env" ]] || { echo "runner.env missing" >&2; exit 1; }
-[[ "$(stat -c '%a %U %G' "$STATE_DIR/runner.env")" == "640 root xui-pg-maintenance" ]] || {
+[[ "$(stat -c '%a %U %G' "$STATE_DIR/runner.env")" == "640 root uqui-pg-maintenance" ]] || {
   echo "runner.env permissions: $(stat -c '%a %U %G' "$STATE_DIR/runner.env")" >&2; exit 1;
 }
-grep -Eq "^XUI_PG_MAINTENANCE_DSN=\"?postgres://$ROLE:" "$STATE_DIR/runner.env" || {
+grep -Eq "^UQUI_PG_MAINTENANCE_DSN=\"?postgres://$ROLE:" "$STATE_DIR/runner.env" || {
   echo "runner did not use the restricted fixture role" >&2; exit 1;
 }
-[[ "$(systemctl show --property=User --value 3x-ui-pg-maintenance.service)" == xui-pg-maintenance ]] || {
+[[ "$(systemctl show --property=User --value uq-ui-pg-maintenance.service)" == uqui-pg-maintenance ]] || {
   echo "runner service did not use its unprivileged OS account" >&2; exit 1;
 }
-systemctl is-enabled 3x-ui-pg-maintenance.timer >/dev/null
-systemctl is-active 3x-ui-pg-maintenance.timer >/dev/null
+systemctl is-enabled uq-ui-pg-maintenance.timer >/dev/null
+systemctl is-active uq-ui-pg-maintenance.timer >/dev/null
 
-systemctl start 3x-ui-pg-maintenance.service
+systemctl start uq-ui-pg-maintenance.service
 phase1_disabled=$(snapshot_clients_metrics "$DB")
 IFS='|' read -r size_disabled heap_disabled _ filenode_disabled toast_disabled idx_nodes_disabled <<<"$phase1_disabled"
 if [[ "$filenode_disabled" != "$filenode_before" || "$toast_disabled" != "$toast_before" || "$idx_nodes_disabled" != "$idx_nodes_before" || "$heap_disabled" != "$heap_before" || "$size_disabled" != "$size_before" ]]; then
@@ -251,7 +251,7 @@ pg_psql -qAt -d "$DB" -v ON_ERROR_STOP=1 -c \
   "UPDATE public.settings SET value = 'true' WHERE key = 'postgresAutoMaintenanceEnabled'" \
   -c "UPDATE public.settings SET value = '$schedule' WHERE key = 'postgresAutoMaintenanceTime'"
 wait_for_compaction
-[[ "$(stat -c '%U' "$STATE_DIR/state.json")" == xui-pg-maintenance ]] || { echo "state not owned by runner" >&2; exit 1; }
+[[ "$(stat -c '%U' "$STATE_DIR/state.json")" == uqui-pg-maintenance ]] || { echo "state not owned by runner" >&2; exit 1; }
 [[ ! -e "$STATE_DIR/compaction.operation" ]] || { echo "compaction marker left behind" >&2; exit 1; }
 phase1_after=$(snapshot_clients_metrics "$DB")
 IFS='|' read -r size_after _ _ filenode_after _ _ <<<"$phase1_after"
@@ -260,7 +260,7 @@ if [[ "$filenode_after" == "$filenode_before" || "$size_after" -ge "$size_before
   echo "phase 1 did not rewrite/compact clients: before=$size_before after=$size_after filenode=$filenode_before->$filenode_after" >&2
   exit 1
 fi
-journalctl -u 3x-ui-pg-maintenance.service --no-pager -n 20 | grep -q 'postgres maintenance: outcome=completed_verified' || {
+journalctl -u uq-ui-pg-maintenance.service --no-pager -n 20 | grep -q 'postgres maintenance: outcome=completed_verified' || {
   echo "journal missing verified outcome" >&2; exit 1;
 }
 echo "Phase 1 (manual enrollment) passed on PG $pg_major: before=$size_before after=$size_after"
@@ -268,9 +268,9 @@ echo "Phase 1 (manual enrollment) passed on PG $pg_major: before=$size_before af
 # === Phase 2: One-step --provision --enable-timer --enable-setting workflow ===
 bash "$REPO_ROOT/scripts/install-postgres-maintenance.sh" --uninstall
 rm -rf "$STATE_DIR"
-setfacl -x u:xui-pg-maintenance "$data_dir" >/dev/null 2>&1 || true
-install -d -o root -g root -m 0700 /etc/3x-ui
-setfacl -x u:xui-pg-maintenance /etc/3x-ui >/dev/null 2>&1 || true
+setfacl -x u:uqui-pg-maintenance "$data_dir" >/dev/null 2>&1 || true
+install -d -o root -g root -m 0700 /etc/uq-ui
+setfacl -x u:uqui-pg-maintenance /etc/uq-ui >/dev/null 2>&1 || true
 
 # 2a. Legacy superuser role must be rejected before provisioning without modifying DB or settings.
 pg_psql -qAt -d postgres -c "DROP DATABASE IF EXISTS \"$AUTO_DB\" WITH (FORCE)" >/dev/null
@@ -280,8 +280,8 @@ pg_psql -qAt -d postgres -c "CREATE ROLE \"$SUPER_ROLE\" LOGIN SUPERUSER PASSWOR
 pg_createdb -O "$SUPER_ROLE" "$AUTO_DB"
 seed_bloated_tables "$AUTO_DB" "$SUPER_ROLE" "04:30"
 cat >"$PANEL_ENV" <<EOF
-XUI_DB_TYPE=postgres
-XUI_DB_DSN=postgres://$SUPER_ROLE:$PASSWORD@127.0.0.1:$fixture_port/$AUTO_DB?sslmode=disable
+UQUI_DB_TYPE=postgres
+UQUI_DB_DSN=postgres://$SUPER_ROLE:$PASSWORD@127.0.0.1:$fixture_port/$AUTO_DB?sslmode=disable
 EOF
 if super_err=$(bash "$REPO_ROOT/scripts/install-postgres-maintenance.sh" --provision --enable-timer --enable-setting 2>&1); then
   echo "superuser role was unexpectedly accepted" >&2
@@ -296,8 +296,8 @@ fi
 ext_count=$(pg_psql -qAt -d "$AUTO_DB" -c "SELECT count(*) FROM pg_extension WHERE extname IN ('pg_repack','pgstattuple')")
 [[ "$ext_count" == "0" ]] || { echo "failed superuser setup installed extensions: $ext_count" >&2; exit 1; }
 
-# 2b. Clean restricted owner without extensions, grants, or traversal ACLs (including restrictive 0700 /etc/3x-ui).
-if [[ "${XUI_TEST_REMOVE_REPACK_BEFORE_PROVISION:-0}" == "1" ]]; then
+# 2b. Clean restricted owner without extensions, grants, or traversal ACLs (including restrictive 0700 /etc/uq-ui).
+if [[ "${UQUI_TEST_REMOVE_REPACK_BEFORE_PROVISION:-0}" == "1" ]]; then
   DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq "postgresql-${pg_major}-repack" >/dev/null
   [[ ! -x "/usr/lib/postgresql/${pg_major}/bin/pg_repack" ]] || { echo "failed to remove pg_repack before provision test" >&2; exit 1; }
 fi
@@ -308,8 +308,8 @@ pg_createdb -O "$AUTO_ROLE" "$AUTO_DB"
 custom_sched=$(date -d '+3 hours' +%H:%M)
 seed_bloated_tables "$AUTO_DB" "$AUTO_ROLE" "$custom_sched"
 cat >"$PANEL_ENV" <<EOF
-XUI_DB_TYPE=postgres
-XUI_DB_DSN=postgres://$AUTO_ROLE:$PASSWORD@127.0.0.1:$fixture_port/$AUTO_DB?sslmode=disable
+UQUI_DB_TYPE=postgres
+UQUI_DB_DSN=postgres://$AUTO_ROLE:$PASSWORD@127.0.0.1:$fixture_port/$AUTO_DB?sslmode=disable
 EOF
 auto_before=$(snapshot_clients_metrics "$AUTO_DB")
 IFS='|' read -r auto_size_before auto_heap_before _ auto_filenode_before auto_toast_before auto_idx_nodes_before <<<"$auto_before"
@@ -340,7 +340,7 @@ remark_val=$(pg_psql -qAt -d "$AUTO_DB" -c "SELECT value FROM public.settings WH
 [[ "$sched_val" == "$custom_sched" ]] || { echo "custom schedule altered: got=$sched_val want=$custom_sched" >&2; exit 1; }
 [[ "$remark_val" == "-keep-systemd-setting" ]] || { echo "unrelated setting altered: $remark_val" >&2; exit 1; }
 
-status_kv=$(/usr/local/x-ui/x-ui pg-maint-status --format=kv)
+status_kv=$(/usr/local/uq-ui/uq-ui pg-maint-status --format=kv)
 grep -qx 'panel_status=ready' <<<"$status_kv" || { printf 'expected panel_status=ready, got:\n%s\n' "$status_kv" >&2; exit 1; }
 grep -qx 'runner_observed_fresh=true' <<<"$status_kv" || { printf 'expected fresh runner observation, got:\n%s\n' "$status_kv" >&2; exit 1; }
 

@@ -15,7 +15,7 @@ on:
       - "scripts/install-postgres-maintenance.sh"
       - "scripts/test/postgres-maintenance-systemd.sh"
       - ".github/workflows/ci.yml"
-      - "x-ui.sh"
+      - "uq-ui.sh"
       - "scripts/lib/ip-ssl.sh"
       - "scripts/sync-ip-ssl-helpers.sh"
       - "scripts/test/**"
@@ -39,7 +39,7 @@ on:
       - "scripts/install-postgres-maintenance.sh"
       - "scripts/test/postgres-maintenance-systemd.sh"
       - ".github/workflows/ci.yml"
-      - "x-ui.sh"
+      - "uq-ui.sh"
       - "scripts/lib/ip-ssl.sh"
       - "scripts/sync-ip-ssl-helpers.sh"
       - "scripts/test/**"
@@ -123,18 +123,18 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: xui_durable
+          POSTGRES_DB: uqui_durable
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d xui_durable"
+          --health-cmd "pg_isready -U postgres -d uqui_durable"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
     env:
       GO_CACHE: test
-      XUI_DB_TYPE: postgres
-      XUI_DB_DSN: "host=127.0.0.1 port=5432 user=postgres password=postgres dbname=xui_durable sslmode=disable"
+      UQUI_DB_TYPE: postgres
+      UQUI_DB_DSN: "host=127.0.0.1 port=5432 user=postgres password=postgres dbname=uqui_durable sslmode=disable"
     steps:
       - uses: actions/checkout@v7
       - *setup-go
@@ -477,8 +477,8 @@ jobs:
       - name: PostgreSQL node client ownership scopes
         run: |
           set -o pipefail
-          test "$XUI_DB_TYPE" = postgres
-          test -n "$XUI_DB_DSN"
+          test "$UQUI_DB_TYPE" = postgres
+          test -n "$UQUI_DB_DSN"
           go test ./internal/web/service -run '^TestClientLinkScopes(HighFanout)?$' -count=1 -v | tee /tmp/postgres-client-link-scopes.log
           grep -q '^--- PASS: TestClientLinkScopes ' /tmp/postgres-client-link-scopes.log
           grep -q '^--- PASS: TestClientLinkScopesHighFanout ' /tmp/postgres-client-link-scopes.log
@@ -546,8 +546,8 @@ jobs:
       - name: PostgreSQL shared-client snapshot cache regressions
         run: |
           set -o pipefail
-          test "$XUI_DB_TYPE" = postgres
-          test -n "$XUI_DB_DSN"
+          test "$UQUI_DB_TYPE" = postgres
+          test -n "$UQUI_DB_DSN"
           tests=(
             TestNodeSnapshotSharedCachePreservesTraffic
             TestNodeSnapshotCacheInvalidatesOnOutsideMembershipChange
@@ -617,8 +617,8 @@ jobs:
       - name: PostgreSQL node delete recovery regressions
         run: |
           set -o pipefail
-          test "$XUI_DB_TYPE" = postgres
-          test -n "$XUI_DB_DSN"
+          test "$UQUI_DB_TYPE" = postgres
+          test -n "$UQUI_DB_DSN"
           tests=(TestMigratedNodeDeleteQueuePreservesOriginalGeneration TestBoundNodeDeleteRepairsMatchingLegacyMembership TestBoundNodeDeleteRetainsEvidenceUntilRuntimeRecovers TestFailedDeleteAndSnapshotRecoverAccountingExactlyOnce TestRetireManagedReplica_DirectMembershipInsertPostgres)
           pattern=$(IFS='|'; echo "${tests[*]}")
           go test ./internal/web/service -run "^($pattern)$" -count=1 -v | tee /tmp/postgres-node-delete-recovery.log
@@ -699,8 +699,8 @@ jobs:
       - name: PostgreSQL authenticated Inbounds summary smoke
         run: |
           set -o pipefail
-          test "$XUI_DB_TYPE" = postgres
-          test -n "$XUI_DB_DSN"
+          test "$UQUI_DB_TYPE" = postgres
+          test -n "$UQUI_DB_DSN"
           go test ./internal/web/controller -run '^TestAuthenticatedInboundSummaryScale$' -count=1 -v | tee /tmp/postgres-inbound-summary-smoke.log
           for layout in 1000/shared 1000/mixed; do
             grep -q "^[[:space:]]*--- PASS: TestAuthenticatedInboundSummaryScale/$layout " /tmp/postgres-inbound-summary-smoke.log
@@ -750,17 +750,17 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: xui_scratch
+          POSTGRES_DB: uqui_scratch
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d xui_scratch"
+          --health-cmd "pg_isready -U postgres -d uqui_scratch"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
     env:
       GO_CACHE: test
-      XUI_TEST_PG_DSN: "host=127.0.0.1 port=5432 user=postgres password=postgres dbname=xui_scratch sslmode=disable"
+      UQUI_TEST_PG_DSN: "host=127.0.0.1 port=5432 user=postgres password=postgres dbname=uqui_scratch sslmode=disable"
     steps:
       - uses: actions/checkout@v7
       - *setup-go
@@ -813,9 +813,9 @@ jobs:
         pg: [16, 18]
     env:
       GO_CACHE: test
-      XUI_DB_TYPE: postgres
-      XUI_TEST_PG_DSN: "postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable"
-      XUI_DB_DSN: "postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable"
+      UQUI_DB_TYPE: postgres
+      UQUI_TEST_PG_DSN: "postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable"
+      UQUI_DB_DSN: "postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable"
     steps:
       - uses: actions/checkout@v7
       - *setup-go
@@ -948,17 +948,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y "postgresql-${{ matrix.pg }}" "postgresql-client-${{ matrix.pg }}" "postgresql-${{ matrix.pg }}-repack"
           sudo update-alternatives --set pg_repack "/usr/lib/postgresql/${{ matrix.pg }}/bin/pg_repack"
-          if ! sudo pg_createcluster --port 55432 --start "${{ matrix.pg }}" xuimaint; then
+          if ! sudo pg_createcluster --port 55432 --start "${{ matrix.pg }}" uquimaint; then
             sudo pg_lsclusters || true
-            sudo systemctl status "postgresql@${{ matrix.pg }}-xuimaint.service" --no-pager || true
-            sudo journalctl -u "postgresql@${{ matrix.pg }}-xuimaint.service" --no-pager -n 40 || true
+            sudo systemctl status "postgresql@${{ matrix.pg }}-uquimaint.service" --no-pager || true
+            sudo journalctl -u "postgresql@${{ matrix.pg }}-uquimaint.service" --no-pager -n 40 || true
             exit 1
           fi
-          go build -o "${RUNNER_TEMP}/x-ui-pg-maintenance-test" .
-          sudo install -d -m 0755 /usr/local/x-ui
-          sudo install -m 0755 "${RUNNER_TEMP}/x-ui-pg-maintenance-test" /usr/local/x-ui/x-ui
+          go build -o "${RUNNER_TEMP}/uq-ui-pg-maintenance-test" .
+          sudo install -d -m 0755 /usr/local/uq-ui
+          sudo install -m 0755 "${RUNNER_TEMP}/uq-ui-pg-maintenance-test" /usr/local/uq-ui/uq-ui
       - name: Systemd enrollment, provisioning, timer and sandbox integration test
-        run: sudo XUI_TEST_REMOVE_REPACK_BEFORE_PROVISION=1 bash scripts/test/postgres-maintenance-systemd.sh "${{ matrix.pg }}" 55432
+        run: sudo UQUI_TEST_REMOVE_REPACK_BEFORE_PROVISION=1 bash scripts/test/postgres-maintenance-systemd.sh "${{ matrix.pg }}" 55432
 
   codegen:
     runs-on: ubuntu-latest
@@ -1166,7 +1166,7 @@ jobs:
           bin_dir="$RUNNER_TEMP/node-e2e-bin"
           mkdir -p "$bin_dir"
           make dist-stub
-          go build -o "$bin_dir/x-ui" .
+          go build -o "$bin_dir/uq-ui" .
           go build -o "$bin_dir/xray" github.com/xtls/xray-core/main
           go test -c -o "$bin_dir/node-e2e.test" ./internal/nodee2e
 
@@ -1180,8 +1180,8 @@ jobs:
             # Each baseline runs the core it shipped with, not the one pinned in this tree.
             (cd "$baseline_src" && make dist-stub && go build -o "$binary" . && go build -o "$binary-xray" github.com/xtls/xray-core/main)
           }
-          build_fixture c621ba9014a6aa21fd7c9ecf45655e44e24ebf13 "$bin_dir/x-ui-node-baseline"
-          build_fixture d8e2613d679da347b69653f4571481d87e1942d2 "$bin_dir/x-ui-pre-upgrade"
+          build_fixture c621ba9014a6aa21fd7c9ecf45655e44e24ebf13 "$bin_dir/uq-ui-node-baseline"
+          build_fixture d8e2613d679da347b69653f4571481d87e1942d2 "$bin_dir/uq-ui-pre-upgrade"
 
       - name: Validate coverage and generate shard matrices
         id: shards
@@ -1294,8 +1294,8 @@ jobs:
         run: |
           bin_dir="$RUNNER_TEMP/node-e2e-bin"
           printf '%s\n' "$GITHUB_SHA" > "$bin_dir/commit"
-          tar -C "$bin_dir" -cf - commit x-ui xray node-e2e.test \
-            x-ui-node-baseline x-ui-node-baseline-xray x-ui-pre-upgrade x-ui-pre-upgrade-xray |
+          tar -C "$bin_dir" -cf - commit uq-ui xray node-e2e.test \
+            uq-ui-node-baseline uq-ui-node-baseline-xray uq-ui-pre-upgrade uq-ui-pre-upgrade-xray |
             gzip -1 > "$RUNNER_TEMP/node-e2e-binaries.tar.gz"
       - uses: actions/upload-artifact@v7
         with:
@@ -1333,15 +1333,15 @@ jobs:
           mkdir -p "$bin_dir"
           tar -xzf "$RUNNER_TEMP/node-e2e-binaries.tar.gz" -C "$bin_dir"
           test "$(cat "$bin_dir/commit")" = "$GITHUB_SHA"
-          for executable in x-ui xray node-e2e.test x-ui-node-baseline x-ui-node-baseline-xray x-ui-pre-upgrade x-ui-pre-upgrade-xray; do
+          for executable in uq-ui xray node-e2e.test uq-ui-node-baseline uq-ui-node-baseline-xray uq-ui-pre-upgrade uq-ui-pre-upgrade-xray; do
             test -x "$bin_dir/$executable"
           done
-          export XUI_NODE_E2E_BINARY="$bin_dir/x-ui"
-          export XUI_NODE_E2E_XRAY_BINARY="$bin_dir/xray"
-          export XUI_NODE_E2E_OLD_BINARY="$bin_dir/x-ui-node-baseline"
-          export XUI_NODE_E2E_OLD_XRAY_BINARY="$bin_dir/x-ui-node-baseline-xray"
-          export XUI_NODE_E2E_PRE_UPGRADE_BINARY="$bin_dir/x-ui-pre-upgrade"
-          export XUI_NODE_E2E_PRE_UPGRADE_XRAY_BINARY="$bin_dir/x-ui-pre-upgrade-xray"
+          export UQUI_NODE_E2E_BINARY="$bin_dir/uq-ui"
+          export UQUI_NODE_E2E_XRAY_BINARY="$bin_dir/xray"
+          export UQUI_NODE_E2E_OLD_BINARY="$bin_dir/uq-ui-node-baseline"
+          export UQUI_NODE_E2E_OLD_XRAY_BINARY="$bin_dir/uq-ui-node-baseline-xray"
+          export UQUI_NODE_E2E_PRE_UPGRADE_BINARY="$bin_dir/uq-ui-pre-upgrade"
+          export UQUI_NODE_E2E_PRE_UPGRADE_XRAY_BINARY="$bin_dir/uq-ui-pre-upgrade-xray"
 
           log="$RUNNER_TEMP/node-e2e.log"
           "$bin_dir/node-e2e.test" -test.run "$TEST_PATTERN" -test.count=1 -test.timeout "$TEST_TIMEOUT" -test.v 2>&1 | tee "$log"
@@ -1380,7 +1380,7 @@ jobs:
           POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: |
           test -n "$POSTGRES_PORT"
-          echo "XUI_NODE_E2E_POSTGRES_DSN=postgres://postgres:postgres@127.0.0.1:$POSTGRES_PORT/postgres?sslmode=disable" >> "$GITHUB_ENV"
+          echo "UQUI_NODE_E2E_POSTGRES_DSN=postgres://postgres:postgres@127.0.0.1:$POSTGRES_PORT/postgres?sslmode=disable" >> "$GITHUB_ENV"
       - *node-e2e-tests
 
   node-e2e:
@@ -1470,12 +1470,12 @@ jobs:
       - name: shellcheck
         run: |
           shellcheck --severity=style DockerInit.sh DockerEntrypoint.sh deploy/test/smoke-noninteractive.sh deploy/test/installer-panel-port.sh
-          shellcheck --severity=error install.sh update.sh x-ui.sh
+          shellcheck --severity=error install.sh update.sh uq-ui.sh
           shellcheck --severity=style -e SC1091 scripts/lib/ip-ssl.sh scripts/sync-ip-ssl-helpers.sh scripts/test/ip-ssl-*.sh scripts/install-postgres-maintenance.sh scripts/test/postgres-maintenance-systemd.sh scripts/test/postgres-maintenance-menu-test.sh
       - name: IP certificate and PostgreSQL maintenance shell regressions
         run: |
           bash -n install.sh
-          bash -n x-ui.sh
+          bash -n uq-ui.sh
           bash -n scripts/install-postgres-maintenance.sh
           bash -n scripts/test/postgres-maintenance-systemd.sh
           bash scripts/test/postgres-maintenance-menu-test.sh

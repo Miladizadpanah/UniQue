@@ -20,7 +20,7 @@ const (
 	TimeSettingKey    = "postgresAutoMaintenanceTime"
 	DefaultTime       = "03:00"
 
-	DefaultStateDir = "/etc/3x-ui/postgres-maintenance"
+	DefaultStateDir = "/etc/uq-ui/postgres-maintenance"
 
 	EnrollmentFileName     = "enrollment.json"
 	StateFileName          = "state.json"
@@ -186,7 +186,7 @@ func (s State) Validate() error {
 }
 
 func StateDir() string {
-	if dir := strings.TrimSpace(os.Getenv("XUI_PG_MAINTENANCE_STATE_DIR")); dir != "" {
+	if dir := strings.TrimSpace(os.Getenv("UQUI_PG_MAINTENANCE_STATE_DIR")); dir != "" {
 		return dir
 	}
 	return DefaultStateDir

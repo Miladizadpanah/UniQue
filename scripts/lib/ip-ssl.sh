@@ -114,7 +114,7 @@ ip_ssl_select_ipv6() {
     local -a candidates=() labels=()
     if [[ -n "$configured" ]]; then
         if ! ip_ssl_public_ipv6 "$configured"; then
-            printf 'Invalid public IPv6 in XUI_SSL_IPV6: %s\n' "$configured" >&2
+            printf 'Invalid public IPv6 in UQUI_SSL_IPV6: %s\n' "$configured" >&2
             return 1
         fi
         printf '%s\n' "$configured"
@@ -173,7 +173,7 @@ ip_ssl_select_ipv6() {
 
 ip_ssl_dual_stack_probe() (
     local port="$1" probe_dir pid4='' pid6='' attempt body4 body6 serve
-    local marker="xui-acme-$$-$RANDOM"
+    local marker="uqui-acme-$$-$RANDOM"
     [[ "$port" =~ ^[0-9]{1,5}$ ]] && ((10#$port >= 1 && 10#$port <= 65535)) || return 1
     command -v socat > /dev/null 2>&1 && command -v curl > /dev/null 2>&1 || return 1
     probe_dir=$(mktemp -d) || return 1
@@ -243,7 +243,7 @@ ip_ssl_link() {
 }
 
 ip_ssl_lock() {
-    local dir="$1" state="$1/.xui-ip-ssl"
+    local dir="$1" state="$1/.uqui-ip-ssl"
     command -v flock >/dev/null || { printf 'IP certificates require flock. Install it and retry.\n' >&2; return 1; }
     umask 077
     mkdir -p -- "$dir" || return 1
@@ -320,7 +320,7 @@ ip_ssl_retire_legacy() {
         [[ -d "$home/$name" ]] || continue
         # Journal before the same-directory rename so a crash can restore it.
         printf '%s\n' "$name" >> "$state/pending/legacy" &&
-            mv -T -- "$home/$name" "$home/.xui-retired-$gen-$name" || return 1
+            mv -T -- "$home/$name" "$home/.uqui-retired-$gen-$name" || return 1
     done
     if ip_ssl_legacy_busy "$acme"; then
         printf 'An existing acme.sh command started during migration. Retry IP certificate setup after it exits.\n' >&2
@@ -329,7 +329,7 @@ ip_ssl_retire_legacy() {
 }
 
 ip_ssl_recover() {
-    local dir="$1" state="$1/.xui-ip-ssl" pending="$1/.xui-ip-ssl/pending"
+    local dir="$1" state="$1/.uqui-ip-ssl" pending="$1/.uqui-ip-ssl/pending"
     local gen home='' current='' entry held file name failed=0 previous=''
     # These directories are unpublished work or journals already detached from recovery.
     if ! rm -rf -- "$state/pending-init" "$state/pending-cleanup"; then
@@ -353,7 +353,7 @@ ip_ssl_recover() {
         if [[ -f "$pending/legacy" ]]; then
             while IFS= read -r entry; do
                 ip_ssl_ipv4 "${entry%_ecc}" && [[ -n "$home" ]] &&
-                    rm -rf -- "$home/.xui-retired-$gen-$entry" || failed=1
+                    rm -rf -- "$home/.uqui-retired-$gen-$entry" || failed=1
             done < "$pending/legacy"
         fi
         if [[ -f "$state/$gen/previous" ]]; then IFS= read -r previous < "$state/$gen/previous" || failed=1; fi
@@ -379,7 +379,7 @@ ip_ssl_recover() {
         if ((!failed)) && [[ -f "$pending/legacy" ]]; then
             while IFS= read -r entry; do
                 if ! ip_ssl_ipv4 "${entry%_ecc}" || [[ -z "$home" ]]; then failed=1; continue; fi
-                held="$home/.xui-retired-$gen-$entry"
+                held="$home/.uqui-retired-$gen-$entry"
                 if [[ -e "$held" ]]; then
                     if [[ -e "$home/$entry" || -L "$home/$entry" ]] ||
                         ! mv -T -- "$held" "$home/$entry"; then
@@ -410,11 +410,11 @@ ip_ssl_recover() {
 }
 
 ip_ssl_aliases() {
-    local dir="$1" state="$1/.xui-ip-ssl" pending="$1/.xui-ip-ssl/pending"
+    local dir="$1" state="$1/.uqui-ip-ssl" pending="$1/.uqui-ip-ssl/pending"
     local file seed
     if [[ -f "$state/current/config" ]]; then
         for file in fullchain.pem privkey.pem; do
-            [[ "$(readlink -- "$dir/$file")" == ".xui-ip-ssl/current/$file" ]] || return 1
+            [[ "$(readlink -- "$dir/$file")" == ".uqui-ip-ssl/current/$file" ]] || return 1
         done
         return 0
     fi
@@ -430,7 +430,7 @@ ip_ssl_aliases() {
     ip_ssl_link "$state" "${seed##*/}" "$state/current" &&
         touch "$pending/live-changing" || return 1
     for file in fullchain.pem privkey.pem; do
-        ip_ssl_link "$state" ".xui-ip-ssl/current/$file" "$dir/$file" || return 1
+        ip_ssl_link "$state" ".uqui-ip-ssl/current/$file" "$dir/$file" || return 1
     done
 }
 
@@ -459,9 +459,9 @@ ip_ssl_schedule() (
     local state="$1" home="$2" command line existing
     [[ "$state" != *[$'\n\r%']* ]] || return 1
     # Different destinations share the user's crontab, but can order and stage in parallel.
-    exec 8>>"$home/.xui-ip-crontab.lock" && flock -x 8 || return 1
+    exec 8>>"$home/.uqui-ip-crontab.lock" && flock -x 8 || return 1
     command=$(ip_ssl_shell_quote "$state/renew-v1")
-    line="19 * * * * $command # x-ui managed IP certificate"
+    line="19 * * * * $command # uq-ui managed IP certificate"
     if ! existing=$(LC_ALL=C crontab -l 2>&1); then
         case "$existing" in
             *"no crontab for "*|*"No such file or directory"*) existing='' ;;
@@ -500,7 +500,7 @@ ip_ssl_legacy_home() (
 
 ip_ssl_transaction() (
     local action="$1" acme="$2" ipv4="$3" ipv6="$4" port="$5" dir="$6" reload="$7"
-    local state="$dir/.xui-ip-ssl" pending="$dir/.xui-ip-ssl/pending" home="${acme%/*}"
+    local state="$dir/.uqui-ip-ssl" pending="$dir/.uqui-ip-ssl/pending" home="${acme%/*}"
     local work gen file previous rc legacy_home stage="$state/staging" pending_init="$state/pending-init"
     local -a scope domains=(-d "$ipv4")
     mkdir -- "$pending_init" || return 1
@@ -582,7 +582,7 @@ ip_ssl_transaction() (
 )
 
 ip_ssl_scheduled() (
-    local dir="$1" state="$1/.xui-ip-ssl" action="${2:-renew}"
+    local dir="$1" state="$1/.uqui-ip-ssl" action="${2:-renew}"
     local managed_acme managed_ipv4 managed_ipv6 managed_reload
     ip_ssl_lock "$dir" && ip_ssl_recover "$dir" || return 1
     [[ -f "$state/current/config" ]] || return 0
@@ -594,7 +594,7 @@ ip_ssl_scheduled() (
 )
 
 ip_ssl_revoke_managed() (
-    local dir="$1" state="$1/.xui-ip-ssl" managed_acme managed_ipv4 gen account
+    local dir="$1" state="$1/.uqui-ip-ssl" managed_acme managed_ipv4 gen account
     ip_ssl_lock "$dir" && ip_ssl_recover "$dir" || return 1
     [[ -f "$state/current/config" ]] || return 1
     # shellcheck disable=SC1091
@@ -613,7 +613,7 @@ ip_ssl_write_runner() {
     local state="$1" temp
     temp=$(mktemp "$state/.runner.XXXXXX") || return 1
     if {
-        printf '#!/bin/bash\n# x-ui managed IP certificate deployment v1\n'
+        printf '#!/bin/bash\n# uq-ui managed IP certificate deployment v1\n'
         # The OpenRC service commands live in /sbin on Alpine.
         # shellcheck disable=SC2016
         printf 'export PATH="${PATH:+$PATH:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"\n'
@@ -631,7 +631,7 @@ ip_ssl_write_runner() {
 
 # The renewal job runs the helpers it was written with, so an update has to rewrite it.
 ip_ssl_refresh_runner() {
-    local state="$1/.xui-ip-ssl"
+    local state="$1/.uqui-ip-ssl"
     [[ ! -f "$state/renew-v1" ]] || ip_ssl_write_runner "$state"
 }
 
@@ -647,6 +647,6 @@ ip_ssl_issue_and_install() (
     ip_ssl_lock "$dir" && dir=$(cd -- "$dir" && pwd -P) && acme=$(readlink -f -- "$acme") &&
         ip_ssl_recover "$dir" || return 1
     ip_ssl_prepare_listener "$acme" "$port" "$ipv6" &&
-        ip_ssl_write_runner "$dir/.xui-ip-ssl" &&
+        ip_ssl_write_runner "$dir/.uqui-ip-ssl" &&
         ip_ssl_transaction issue "$acme" "$ipv4" "$ipv6" "$port" "$dir" "$reload"
 )

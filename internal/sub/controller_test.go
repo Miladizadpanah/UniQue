@@ -16,10 +16,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/link"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/link"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 var testDistFS = fstest.MapFS{
@@ -1006,7 +1006,7 @@ func TestServeSubPageEscapesInlineScriptAndAssetAttributes(t *testing.T) {
 	t.Cleanup(func() { SetDistFS(oldDistFS) })
 
 	const hostileBase = `/a"</script><img/src=x>&/`
-	const wantJS = `window.X_UI_BASE_PATH="/a\"\u003c/script\u003e\u003cimg/src=x\u003e\u0026/"`
+	const wantJS = `window.UQ_UI_BASE_PATH="/a\"\u003c/script\u003e\u003cimg/src=x\u003e\u0026/"`
 	const wantEscAttr = `/a&#34;&lt;/script&gt;&lt;img/src=x&gt;&amp;/`
 
 	ctrl := newTestSUBController()

@@ -7,8 +7,8 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 // stubFail2banClient puts a fail2ban-client on PATH whose exit code the test picks.
@@ -58,7 +58,7 @@ func TestResetIpLimitsKeepsConfiguredLimitsWhenProbeFails(t *testing.T) {
 }
 
 func TestResetIpLimitsKeepsConfiguredLimitsWhenOptedOut(t *testing.T) {
-	t.Setenv("XUI_ENABLE_FAIL2BAN", "false")
+	t.Setenv("UQUI_ENABLE_FAIL2BAN", "false")
 	testResetIpLimitsKeepsConfiguredLimits(t, 1)
 }
 
@@ -67,7 +67,7 @@ func testResetIpLimitsKeepsConfiguredLimits(t *testing.T, wantHistory int64) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fail2ban shell fixtures are Unix-only")
 	}
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
 	if err := InitDB(config.GetDBPath()); err != nil {
 		t.Fatalf("init db: %v", err)
 	}

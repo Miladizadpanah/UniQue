@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	wgutil "github.com/mhsanaei/3x-ui/v3/internal/util/wireguard"
+	wgutil "github.com/Miladizadpanah/UniQue/v3/internal/util/wireguard"
 )
 
 // validOutboundJSON is a fully valid amneziawg outbound settings payload.

@@ -8,24 +8,24 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/pgmaintenance"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/pgmaintenance"
 )
 
 func TestImportSQLiteIntoPostgresDisablesAutoMaintenance(t *testing.T) {
-	dsn := strings.TrimSpace(os.Getenv("XUI_TEST_PG_DSN"))
+	dsn := strings.TrimSpace(os.Getenv("UQUI_TEST_PG_DSN"))
 	if dsn == "" {
-		t.Skip("set XUI_TEST_PG_DSN to run real SQLite-to-PostgreSQL imports")
+		t.Skip("set UQUI_TEST_PG_DSN to run real SQLite-to-PostgreSQL imports")
 	}
 	if runtime.GOOS == "windows" {
 		t.Skip("the isolated core executable fixture requires a POSIX environment")
 	}
-	t.Setenv("XUI_DB_TYPE", "sqlite")
-	t.Setenv("XUI_DB_DSN", "")
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("UQUI_DB_TYPE", "sqlite")
+	t.Setenv("UQUI_DB_DSN", "")
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
 	sourcePath := config.GetDBPath()
 	dbtest.InitDB(t, sourcePath)
 	seedSQLiteImportSettings(t, map[string]string{
@@ -78,14 +78,14 @@ func TestImportSQLiteIntoPostgresDisablesAutoMaintenance(t *testing.T) {
 }
 
 func TestRestorePostgresDumpDisablesAutoMaintenance(t *testing.T) {
-	adminDSN := strings.TrimSpace(os.Getenv("XUI_TEST_PG_DSN"))
+	adminDSN := strings.TrimSpace(os.Getenv("UQUI_TEST_PG_DSN"))
 	if adminDSN == "" {
-		t.Skip("set XUI_TEST_PG_DSN to run real PostgreSQL restores")
+		t.Skip("set UQUI_TEST_PG_DSN to run real PostgreSQL restores")
 	}
 	if runtime.GOOS == "windows" {
 		t.Skip("the isolated core executable fixture requires a POSIX environment")
 	}
-	sourceDSN := pgThrowawayDatabase(t, adminDSN, "xui_maint_restore_source")
+	sourceDSN := pgThrowawayDatabase(t, adminDSN, "uqui_maint_restore_source")
 	openPgPanelDatabase(t, sourceDSN)
 	sqliteImportTestCore(t)
 	seedPanelSettings(t, map[string]string{
@@ -101,7 +101,7 @@ func TestRestorePostgresDumpDisablesAutoMaintenance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("exportPostgresDB: %v", err)
 	}
-	destinationDSN := pgThrowawayDatabase(t, adminDSN, "xui_maint_restore_destination")
+	destinationDSN := pgThrowawayDatabase(t, adminDSN, "uqui_maint_restore_destination")
 	openPgPanelDatabase(t, destinationDSN)
 	sqliteImportTestCore(t)
 	seedPanelSettings(t, map[string]string{
@@ -132,14 +132,14 @@ func TestRestorePostgresDumpDisablesAutoMaintenance(t *testing.T) {
 }
 
 func TestFailedRestorePreservesAutoMaintenanceSetting(t *testing.T) {
-	adminDSN := strings.TrimSpace(os.Getenv("XUI_TEST_PG_DSN"))
+	adminDSN := strings.TrimSpace(os.Getenv("UQUI_TEST_PG_DSN"))
 	if adminDSN == "" {
-		t.Skip("set XUI_TEST_PG_DSN to run real PostgreSQL restores")
+		t.Skip("set UQUI_TEST_PG_DSN to run real PostgreSQL restores")
 	}
 	if runtime.GOOS == "windows" {
 		t.Skip("the isolated core executable fixture requires a POSIX environment")
 	}
-	sourceDSN := pgThrowawayDatabase(t, adminDSN, "xui_maint_failed_restore")
+	sourceDSN := pgThrowawayDatabase(t, adminDSN, "uqui_maint_failed_restore")
 	openPgPanelDatabase(t, sourceDSN)
 	sqliteImportTestCore(t)
 	seedPanelSettings(t, map[string]string{

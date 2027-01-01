@@ -17,14 +17,14 @@ tmp/
 # Ignore build and distribution directories
 backup/
 bin/
-x-ui/
+uq-ui/
 dist/
 release/
 node_modules
 
 # Ignore compiled binaries
 main
-3x-ui
+uq-ui
 
 # Ignore OS specific files
 .DS_Store
@@ -33,9 +33,9 @@ Thumbs.db
 # Ignore Go build files
 *.exe
 *.syso
-x-ui.db
-x-ui.db-shm
-x-ui.db-wal
+uq-ui.db
+uq-ui.db-shm
+uq-ui.db-wal
 system_metrics.gob
 *.dump
 

@@ -25,12 +25,12 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
-	panelruntime "github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
+	panelruntime "github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 type depletionMeasureReport struct {
@@ -498,28 +498,28 @@ func getrusageCPUms() float64 {
 }
 
 // TestDepletionCutoffMeasurement is the opt-in Stage 3 paired workload. It
-// requires Linux, XUI_DEPLETION_MEASURE=1, and XUI_DEPLETION_XRAY_BINARY.
+// requires Linux, UQUI_DEPLETION_MEASURE=1, and UQUI_DEPLETION_XRAY_BINARY.
 func TestDepletionCutoffMeasurement(t *testing.T) {
-	if runtime.GOOS != "linux" || os.Getenv("XUI_DEPLETION_MEASURE") != "1" {
-		t.Skip("set XUI_DEPLETION_MEASURE=1 on Linux with XUI_DEPLETION_XRAY_BINARY")
+	if runtime.GOOS != "linux" || os.Getenv("UQUI_DEPLETION_MEASURE") != "1" {
+		t.Skip("set UQUI_DEPLETION_MEASURE=1 on Linux with UQUI_DEPLETION_XRAY_BINARY")
 	}
-	bin := os.Getenv("XUI_DEPLETION_XRAY_BINARY")
+	bin := os.Getenv("UQUI_DEPLETION_XRAY_BINARY")
 	if bin == "" {
-		t.Skip("set XUI_DEPLETION_XRAY_BINARY")
+		t.Skip("set UQUI_DEPLETION_XRAY_BINARY")
 	}
 	absBin, err := filepath.Abs(bin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	label := os.Getenv("XUI_DEPLETION_LABEL")
+	label := os.Getenv("UQUI_DEPLETION_LABEL")
 	if label == "" {
 		label = filepath.Base(absBin)
 	}
 	rounds := 5
-	if raw := os.Getenv("XUI_DEPLETION_MEASURE_ROUNDS"); raw != "" {
+	if raw := os.Getenv("UQUI_DEPLETION_MEASURE_ROUNDS"); raw != "" {
 		rounds, err = strconv.Atoi(raw)
 		if err != nil || rounds <= 0 {
-			t.Fatalf("invalid XUI_DEPLETION_MEASURE_ROUNDS=%q", raw)
+			t.Fatalf("invalid UQUI_DEPLETION_MEASURE_ROUNDS=%q", raw)
 		}
 	}
 	memberships, clients, inboundsN := 73000, 7400, 10
@@ -539,8 +539,8 @@ func TestDepletionCutoffMeasurement(t *testing.T) {
 		restoreProcess()
 	})
 	dir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", dir)
-	t.Setenv("XUI_LOG_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_LOG_FOLDER", dir)
 	if err := os.Symlink(absBin, xray.GetBinaryPath()); err != nil {
 		t.Fatal(err)
 	}
@@ -607,11 +607,11 @@ func TestDepletionCutoffMeasurement(t *testing.T) {
 	if currentXrayProcess() == nil || !currentXrayProcess().IsRunning() {
 		t.Fatal("initial core is not running")
 	}
-	if os.Getenv("XUI_DEPLETION_FORCE_FALLBACK") == "1" {
+	if os.Getenv("UQUI_DEPLETION_FORCE_FALLBACK") == "1" {
 		prev := processExecutableIdentity
 		processExecutableIdentity = func(*xray.Process) string { return "" }
 		t.Cleanup(func() { processExecutableIdentity = prev })
-	} else if os.Getenv("XUI_DEPLETION_ALLOW_CANDIDATE") == "1" {
+	} else if os.Getenv("UQUI_DEPLETION_ALLOW_CANDIDATE") == "1" {
 		digest := currentXrayProcess().ExecutableIdentity()
 		if digest == "" {
 			t.Fatal("could not read candidate executable identity")
@@ -627,7 +627,7 @@ func TestDepletionCutoffMeasurement(t *testing.T) {
 
 	var profileFile *os.File
 	profilePath := ""
-	if profileDir := os.Getenv("XUI_DEPLETION_PPROF_DIR"); profileDir != "" {
+	if profileDir := os.Getenv("UQUI_DEPLETION_PPROF_DIR"); profileDir != "" {
 		if err := os.MkdirAll(profileDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -828,14 +828,14 @@ func TestDepletionCutoffMeasurement(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("DEPLETION_MEASURE_JSON: %s", raw)
-	if os.Getenv("XUI_DEPLETION_EXPECT_SKIP") == "1" {
+	if os.Getenv("UQUI_DEPLETION_EXPECT_SKIP") == "1" {
 		if report.Replacements != 0 {
 			t.Fatalf("replacements = %d, want 0 on verified targeted cutoff path", report.Replacements)
 		}
 		if report.ControlInterruptions != 0 {
 			t.Fatalf("control interruptions = %d, want 0 on verified targeted cutoff path", report.ControlInterruptions)
 		}
-	} else if os.Getenv("XUI_DEPLETION_FORCE_FALLBACK") == "1" && report.Replacements != rounds {
+	} else if os.Getenv("UQUI_DEPLETION_FORCE_FALLBACK") == "1" && report.Replacements != rounds {
 		t.Fatalf("replacements = %d, want %d on forced fallback path", report.Replacements, rounds)
 	}
 }

@@ -11,8 +11,8 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
 )
 
 func registerSettingsQueryBlock(t *testing.T, fn func(*gorm.DB)) {
@@ -26,7 +26,7 @@ func registerSettingsQueryBlock(t *testing.T, fn func(*gorm.DB)) {
 }
 
 func TestSubscriptionRenderSettingsContextFallbackDeadline(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	batchErr := errors.New("forced batch read failure")
 	var seen atomic.Bool
 	var fallbackOnce sync.Once
@@ -61,7 +61,7 @@ func TestSubscriptionRenderSettingsContextFallbackDeadline(t *testing.T) {
 }
 
 func TestSubscriptionRenderSettingsForDownloadPropagatesBatchError(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	batchErr := errors.New("forced batch read failure")
 	var queries atomic.Int32
 	registerSettingsQueryBlock(t, func(tx *gorm.DB) {

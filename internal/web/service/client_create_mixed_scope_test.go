@@ -12,8 +12,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 func TestCreateMixedScopeBatchesEachPeer(t *testing.T) {
@@ -124,7 +124,7 @@ func mixedCreateFixture(t *testing.T, settings string) ([]int, []*fakeNodeHTTP, 
 
 // TestCreateMixedScopeScale measures master work with lightweight HTTP receivers.
 func TestCreateMixedScopeScale(t *testing.T) {
-	if os.Getenv("XUI_MIXED_CREATE_SCALE") != "1" || os.Getenv("XUI_DB_TYPE") != database.DialectPostgres {
+	if os.Getenv("UQUI_MIXED_CREATE_SCALE") != "1" || os.Getenv("UQUI_DB_TYPE") != database.DialectPostgres {
 		t.Skip("requires opt-in and disposable PostgreSQL")
 	}
 	const members = 4612

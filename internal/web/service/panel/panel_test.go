@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/version"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/version"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 func TestIsNewerVersion(t *testing.T) {
@@ -270,7 +270,7 @@ func TestAcquireUpdateSlotHardCeilingOverridesLiveness(t *testing.T) {
 // at the in-memory started-at timestamp, never at the status file's own
 // terminal state.
 func TestAcquireUpdateSlotReleasesOnTerminalStatus(t *testing.T) {
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
 	resetUpdateSlot(t)
 	path := config.GetUpdateStatusFilePath()
 
@@ -290,7 +290,7 @@ func TestAcquireUpdateSlotReleasesOnTerminalStatus(t *testing.T) {
 // by some earlier, unrelated run (different runID) must not be mistaken for
 // this run finishing.
 func TestAcquireUpdateSlotIgnoresStaleUnrelatedStatus(t *testing.T) {
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
 	resetUpdateSlot(t)
 	path := config.GetUpdateStatusFilePath()
 
@@ -334,7 +334,7 @@ func TestAcquireUpdateSlotConcurrency(t *testing.T) {
 }
 
 func TestGetUpdateStatus(t *testing.T) {
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
 	path := config.GetUpdateStatusFilePath()
 	svc := &PanelService{}
 
@@ -368,7 +368,7 @@ func TestStartDetachedUpdateRecordsAndReapsPID(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("detached update launcher only runs on Linux")
 	}
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
 	resetUpdateSlot(t)
 	if !acquireUpdateSlot(1) {
 		t.Fatal("first acquire: got false, want true")
@@ -427,9 +427,9 @@ func TestStartDetachedUpdateRecordsAndReapsPID(t *testing.T) {
 
 func TestStartUpdateRefusesDockerImage(t *testing.T) {
 	dbDir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dbDir)
-	t.Setenv("XUI_IN_DOCKER", "true")
-	dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", dbDir)
+	t.Setenv("UQUI_IN_DOCKER", "true")
+	dbtest.InitDB(t, filepath.Join(dbDir, "uq-ui.db"))
 	resetUpdateSlot(t)
 
 	statusPath := config.GetUpdateStatusFilePath()
@@ -502,8 +502,8 @@ func TestStartUpdateRefusesDockerImage(t *testing.T) {
 
 func TestGetUpdateInfoDockerImage(t *testing.T) {
 	dbDir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dbDir)
-	dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", dbDir)
+	dbtest.InitDB(t, filepath.Join(dbDir, "uq-ui.db"))
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -538,7 +538,7 @@ func TestGetUpdateInfoDockerImage(t *testing.T) {
 		{name: "dev_host", dev: true, dockerEnv: "", wantDock: false, wantChan: "dev", wantJSON: `"dockerImage":false`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("XUI_IN_DOCKER", tc.dockerEnv)
+			t.Setenv("UQUI_IN_DOCKER", tc.dockerEnv)
 			if err := settings.SetDevChannelEnable(tc.dev); err != nil {
 				t.Fatal(err)
 			}
@@ -569,9 +569,9 @@ func TestGetUpdateInfoDockerImage(t *testing.T) {
 
 func TestGetUpdateInfoForChannelReadsFreshMetadataAndIsolatesErrors(t *testing.T) {
 	dbDir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dbDir)
-	t.Setenv("XUI_IN_DOCKER", "true")
-	dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", dbDir)
+	t.Setenv("UQUI_IN_DOCKER", "true")
+	dbtest.InitDB(t, filepath.Join(dbDir, "uq-ui.db"))
 
 	var stableTag, devBody atomic.Value
 	stableTag.Store("v9.8.7")

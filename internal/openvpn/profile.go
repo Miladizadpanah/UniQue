@@ -24,7 +24,7 @@ const (
 
 // ExperimentalEnabled reports whether managed OpenVPN is available on this panel.
 func ExperimentalEnabled() bool {
-	value := strings.TrimSpace(os.Getenv("XUI_EXPERIMENTAL_OPENVPN"))
+	value := strings.TrimSpace(os.Getenv("UQUI_EXPERIMENTAL_OPENVPN"))
 	return value == "" || value == "1"
 }
 

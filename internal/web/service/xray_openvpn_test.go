@@ -21,17 +21,17 @@ import (
 
 	coreconf "github.com/xtls/xray-core/infra/conf"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/openvpn"
-	"github.com/mhsanaei/3x-ui/v3/internal/testxray"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/openvpn"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testxray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func TestManagedOpenVPNConfigurationRoundTripAndInvalidUpdate(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
-	t.Setenv("XUI_EXPERIMENTAL_OPENVPN", "0")
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
+	t.Setenv("UQUI_EXPERIMENTAL_OPENVPN", "0")
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ func TestManagedOpenVPNConfigurationRoundTripAndInvalidUpdate(t *testing.T) {
 		t.Fatal("gated runtime did not retain a fail-closed outbound without secrets")
 	}
 
-	t.Setenv("XUI_EXPERIMENTAL_OPENVPN", "1")
+	t.Setenv("UQUI_EXPERIMENTAL_OPENVPN", "1")
 	exported, err := (&ServerService{}).GetConfigJson()
 	if err != nil {
 		t.Fatal(err)
@@ -255,9 +255,9 @@ func saveTemplateWithOpenVPN(t *testing.T, settings openvpn.Settings, extraInbou
 }
 
 func TestManagedOpenVPNCandidateReleaseWithoutCore(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
-	t.Setenv("XUI_EXPERIMENTAL_OPENVPN", "")
-	if err := os.Unsetenv("XUI_EXPERIMENTAL_OPENVPN"); err != nil {
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
+	t.Setenv("UQUI_EXPERIMENTAL_OPENVPN", "")
+	if err := os.Unsetenv("UQUI_EXPERIMENTAL_OPENVPN"); err != nil {
 		t.Fatal(err)
 	}
 	svc := &XrayService{}
@@ -270,8 +270,8 @@ func TestManagedOpenVPNCandidateOwnershipAndPanelLifecycle(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fake core is a POSIX shell script")
 	}
-	t.Setenv("XUI_EXPERIMENTAL_OPENVPN", "")
-	if err := os.Unsetenv("XUI_EXPERIMENTAL_OPENVPN"); err != nil {
+	t.Setenv("UQUI_EXPERIMENTAL_OPENVPN", "")
+	if err := os.Unsetenv("UQUI_EXPERIMENTAL_OPENVPN"); err != nil {
 		t.Fatal(err)
 	}
 	prevTimeout := xrayStartupReadinessTimeout
@@ -443,8 +443,8 @@ func TestManagedOpenVPNCandidateOwnershipAndPanelLifecycle(t *testing.T) {
 }
 
 func TestManagedOpenVPNDowngradeProcedureCompatibility(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
-	t.Setenv("XUI_EXPERIMENTAL_OPENVPN", "0")
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
+	t.Setenv("UQUI_EXPERIMENTAL_OPENVPN", "0")
 
 	// Persist a template with enabled and disabled OpenVPN outbounds referenced by routing and a balancer.
 	disabledSettings := testOpenVPNSettings(t, 1194, "")

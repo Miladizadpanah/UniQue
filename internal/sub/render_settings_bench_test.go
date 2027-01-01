@@ -10,14 +10,14 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/op/go-logging"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
 )
 
 func BenchmarkSubscriptionRenderSettings(b *testing.B) {
 	logger.InitLogger(logging.ERROR)
-	if os.Getenv("XUI_DB_TYPE") == "postgres" {
+	if os.Getenv("UQUI_DB_TYPE") == "postgres" {
 		cleanup, err := testpg.IsolatePackage("subscription_render_bench")
 		if err != nil {
 			b.Fatal(err)

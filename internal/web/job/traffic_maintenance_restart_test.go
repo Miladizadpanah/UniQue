@@ -7,18 +7,18 @@ import (
 
 	"github.com/op/go-logging"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	xuilogger "github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	uquilogger "github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // The tick that renews a client while the core API is out of reach is the only one that knows the core
 // still lacks it: a job dropping the request left the renewed client without a connection.
 func TestNodeSyncRequestsTheRestartItsMaintenanceNeeds(t *testing.T) {
-	xuilogger.InitLogger(logging.ERROR)
+	uquilogger.InitLogger(logging.ERROR)
 	initNodeConfigSyncTestDB(t)
 	service.StartTrafficWriter()
 	t.Cleanup(service.StopTrafficWriter)

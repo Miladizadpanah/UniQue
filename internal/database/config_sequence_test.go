@@ -6,13 +6,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 // A master reads a drop of this number as a restored backup, so every config change has to raise it and
 // neither traffic nor a restart may touch it the wrong way.
 func TestConfigSequenceCountsConfigChanges(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "x-ui.db")
+	path := filepath.Join(t.TempDir(), "uq-ui.db")
 	if err := InitDB(path); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestConfigSequenceCountsConfigChanges(t *testing.T) {
 }
 
 func TestConfigMarkShowsOlderDataForGood(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "x-ui.db")
+	path := filepath.Join(t.TempDir(), "uq-ui.db")
 	open := func() {
 		t.Helper()
 		if err := InitDB(path); err != nil {

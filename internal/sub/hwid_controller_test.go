@@ -15,10 +15,10 @@ import (
 	"github.com/goccy/go-yaml"
 	"github.com/xtls/xray-core/infra/conf"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 func TestSubscriptionHwidReplacementRemovesRealNodes(t *testing.T) {
@@ -143,8 +143,8 @@ func initHwidSubRouter(t *testing.T, limit int, options ...SUBControllerOption) 
 		t.Fatalf("write subpage: %v", err)
 	}
 
-	t.Setenv("XUI_DB_FOLDER", tmp)
-	dbtest.InitDB(t, filepath.Join(tmp, "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", tmp)
+	dbtest.InitDB(t, filepath.Join(tmp, "uq-ui.db"))
 
 	const subID = "sub-hwid-route"
 	const email = "route@example.com"

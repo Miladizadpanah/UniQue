@@ -149,7 +149,7 @@ func TestConntrackSocketLookupHonorsCanceledContext(t *testing.T) {
 }
 
 func TestKernelLoopbackSNATMapping(t *testing.T) {
-	mode := os.Getenv("XUI_TEST_XRAY_LOOPBACK_SNAT")
+	mode := os.Getenv("UQUI_TEST_XRAY_LOOPBACK_SNAT")
 	var expected string
 	switch mode {
 	case "snat-address", "snat-port", "snat-nondefault-zone":
@@ -217,7 +217,7 @@ func TestKernelLoopbackSNATMapping(t *testing.T) {
 }
 
 func TestKernelDirectProofSettlesWithoutNetAdmin(t *testing.T) {
-	if os.Getenv("XUI_TEST_XRAY_LOOPBACK_SNAT") != "direct-without-net-admin" {
+	if os.Getenv("UQUI_TEST_XRAY_LOOPBACK_SNAT") != "direct-without-net-admin" {
 		t.Skip("requires the isolated fixture without CAP_NET_ADMIN")
 	}
 

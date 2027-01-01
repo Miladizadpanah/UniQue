@@ -17,9 +17,9 @@ func TestFilterPgRestoreListRemovesHostExtensions(t *testing.T) {
 3543; 0 0 COMMENT - EXTENSION pgstattuple
 4; 3079 505330 EXTENSION - hstore
 3544; 0 0 COMMENT - EXTENSION hstore
-225; 1259 505340 TABLE public clients xui
-3533; 0 505340 TABLE DATA public clients xui
-3376; 2606 505351 CONSTRAINT public clients clients_email_key xui
+225; 1259 505340 TABLE public clients uqui
+3533; 0 505340 TABLE DATA public clients uqui
+3376; 2606 505351 CONSTRAINT public clients clients_email_key uqui
 `
 	filtered, err := filterPgRestoreList([]byte(input), map[string]restoreExtension{"pg_repack": {Compatible: true}, "pgstattuple": {Compatible: true}})
 	if err != nil {
@@ -43,9 +43,9 @@ func TestFilterPgRestoreListRemovesHostExtensions(t *testing.T) {
 		"; Selected TOC Entries:",
 		"EXTENSION - hstore",
 		"COMMENT - EXTENSION hstore",
-		"225; 1259 505340 TABLE public clients xui",
-		"3533; 0 505340 TABLE DATA public clients xui",
-		"3376; 2606 505351 CONSTRAINT public clients clients_email_key xui",
+		"225; 1259 505340 TABLE public clients uqui",
+		"3533; 0 505340 TABLE DATA public clients uqui",
+		"3376; 2606 505351 CONSTRAINT public clients clients_email_key uqui",
 	} {
 		if !strings.Contains(got, required) {
 			t.Fatalf("filtered TOC dropped %q:\n%s", required, got)

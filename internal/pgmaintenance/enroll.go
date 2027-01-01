@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
 )
 
 // PrepareEnrollmentWithCoordination validates prerequisites under an already-held
@@ -22,7 +22,7 @@ func PrepareEnrollmentWithCoordination(ctx context.Context, cfg *RunnerConfig, c
 	if runtime.GOOS != "linux" || isContainerHost() {
 		return Enrollment{}, State{}, errors.New("PostgreSQL maintenance is unsupported on this host")
 	}
-	if panelDSN := os.Getenv("XUI_PG_MAINTENANCE_PANEL_DSN"); panelDSN != "" {
+	if panelDSN := os.Getenv("UQUI_PG_MAINTENANCE_PANEL_DSN"); panelDSN != "" {
 		panel, err := pgx.ParseConfig(panelDSN)
 		if err != nil || panel.Database != cfg.Database || panel.User != cfg.User || !sameHost(panel.Host, cfg.Host) || int(panel.Port) != cfg.Port {
 			return Enrollment{}, State{}, errors.New("runner DSN must match the panel's configured endpoint and owner role")
@@ -54,10 +54,10 @@ func PrepareEnrollmentWithCoordination(ctx context.Context, cfg *RunnerConfig, c
 	if reason != "" {
 		return Enrollment{}, State{}, fmt.Errorf("target verification failed: %s", reason)
 	}
-	if expected := os.Getenv("XUI_PG_MAINTENANCE_SYSTEM_IDENTIFIER"); expected != "" && expected != identity.SystemIdentifier {
+	if expected := os.Getenv("UQUI_PG_MAINTENANCE_SYSTEM_IDENTIFIER"); expected != "" && expected != identity.SystemIdentifier {
 		return Enrollment{}, State{}, errors.New("configured data directory is not the enrolled PostgreSQL cluster")
 	}
-	if expected := os.Getenv("XUI_PG_MAINTENANCE_EXPECTED_TARGET"); expected != "" &&
+	if expected := os.Getenv("UQUI_PG_MAINTENANCE_EXPECTED_TARGET"); expected != "" &&
 		expected != SetupTargetKey(identity.SystemIdentifier, identity.DatabaseOID, identity.RelationOID) {
 		return Enrollment{}, State{}, errors.New("PostgreSQL enrollment target changed since setup preflight")
 	}

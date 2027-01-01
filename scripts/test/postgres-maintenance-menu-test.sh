@@ -24,18 +24,18 @@ if bash "$REPO_ROOT/scripts/install-postgres-maintenance.sh" --status --enable-t
   fail "--status --enable-timer should fail"
 fi
 
-# 4. x-ui.sh postgresql_menu exposes option 11 and delegates cleanly after confirmation.
-grep -Fq '11.' "$REPO_ROOT/x-ui.sh" || fail "x-ui.sh missing option 11"
-grep -Fq 'Setup & Enable' "$REPO_ROOT/x-ui.sh" || fail "x-ui.sh missing Setup & Enable Automatic Maintenance label"
-grep -Fq 'pg_setup_auto_maintenance' "$REPO_ROOT/x-ui.sh" || fail "x-ui.sh missing pg_setup_auto_maintenance"
+# 4. uq-ui.sh postgresql_menu exposes option 11 and delegates cleanly after confirmation.
+grep -Fq '11.' "$REPO_ROOT/uq-ui.sh" || fail "uq-ui.sh missing option 11"
+grep -Fq 'Setup & Enable' "$REPO_ROOT/uq-ui.sh" || fail "uq-ui.sh missing Setup & Enable Automatic Maintenance label"
+grep -Fq 'pg_setup_auto_maintenance' "$REPO_ROOT/uq-ui.sh" || fail "uq-ui.sh missing pg_setup_auto_maintenance"
 
-stub_dir="$WORK/x-ui"
+stub_dir="$WORK/uq-ui"
 mkdir -p "$stub_dir/scripts"
-cat >"$stub_dir/x-ui" <<'EOF'
+cat >"$stub_dir/uq-ui" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
-chmod +x "$stub_dir/x-ui"
+chmod +x "$stub_dir/uq-ui"
 invocations="$WORK/invocations.log"
 cat >"$stub_dir/scripts/install-postgres-maintenance.sh" <<EOF
 #!/usr/bin/env bash
@@ -44,10 +44,10 @@ exit 0
 EOF
 chmod +x "$stub_dir/scripts/install-postgres-maintenance.sh"
 
-# Extract pg_setup_auto_maintenance from x-ui.sh and exercise cancel (n) vs confirm (y).
+# Extract pg_setup_auto_maintenance from uq-ui.sh and exercise cancel (n) vs confirm (y).
 func_file="$WORK/pg_setup_func.sh"
-awk '/^pg_setup_auto_maintenance\(\) \{/,/^\}/' "$REPO_ROOT/x-ui.sh" >"$func_file"
-[[ -s "$func_file" ]] || fail "could not extract pg_setup_auto_maintenance from x-ui.sh"
+awk '/^pg_setup_auto_maintenance\(\) \{/,/^\}/' "$REPO_ROOT/uq-ui.sh" >"$func_file"
+[[ -s "$func_file" ]] || fail "could not extract pg_setup_auto_maintenance from uq-ui.sh"
 
 run_menu_func() {
   local answer="$1"
@@ -57,7 +57,7 @@ run_menu_func() {
     LOGI() { printf "INFO: %s\n" "$*"; }
     LOGE() { printf "ERR: %s\n" "$*" >&2; }
     confirm() { [[ "'"$answer"'" == "y" ]]; }
-    xui_folder="'"$stub_dir"'"
+    uqui_folder="'"$stub_dir"'"
     source "'"$func_file"'"
     # Override EUID check cleanly only when test runs unprivileged.
     if [[ $EUID -ne 0 ]]; then

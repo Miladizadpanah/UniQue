@@ -13,8 +13,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -138,16 +138,16 @@ func (s *ClientService) SyncInbound(tx *gorm.DB, inboundId int, clients []model.
 // withMergeSavepoint lets a caller go on without a step of the merge that failed, once the step is undone.
 // Savepoint errors are fatal to the outer transaction, including release failures.
 func withMergeSavepoint(tx *gorm.DB, step func() error) (rejected, fatal error) {
-	if err := tx.Exec("SAVEPOINT xui_merge_step").Error; err != nil {
+	if err := tx.Exec("SAVEPOINT uqui_merge_step").Error; err != nil {
 		return nil, fmt.Errorf("savepoint for a merge step: %w", err)
 	}
 	rejected = step()
 	if rejected != nil {
-		if err := tx.Exec("ROLLBACK TO SAVEPOINT xui_merge_step").Error; err != nil {
+		if err := tx.Exec("ROLLBACK TO SAVEPOINT uqui_merge_step").Error; err != nil {
 			return nil, errors.Join(rejected, fmt.Errorf("roll back a merge step: %w", err))
 		}
 	}
-	if err := tx.Exec("RELEASE SAVEPOINT xui_merge_step").Error; err != nil {
+	if err := tx.Exec("RELEASE SAVEPOINT uqui_merge_step").Error; err != nil {
 		return nil, errors.Join(rejected, fmt.Errorf("release a merge savepoint: %w", err))
 	}
 	return rejected, nil

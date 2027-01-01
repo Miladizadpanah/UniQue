@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 func initMigrateDB(t *testing.T) {
 	t.Helper()
-	if err := InitDB(filepath.Join(t.TempDir(), "x-ui.db")); err != nil {
+	if err := InitDB(filepath.Join(t.TempDir(), "uq-ui.db")); err != nil {
 		t.Fatalf("InitDB: %v", err)
 	}
 	t.Cleanup(func() { _ = CloseDB() })
@@ -121,7 +121,7 @@ func TestBackfillEmptyHostGroupIds_RepairsLegacyRows(t *testing.T) {
 // verify_peer_cert_by_name began as a boolean; AutoMigrate's cast to text turned it
 // into the cert name "0"/"1", which xray clients then fail to verify against.
 func TestMigrate_LegacyBooleanVerifyPeerCertByNameIsBlanked(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "x-ui.db")
+	dbPath := filepath.Join(t.TempDir(), "uq-ui.db")
 	if err := InitDB(dbPath); err != nil {
 		t.Fatalf("InitDB: %v", err)
 	}
@@ -176,8 +176,8 @@ func TestMigrate_LegacyBooleanVerifyPeerCertByNameIsBlanked(t *testing.T) {
 // Postgres casts the boolean column with USING col::text whenever the hosts table
 // also lacks a newer column, the shape every boolean-era table had.
 func TestMigrate_LegacyBooleanVerifyPeerCertByNameIsBlanked_Postgres(t *testing.T) {
-	if strings.TrimSpace(os.Getenv("XUI_DB_DSN")) == "" || os.Getenv("XUI_DB_TYPE") != "postgres" {
-		t.Skip("set XUI_DB_TYPE=postgres and XUI_DB_DSN to run the postgres migration test")
+	if strings.TrimSpace(os.Getenv("UQUI_DB_DSN")) == "" || os.Getenv("UQUI_DB_TYPE") != "postgres" {
+		t.Skip("set UQUI_DB_TYPE=postgres and UQUI_DB_DSN to run the postgres migration test")
 	}
 	if err := InitDB(""); err != nil {
 		t.Fatalf("InitDB: %v", err)
@@ -274,8 +274,8 @@ func TestMigrate_KeepsExternalProxyIntact(t *testing.T) {
 
 // #5 — same against a real Postgres DSN (sequence resync); skips without a DSN.
 func TestMigrate_Postgres(t *testing.T) {
-	if strings.TrimSpace(os.Getenv("XUI_DB_DSN")) == "" || os.Getenv("XUI_DB_TYPE") != "postgres" {
-		t.Skip("set XUI_DB_TYPE=postgres and XUI_DB_DSN to run the postgres migration test")
+	if strings.TrimSpace(os.Getenv("UQUI_DB_DSN")) == "" || os.Getenv("UQUI_DB_TYPE") != "postgres" {
+		t.Skip("set UQUI_DB_TYPE=postgres and UQUI_DB_DSN to run the postgres migration test")
 	}
 	if err := InitDB(""); err != nil {
 		t.Fatalf("InitDB: %v", err)
@@ -471,7 +471,7 @@ func TestMigrateMtprotoCustomShareAddrWithUnusableSameAddressHost(t *testing.T) 
 // Mihomo X25519 was stored but ignored before it started dropping ML-KEM; a row
 // switched on back then must not change its subscription output on upgrade.
 func TestMigrate_PreexistingMihomoX25519IsResetOnce(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "x-ui.db")
+	dbPath := filepath.Join(t.TempDir(), "uq-ui.db")
 	if err := InitDB(dbPath); err != nil {
 		t.Fatalf("InitDB: %v", err)
 	}

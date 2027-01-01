@@ -61,7 +61,7 @@ func TestParseAccessLogFields(t *testing.T) {
 func writeAccessLog(t *testing.T, n int, line func(i int) string) {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
 	accessLog := filepath.Join(dir, "access.log")
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), fmt.Appendf(nil, `{"log":{"access":%q}}`, accessLog), 0o600); err != nil {
 		t.Fatal(err)
@@ -154,7 +154,7 @@ func TestGetXrayLogsMemoryDoesNotGrowWithTheFile(t *testing.T) {
 // One proxied request with a URL past 64 KiB stopped the scanner and blanked the whole view.
 func TestGetXrayLogsSurvivesOverlongLine(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
 	accessLog := filepath.Join(dir, "access.log")
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"log":{"access":"`+filepath.ToSlash(accessLog)+`"}}`), 0o600); err != nil {
 		t.Fatal(err)

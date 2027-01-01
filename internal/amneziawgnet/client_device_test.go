@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/amneziawg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/amneziawg"
 
-	wgutil "github.com/mhsanaei/3x-ui/v3/internal/util/wireguard"
+	wgutil "github.com/Miladizadpanah/UniQue/v3/internal/util/wireguard"
 )
 
 // clientDeviceTestInstance builds a minimal valid client instance with one

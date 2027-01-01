@@ -1,9 +1,9 @@
-# 3x-ui — Architecture & Code Map
+# uq-ui — Architecture & Code Map
 
 > Navigation map for contributors and AI coding agents (referenced from `CLAUDE.md`).
 > Goal: jump to the right file in one hop instead of grepping the whole tree.
 > Tracks the `main` branch — paths reflect the latest changes, so verify against the live
-> tree rather than a pinned release (Go module `github.com/mhsanaei/3x-ui/v3`).
+> tree rather than a pinned release (Go module `github.com/Miladizadpanah/UniQue/v3`).
 >
 > **How to use this file:** read "Mental model" + "Request lifecycle" first, then
 > use the **Symptom → File index** to locate work. Respect the **Layering rules**
@@ -13,7 +13,7 @@
 
 ## 1. Mental model (the 30-second version)
 
-3x-ui is a **web control panel for [Xray-core](https://github.com/XTLS/Xray-core)**. The Go
+uq-ui is a **web control panel for [Xray-core](https://github.com/XTLS/Xray-core)**. The Go
 backend is the source of truth: it stores inbounds/clients/settings in a DB, renders an
 Xray JSON config from that state, supervises the Xray child process, and exposes a REST +
 WebSocket API. A React SPA (built by Vite, embedded into the Go binary) is the UI. A second,
@@ -22,7 +22,7 @@ separate HTTP server serves **subscription links** to end users.
 The panel supervises **managed child processes**: Xray-core itself and — when MTProto
 inbounds exist — a dedicated child proxy binary:
 
-- **`mtg-multi` for MTProto inbounds** (`github.com/mhsanaei/mtg-multi`, a multi-secret fork
+- **`mtg-multi` for MTProto inbounds** (`github.com/Miladizadpanah/mtg-multi`, a multi-secret fork
   built from source; `internal/mtproto/`): One process per inbound serves every attached
   client's FakeTLS secret through the fork's `[secrets]` section, plus optional per-client
   sponsored-channel ad-tags via `[secret-ad-tags]`. A client or ad-tag edit is hot-applied via
@@ -48,7 +48,7 @@ Two key ideas that explain most of the complexity:
 1. **The DB → Xray config pipeline.** Inbounds/clients live in the DB. On every change the
    backend regenerates the Xray config and applies it — preferring a _hot diff_ (live gRPC
    API mutation) over a full process restart. See §5.1.
-2. **The Runtime abstraction (multi-node).** A panel can manage remote "nodes" (other 3x-ui
+2. **The Runtime abstraction (multi-node).** A panel can manage remote "nodes" (other uq-ui
    instances). Every state-changing inbound/client operation is dispatched through a
    `runtime.Runtime` interface that is either **`Local`** (this box's Xray gRPC API) or
    **`Remote`** (HTTPS call to a child node, with `verify`/`skip`/`pin`/`mtls` TLS modes).
@@ -61,7 +61,7 @@ Two key ideas that explain most of the complexity:
 **Backend (Go 1.27):**
 
 - Web framework: **Gin** (`gin-gonic/gin`) + sessions (cookie store), gzip.
-- ORM: **GORM** with **SQLite** (default) or **PostgreSQL** (`XUI_DB_TYPE=postgres`).
+- ORM: **GORM** with **SQLite** (default) or **PostgreSQL** (`UQUI_DB_TYPE=postgres`).
 - Scheduler: **robfig/cron/v3** (seconds-precision) for all background jobs.
 - Xray: **xtls/xray-core** vendored as a library; the panel talks to the running core over
   its **gRPC API** and also shells out to manage the process.
@@ -92,7 +92,7 @@ Browser (React, fetch)
   → POST {basePath}/panel/api/...
     → Gin engine (internal/web/web.go: initRouter)
       → middleware chain: SecurityHeaders → MaxBodyBytes (10 MiB; importDB exempt)
-                          → [DomainValidator, if webDomain set] → gzip → sessions("3x-ui")
+                          → [DomainValidator, if webDomain set] → gzip → sessions("uq-ui")
                           → base-path/cache-control context → Localizer
                           → API routes add: ConfigEnvelope (zstd + SHA-256) → CSRF
         → Controller (internal/web/controller/*.go)   // HTTP concerns only: bind, validate, respond
@@ -127,14 +127,14 @@ node heartbeat every 5s, periodic traffic resets (hourly/daily/weekly/monthly). 
 ## 4. Directory map (what lives where)
 
 ```
-3x-ui/
+uq-ui/
 ├── main.go                     # Entry point: CLI (run / migrate / migrate-db / setting / cert),
 │                               #   bootstrap, signal handling, restart loop
 ├── go.mod / go.sum             # Go deps (module path ends in /v3)
 │
 ├── internal/                   # ALL backend Go code (private packages)
 │   ├── config/                 # Env-var config: paths, DB kind/DSN, log level, version
-│   │                           #   Every XUI_* env var is read here (config.go)
+│   │                           #   Every UQUI_* env var is read here (config.go)
 │   ├── database/
 │   │   ├── db.go               # InitDB: connect, AutoMigrate, seeders (~1.4k lines). DB hotspot.
 │   │   ├── migrate_data.go     # Data migrations (seeders/normalizers beyond AutoMigrate)
@@ -147,7 +147,7 @@ node heartbeat every 5s, periodic traffic resets (hourly/daily/weekly/monthly). 
 │   ├── eventbus/               # In-process pub/sub (buffered channel): outbound.down|up,
 │   │                           #   xray.crash, node.down|up, cpu.high, memory.high, login.attempt,
 │   │                           #   client.traffic.high, sub.leak.detected
-│   ├── tunnelmonitor/          # Optional tunnel health probe (XUI_TUNNEL_HEALTH_* env vars):
+│   ├── tunnelmonitor/          # Optional tunnel health probe (UQUI_TUNNEL_HEALTH_* env vars):
 │   │                           #   HTTP probe (default Cloudflare trace); repeated failures
 │   │                           #   trigger an Xray restart hook. Independent of panel settings.
 │   ├── xray/                   # Xray-core integration (the proxy engine wrapper)
@@ -292,8 +292,8 @@ node heartbeat every 5s, periodic traffic resets (hourly/daily/weekly/monthly). 
 ├── media/                    # README images
 │
 ├── Dockerfile / docker-compose.yml / DockerEntrypoint.sh / DockerInit.sh   # Container build/run
-├── install.sh / update.sh / x-ui.sh                        # VPS install + management CLI
-├── x-ui.service.*  / x-ui.rc                               # systemd units (debian/rhel/arch) + rc script
+├── install.sh / update.sh / uq-ui.sh                        # VPS install + management CLI
+├── uq-ui.service.*  / uq-ui.rc                               # systemd units (debian/rhel/arch) + rc script
 ├── windows_files/                                          # Windows service support
 └── .github/workflows/        # CI: ci.yml, docker.yml, release.yml,
                               #     mutation.yml, cleanup_caches.yml, claude-pr-review.yml,
@@ -332,7 +332,7 @@ the stored traffic, lifecycle and last-online fields.
 
 ### 5.2 Runtime abstraction — Local vs Remote (multi-node) ⭐ most important
 
-A "node" (`model.Node`) is another 3x-ui instance this panel controls. Every state-changing
+A "node" (`model.Node`) is another uq-ui instance this panel controls. Every state-changing
 inbound/client operation goes through the `runtime.Runtime` interface so the _same service
 code_ works whether the target is the local Xray or a remote node.
 
@@ -526,7 +526,7 @@ All registered in `web.go` → `startTask()`. Each is a struct with a `Run()` me
 To change _when_ something runs, edit `startTask()`. To change _what_ it does, edit the job file.
 
 The optional automatic `public.clients` compaction runner is not an in-panel cron
-job. It ships as the one-shot `x-ui pg-maint` CLI mode plus a fixed one-minute
+job. It ships as the one-shot `uq-ui pg-maint` CLI mode plus a fixed one-minute
 systemd timer (`deploy/postgres-maintenance/`), explicitly installed by
 `scripts/install-postgres-maintenance.sh`; see the PostgreSQL reference for its
 protected state directory, advisory locks and recovery protocol.
@@ -578,7 +578,7 @@ outbound (`health_pace.go`): one of each kind a minute, and the state that lasts
 ### 5.8 Tunnel health monitor
 
 `internal/tunnelmonitor/` is an optional watchdog configured **only via env vars**
-(`XUI_TUNNEL_HEALTH_*`, read in `internal/config/`), deliberately independent of panel
+(`UQUI_TUNNEL_HEALTH_*`, read in `internal/config/`), deliberately independent of panel
 settings so it can be enabled from a systemd `EnvironmentFile` even when the panel is
 unreachable. It periodically probes an HTTP URL (default: Cloudflare trace endpoint) through
 the tunnel; after N successive failures (default 3) it fires a recovery callback wired to an
@@ -649,7 +649,7 @@ for AutoMigrate in `internal/database/db.go`.
 | **Discord bot** commands & reports                                                | `service/discord/`                                                           | `job/discord_notify_job.go`                                                                         |
 | **Email notifications**                                                           | `service/email/`                                                             | `internal/eventbus/` (consumers)                                                                    |
 | **CPU / memory alerts** not firing                                                | `job/check_cpu_usage.go`, `job/check_memory_usage.go`                        | `internal/eventbus/`, notifier settings in `service/setting.go`                                     |
-| Xray auto-restart on **dead tunnel**                                              | `internal/tunnelmonitor/`                                                    | `XUI_TUNNEL_HEALTH_*` in `internal/config/`                                                         |
+| Xray auto-restart on **dead tunnel**                                              | `internal/tunnelmonitor/`                                                    | `UQUI_TUNNEL_HEALTH_*` in `internal/config/`                                                         |
 | **WARP / Nord / PIA** outbound integration                                        | `service/integration/warp.go` / `nord.go` / `pia.go`                         | `internal/pia/`, `frontend/src/pages/xray/overrides/`                                               |
 | **MTProto** proxy issues                                                          | `internal/mtproto/manager.go`, `mtproto/process*.go`                         | `job/mtproto_job.go`                                                                                |
 | **DB migration** / new column                                                     | `internal/database/db.go` (AutoMigrate list), `migrate_data.go`              | `model/model.go`                                                                                    |
@@ -754,9 +754,9 @@ them with a comment starting `@claude review` on a PR or `@claude analyze` on an
 
 ## 10. Gotchas & conventions
 
-- **Module path is `.../v3`.** Internal imports use `github.com/mhsanaei/3x-ui/v3/internal/...`.
-- **SQLite vs Postgres.** Default is SQLite at `{XUI_DB_FOLDER}/x-ui.db`. Postgres via
-  `XUI_DB_TYPE=postgres` + `XUI_DB_DSN`. Some SQL paths are dialect-aware (`database/dialect.go`);
+- **Module path is `.../v3`.** Internal imports use `github.com/Miladizadpanah/UniQue/v3/internal/...`.
+- **SQLite vs Postgres.** Default is SQLite at `{UQUI_DB_FOLDER}/uq-ui.db`. Postgres via
+  `UQUI_DB_TYPE=postgres` + `UQUI_DB_DSN`. Some SQL paths are dialect-aware (`database/dialect.go`);
   test both when touching raw queries (there are `*_scale_postgres_test.go` suites).
 - **`Inbound.Settings` / `StreamSettings` / `Sniffing` are raw JSON strings**, not structured
   columns. Parsing/validation happens in services and the `xray` package, not in GORM.

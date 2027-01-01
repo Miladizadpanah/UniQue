@@ -6,13 +6,13 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 // v3.10.0 could store a routing script. Every save of the Xray template is refused while one is there,
 // and the form no longer has the field that cleared it.
 func TestSeedersRemoveStoredRoutingScript(t *testing.T) {
-	if err := InitDB(filepath.Join(t.TempDir(), "x-ui.db")); err != nil {
+	if err := InitDB(filepath.Join(t.TempDir(), "uq-ui.db")); err != nil {
 		t.Fatalf("init db: %v", err)
 	}
 	t.Cleanup(func() { _ = CloseDB() })

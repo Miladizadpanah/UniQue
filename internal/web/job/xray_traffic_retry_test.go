@@ -25,18 +25,18 @@ import (
 	"google.golang.org/grpc/status"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/inboundmove"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
-	"github.com/mhsanaei/3x-ui/v3/internal/testport"
-	"github.com/mhsanaei/3x-ui/v3/internal/testxray"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/global"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/websocket"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/inboundmove"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testport"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testxray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/json_util"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/global"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/websocket"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 type trafficRetryStats struct {
@@ -180,7 +180,7 @@ type trafficRetryWebServer struct {
 func (s trafficRetryWebServer) GetWSHub() any { return s.hub }
 
 func TestXrayTrafficRunFinishesCommittedSampleWhileStopped(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	db := database.GetDB()
 	client := xray.ClientTraffic{Email: "offline@example.test", Enable: true, Total: 10}
 	if err := db.Create(&client).Error; err != nil {
@@ -282,7 +282,7 @@ func TestXrayTrafficRunFinishesCommittedSampleWhileStopped(t *testing.T) {
 }
 
 func TestXrayTrafficPollRetriesRolledBackSamplePostgres(t *testing.T) {
-	if os.Getenv("XUI_DB_TYPE") != "postgres" || os.Getenv("XUI_DB_DSN") == "" {
+	if os.Getenv("UQUI_DB_TYPE") != "postgres" || os.Getenv("UQUI_DB_DSN") == "" {
 		t.Skip("requires a disposable PostgreSQL database")
 	}
 	cleanup, err := testpg.IsolatePackage("xray_traffic_retry")
@@ -296,8 +296,8 @@ func TestXrayTrafficPollRetriesRolledBackSamplePostgres(t *testing.T) {
 func testXrayTrafficPollRetriesRolledBackSample(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dir)
-	dbtest.InitDB(t, filepath.Join(dir, "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", dir)
+	dbtest.InitDB(t, filepath.Join(dir, "uq-ui.db"))
 	db := database.GetDB()
 	ib := model.Inbound{Tag: "retry-in", Protocol: model.VLESS, Enable: true, Settings: "{}"}
 	if err := db.Create(&ib).Error; err != nil {
@@ -429,10 +429,10 @@ func TestXrayTrafficRetryDoesNotPublishOnlineStateAcrossCoreReplacement(t *testi
 	}
 	t.Cleanup(cleanup)
 	dir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dir)
-	t.Setenv("XUI_BIN_FOLDER", dir)
-	t.Setenv("XUI_LOG_FOLDER", dir)
-	dbtest.InitDB(t, filepath.Join(dir, "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_LOG_FOLDER", dir)
+	dbtest.InitDB(t, filepath.Join(dir, "uq-ui.db"))
 	db := database.GetDB()
 	inbound := model.Inbound{Tag: "old-core", Protocol: model.VLESS, Enable: true, Settings: "{}"}
 	if err := db.Create(&inbound).Error; err != nil {
@@ -497,10 +497,10 @@ func TestXrayTrafficRunPublishesPresenceBeforeBumpClientsLastOnline(t *testing.T
 		t.Skip("uses a shell stub for the managed process")
 	}
 	dir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dir)
-	t.Setenv("XUI_BIN_FOLDER", dir)
-	t.Setenv("XUI_LOG_FOLDER", dir)
-	dbtest.InitDB(t, filepath.Join(dir, "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_LOG_FOLDER", dir)
+	dbtest.InitDB(t, filepath.Join(dir, "uq-ui.db"))
 	db := database.GetDB()
 	inbound := model.Inbound{Tag: "retry-in", Protocol: model.VLESS, Enable: true, Settings: "{}"}
 	if err := db.Create(&inbound).Error; err != nil {
@@ -607,8 +607,8 @@ func freeJobLoopbackPort(t *testing.T) int {
 func startTrafficRetryCoreFixture(t *testing.T, backendPort int, name string) (*xray.Process, int) {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", dir)
-	t.Setenv("XUI_LOG_FOLDER", dir)
+	t.Setenv("UQUI_BIN_FOLDER", dir)
+	t.Setenv("UQUI_LOG_FOLDER", dir)
 	t.Setenv("TESTXRAY_API_FORWARD_ADDR", net.JoinHostPort("127.0.0.1", strconv.Itoa(backendPort)))
 	if err := os.WriteFile(xray.GetBinaryPath(), []byte(testxray.CoreScript("26.10.21", true)), 0o755); err != nil {
 		t.Fatal(err)
@@ -647,8 +647,8 @@ func TestXrayTrafficRetryPreservesOriginalSampleAgeAndSeparatesSignals(t *testin
 	setup := func(t *testing.T) (*gorm.DB, *trafficRetryStats, *xray.Process, *XrayTrafficJob, *time.Time, int) {
 		t.Helper()
 		dir := t.TempDir()
-		t.Setenv("XUI_DB_FOLDER", dir)
-		dbtest.InitDB(t, filepath.Join(dir, "x-ui.db"))
+		t.Setenv("UQUI_DB_FOLDER", dir)
+		dbtest.InitDB(t, filepath.Join(dir, "uq-ui.db"))
 		db := database.GetDB()
 		ib := model.Inbound{Tag: "retry-in", Protocol: model.VLESS, Enable: true, Settings: "{}"}
 		if err := db.Create(&ib).Error; err != nil {
@@ -923,8 +923,8 @@ func TestXrayTrafficPresenceRequiresCompleteLocalFamilies(t *testing.T) {
 	setup := func(t *testing.T) (*gorm.DB, *trafficRetryStats, *xray.Process, *XrayTrafficJob, *time.Time) {
 		t.Helper()
 		dir := t.TempDir()
-		t.Setenv("XUI_DB_FOLDER", dir)
-		dbtest.InitDB(t, filepath.Join(dir, "x-ui.db"))
+		t.Setenv("UQUI_DB_FOLDER", dir)
+		dbtest.InitDB(t, filepath.Join(dir, "uq-ui.db"))
 		db := database.GetDB()
 		ib := model.Inbound{Tag: "retry-in", Protocol: model.VLESS, Enable: true, Settings: "{}"}
 		if err := db.Create(&ib).Error; err != nil {
@@ -1105,8 +1105,8 @@ func TestXrayTrafficCommitFailedPublishesPositiveConnectionsWithoutCertifyingCov
 	setup := func(t *testing.T) (*gorm.DB, *trafficRetryStats, *xray.Process, int, *XrayTrafficJob, *time.Time) {
 		t.Helper()
 		dir := t.TempDir()
-		t.Setenv("XUI_DB_FOLDER", dir)
-		dbtest.InitDB(t, filepath.Join(dir, "x-ui.db"))
+		t.Setenv("UQUI_DB_FOLDER", dir)
+		dbtest.InitDB(t, filepath.Join(dir, "uq-ui.db"))
 		db := database.GetDB()
 		ib := model.Inbound{Tag: "retry-in", Protocol: model.VLESS, Enable: true, Settings: "{}"}
 		if err := db.Create(&ib).Error; err != nil {
@@ -1232,8 +1232,8 @@ func TestXrayTrafficIdleLastOnlineBumpCoalescesAndBoundsTimeout(t *testing.T) {
 	setup := func(t *testing.T) (*gorm.DB, *trafficRetryStats, *xray.Process, *XrayTrafficJob, *time.Time) {
 		t.Helper()
 		dir := t.TempDir()
-		t.Setenv("XUI_DB_FOLDER", dir)
-		dbtest.InitDB(t, filepath.Join(dir, "x-ui.db"))
+		t.Setenv("UQUI_DB_FOLDER", dir)
+		dbtest.InitDB(t, filepath.Join(dir, "uq-ui.db"))
 		db := database.GetDB()
 		ib := model.Inbound{Tag: "retry-in", Protocol: model.VLESS, Enable: true, Settings: "{}"}
 		if err := db.Create(&ib).Error; err != nil {
@@ -1373,7 +1373,7 @@ func TestXrayTrafficDueIdleLastOnlineAndBoundedBumpContext(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dir)
+	t.Setenv("UQUI_DB_FOLDER", dir)
 	dbtest.InitDB(t, filepath.Join(dir, "bump-timeout.db"))
 	db := database.GetDB()
 	if err := db.Create(&xray.ClientTraffic{InboundId: 1, Email: "idle@timeout", Enable: true}).Error; err != nil {
@@ -1415,8 +1415,8 @@ func TestXrayTrafficZeroDeltaObservedDelayedStartWithWebhookDisabled(t *testing.
 	}
 
 	dir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dir)
-	dbtest.InitDB(t, filepath.Join(dir, "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", dir)
+	dbtest.InitDB(t, filepath.Join(dir, "uq-ui.db"))
 	db := database.GetDB()
 
 	const sevenDays = int64(7 * 86400000)
@@ -1481,8 +1481,8 @@ func TestXrayTrafficExternalInformKeepsIdleRosterAndPeriodicPosts(t *testing.T) 
 	setup := func(t *testing.T) (*gorm.DB, *trafficRetryStats, *XrayTrafficJob, *time.Time, chan webhookPayload) {
 		t.Helper()
 		dir := t.TempDir()
-		t.Setenv("XUI_DB_FOLDER", dir)
-		dbtest.InitDB(t, filepath.Join(dir, "x-ui.db"))
+		t.Setenv("UQUI_DB_FOLDER", dir)
+		dbtest.InitDB(t, filepath.Join(dir, "uq-ui.db"))
 		db := database.GetDB()
 		ib := model.Inbound{Tag: "retry-in", Protocol: model.VLESS, Enable: true, Settings: "{}"}
 		if err := db.Create(&ib).Error; err != nil {
@@ -1701,7 +1701,7 @@ func TestXrayTrafficExternalInformKeepsIdleRosterAndPeriodicPosts(t *testing.T) 
 // Malformed persisted settings on a linked inbound must not permanently pin j.pending
 // in XrayTrafficJob and stall subsequent healthy traffic samples (#7802).
 func TestXrayTrafficPollerAdvancesPastMalformedLinkedSettings(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	db := database.GetDB()
 	const duration = int64(-86400000)
 

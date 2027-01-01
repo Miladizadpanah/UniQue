@@ -7,8 +7,8 @@ import (
 )
 
 func TestClientIpSyncPostgres(t *testing.T) {
-	if os.Getenv("XUI_DB_TYPE") != "postgres" || strings.TrimSpace(os.Getenv("XUI_DB_DSN")) == "" {
-		t.Skip("set XUI_DB_TYPE=postgres and XUI_DB_DSN to run PostgreSQL IP sync regressions")
+	if os.Getenv("UQUI_DB_TYPE") != "postgres" || strings.TrimSpace(os.Getenv("UQUI_DB_DSN")) == "" {
+		t.Skip("set UQUI_DB_TYPE=postgres and UQUI_DB_DSN to run PostgreSQL IP sync regressions")
 	}
 	for _, tc := range []struct {
 		name string

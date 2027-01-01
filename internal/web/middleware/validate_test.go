@@ -9,7 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/web/entity"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/entity"
 )
 
 type sampleBody struct {

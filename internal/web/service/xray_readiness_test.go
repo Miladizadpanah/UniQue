@@ -20,10 +20,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testxray"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testxray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func TestXrayReadinessProbeReasonKeepsCurrentEvidence(t *testing.T) {
@@ -62,8 +62,8 @@ func setupStageBReadinessFixture(t *testing.T, script string) (*XrayService, int
 	setupConflictDB(t)
 	resetXrayAdmissionGlobals(t)
 	binDir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", binDir)
-	t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+	t.Setenv("UQUI_BIN_FOLDER", binDir)
+	t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 	if err := (&SettingService{}).saveSetting("xrayTemplateConfig", minimalValidXrayTemplate); err != nil {
 		t.Fatal(err)
 	}
@@ -615,9 +615,9 @@ func TestExpectedXrayListenersPinnedCoreSemantics(t *testing.T) {
 		InboundConfigs: []xray.InboundConfig{
 			{Tag: "xhttp-h3", Port: 20443, Protocol: "vless", StreamSettings: []byte(`{"network":"xhttp","security":"tls","tlsSettings":{"alpn":["h3"]}}`)},
 			{Tag: "xhttp-h2h3", Port: 20444, Protocol: "vless", StreamSettings: []byte(`{"network":"xhttp","security":"tls","tlsSettings":{"alpn":["h3","h2"]}}`)},
-			{Tag: "unix-perm", Listen: []byte(`"/dev/shm/xui.sock,0666"`), Protocol: "vless"},
-			{Tag: "unix-abs", Listen: []byte(`"@xui-abs"`), Protocol: "vless"},
-			{Tag: "unix-pad", Listen: []byte(`"@@xui-pad"`), Protocol: "vless"},
+			{Tag: "unix-perm", Listen: []byte(`"/dev/shm/uqui.sock,0666"`), Protocol: "vless"},
+			{Tag: "unix-abs", Listen: []byte(`"@uqui-abs"`), Protocol: "vless"},
+			{Tag: "unix-pad", Listen: []byte(`"@@uqui-pad"`), Protocol: "vless"},
 			{Tag: "socks-udp", Port: 20445, Protocol: "socks", Settings: []byte(`{"auth":"noauth","udp":true}`)},
 			{Tag: "tun-nonlisten", Port: 20446, Protocol: "tun"},
 			{Tag: "xdrive-nonlisten", Listen: []byte(`"127.0.0.1"`), Port: 23889, Protocol: "vless", StreamSettings: []byte(`{"network":"xdrive","security":"none"}`)},
@@ -656,9 +656,9 @@ func TestExpectedXrayListenersPinnedCoreSemantics(t *testing.T) {
 		t.Fatalf("socks-udp transports = (tcp=%v, udp=%v), want (true, false)", socks.tcp, socks.udp)
 	}
 	owned := []xray.OwnedSocket{
-		{Network: "unix", UnixPath: "/dev/shm/xui.sock", Listening: true},
-		{Network: "unix", UnixPath: "@xui-abs", Listening: true},
-		{Network: "unix", UnixPath: "@xui-pad" + strings.Repeat("@", 99), Listening: true},
+		{Network: "unix", UnixPath: "/dev/shm/uqui.sock", Listening: true},
+		{Network: "unix", UnixPath: "@uqui-abs", Listening: true},
+		{Network: "unix", UnixPath: "@uqui-pad" + strings.Repeat("@", 99), Listening: true},
 	}
 	for _, tag := range []string{"unix-perm", "unix-abs", "unix-pad"} {
 		if !hasOwnedUnixListener(owned, byTag[tag]) {

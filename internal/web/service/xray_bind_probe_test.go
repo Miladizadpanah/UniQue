@@ -10,13 +10,13 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 const (
-	unavailableCongestionStream = `{"network":"tcp","sockopt":{"v6only":true,"tcpCongestion":"xui-no-such-congestion"}}`
+	unavailableCongestionStream = `{"network":"tcp","sockopt":{"v6only":true,"tcpCongestion":"uqui-no-such-congestion"}}`
 	unavailableUDPOptionStream  = `{"network":"kcp","sockopt":{"v6only":true,"customSockopt":[{"network":"udp","level":"9999","opt":"9999","type":"int","value":"1"}]}}`
 )
 
@@ -565,7 +565,7 @@ func TestUnbindableSocketsJudgesTheFamiliesReallyHeld(t *testing.T) {
 	}
 	const (
 		applied = `"V6Only":true`
-		lost    = `"V6Only":true,"tcpCongestion":"xui-no-such-congestion"`
+		lost    = `"V6Only":true,"tcpCongestion":"uqui-no-such-congestion"`
 	)
 	for _, tc := range []struct{ name, running, wanted, refusal string }{
 		{"loses v6only with nobody on IPv4", inbound("::", free, applied), inbound("::", free, lost), ""},

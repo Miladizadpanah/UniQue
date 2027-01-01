@@ -14,13 +14,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testxray"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/global"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/middleware"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testxray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/global"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/middleware"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 
 	"github.com/gin-gonic/gin"
 )
@@ -31,7 +31,7 @@ func TestImportDBSchedulesPanelRestart(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stub xray binary is a shell script")
 	}
-	uploadPath := filepath.Join(t.TempDir(), "x-ui.db")
+	uploadPath := filepath.Join(t.TempDir(), "uq-ui.db")
 	if err := database.InitDB(uploadPath); err != nil {
 		t.Fatalf("InitDB(upload): %v", err)
 	}
@@ -56,8 +56,8 @@ func TestImportDBSchedulesPanelRestart(t *testing.T) {
 
 	newHostTestDB(t)
 	binDir := t.TempDir()
-	t.Setenv("XUI_BIN_FOLDER", binDir)
-	t.Setenv("XUI_LOG_FOLDER", t.TempDir())
+	t.Setenv("UQUI_BIN_FOLDER", binDir)
+	t.Setenv("UQUI_LOG_FOLDER", t.TempDir())
 	restoreCore := service.SetXrayProcessForTest(nil)
 	t.Cleanup(func() {
 		if process := service.XrayProcess(); process != nil {
@@ -80,7 +80,7 @@ func TestImportDBSchedulesPanelRestart(t *testing.T) {
 
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
-	part, err := mw.CreateFormFile("db", "x-ui.db")
+	part, err := mw.CreateFormFile("db", "uq-ui.db")
 	if err != nil {
 		t.Fatalf("CreateFormFile: %v", err)
 	}

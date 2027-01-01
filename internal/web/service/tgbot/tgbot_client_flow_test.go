@@ -19,11 +19,11 @@ import (
 	"github.com/mymmrac/telego"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/sub"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/sub"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 const (
@@ -35,7 +35,7 @@ const (
 func newFlowWizard(t *testing.T) (*Tgbot, func() []apiCall) {
 	t.Helper()
 	localizeWithRealBundle(t)
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	tb, calls := newScreenTgbot(t, false)
 	setTestAdmins(t, 1)
 	origRunning := isRunning

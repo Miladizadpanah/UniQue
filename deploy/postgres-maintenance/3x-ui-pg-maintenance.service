@@ -1,17 +1,17 @@
 [Unit]
-Description=3x-ui PostgreSQL clients one-shot maintenance
+Description=uq-ui PostgreSQL clients one-shot maintenance
 After=postgresql.service
 Wants=postgresql.service
-ConditionPathExists=/etc/3x-ui/postgres-maintenance/enrollment.json
-ConditionPathExists=!/etc/3x-ui/postgres-maintenance/publication.in_progress
+ConditionPathExists=/etc/uq-ui/postgres-maintenance/enrollment.json
+ConditionPathExists=!/etc/uq-ui/postgres-maintenance/publication.in_progress
 
 [Service]
 Type=oneshot
-User=xui-pg-maintenance
-Group=xui-pg-maintenance
-EnvironmentFile=/etc/3x-ui/postgres-maintenance/runner.env
+User=uqui-pg-maintenance
+Group=uqui-pg-maintenance
+EnvironmentFile=/etc/uq-ui/postgres-maintenance/runner.env
 WorkingDirectory=/
-ExecStart=/usr/local/libexec/3x-ui-pg-maintenance pg-maint
+ExecStart=/usr/local/libexec/uq-ui-pg-maintenance pg-maint
 TimeoutStartSec=35min
 TimeoutStopSec=2min
 KillMode=mixed
@@ -35,7 +35,7 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-ReadWritePaths=/etc/3x-ui/postgres-maintenance
+ReadWritePaths=/etc/uq-ui/postgres-maintenance
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM

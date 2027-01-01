@@ -15,12 +15,12 @@ import (
 	"github.com/gin-contrib/sessions/cookie"
 	"github.com/gin-gonic/gin"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/crypto"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/middleware"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/session"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/crypto"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/middleware"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/session"
 )
 
 // newAPIAuthTestEngine builds a gin engine that mirrors the production auth
@@ -33,11 +33,11 @@ func newAPIAuthTestEngine(t *testing.T) (*gin.Engine, *APIController) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	dbDir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dbDir)
-	dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", dbDir)
+	dbtest.InitDB(t, filepath.Join(dbDir, "uq-ui.db"))
 	engine := gin.New()
 	store := cookie.NewStore([]byte("api-auth-test-secret"))
-	engine.Use(sessions.Sessions("3x-ui", store))
+	engine.Use(sessions.Sessions("uq-ui", store))
 
 	a := &APIController{}
 
@@ -193,7 +193,7 @@ func TestManagedOpenVPNConfigurationAndReconnectRequireAdmin(t *testing.T) {
 }
 
 func TestOpenVPNPreflightRequiresCSRFAndRedactsInput(t *testing.T) {
-	t.Setenv("XUI_EXPERIMENTAL_OPENVPN", "")
+	t.Setenv("UQUI_EXPERIMENTAL_OPENVPN", "")
 	engine, auth := newAPIAuthTestEngine(t)
 	api := engine.Group("/panel/api", auth.checkAPIAuth, auth.enforceTokenScope, middleware.CSRFMiddleware(getRemoteIp))
 	NewXraySettingController(api)
@@ -242,7 +242,7 @@ func TestOpenVPNPreflightRequiresCSRFAndRedactsInput(t *testing.T) {
 			t.Fatal("preflight accepted invalid encoding or oversized request")
 		}
 	}
-	t.Setenv("XUI_EXPERIMENTAL_OPENVPN", "0")
+	t.Setenv("UQUI_EXPERIMENTAL_OPENVPN", "0")
 	if got := check(draft, true).Body.String(); !strings.Contains(got, "managed OpenVPN is disabled") {
 		t.Fatal("preflight ignored the configured opt-out")
 	}

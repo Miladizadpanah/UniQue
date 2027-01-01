@@ -14,19 +14,19 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/xtls/xray-core/infra/conf"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/crypto"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/crypto"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/wirecodec"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
 )
 
 func TestVlessFallbackHTTPAndImportValidation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	folder := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", folder)
-	dbtest.InitDB(t, filepath.Join(folder, "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", folder)
+	dbtest.InitDB(t, filepath.Join(folder, "uq-ui.db"))
 	previous := runtime.GetManager()
 	runtime.SetManager(runtime.NewManager(runtime.LocalDeps{APIPort: func() int { return 0 }, SetNeedRestart: func() {}}))
 	t.Cleanup(func() { runtime.SetManager(previous) })

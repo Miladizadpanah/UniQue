@@ -3,41 +3,41 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Run 3x-ui (Debug)",
+      "name": "Run uq-ui (Debug)",
       "type": "go",
       "request": "launch",
       "mode": "auto",
       "program": "${workspaceFolder}",
       "cwd": "${workspaceFolder}",
       "env": {
-        "XUI_DEBUG": "true",
-        "XUI_DB_FOLDER": "x-ui",
-        "XUI_LOG_FOLDER": "x-ui",
-        "XUI_BIN_FOLDER": "x-ui"
+        "UQUI_DEBUG": "true",
+        "UQUI_DB_FOLDER": "uq-ui",
+        "UQUI_LOG_FOLDER": "uq-ui",
+        "UQUI_BIN_FOLDER": "uq-ui"
       },
       "console": "integratedTerminal"
     },
     {
-      "name": "Run 3x-ui (Postgres)",
+      "name": "Run uq-ui (Postgres)",
       "type": "go",
       "request": "launch",
       "mode": "auto",
       "program": "${workspaceFolder}",
       "cwd": "${workspaceFolder}",
       "env": {
-        "XUI_DEBUG": "true",
-        "XUI_LOG_FOLDER": "x-ui",
-        "XUI_BIN_FOLDER": "x-ui",
-        "XUI_DB_TYPE": "postgres",
-        "XUI_DB_DSN": "postgres://xui:xuipass@127.0.0.1:5432/xui?sslmode=disable"
+        "UQUI_DEBUG": "true",
+        "UQUI_LOG_FOLDER": "uq-ui",
+        "UQUI_BIN_FOLDER": "uq-ui",
+        "UQUI_DB_TYPE": "postgres",
+        "UQUI_DB_DSN": "postgres://uqui:uquipass@127.0.0.1:5432/uqui?sslmode=disable"
       },
       "windows": {
         "env": {
-          "XUI_DEBUG": "true",
-          "XUI_LOG_FOLDER": "x-ui",
-          "XUI_BIN_FOLDER": "x-ui",
-          "XUI_DB_TYPE": "postgres",
-          "XUI_DB_DSN": "postgres://xui:xuipass@127.0.0.1:5432/xui?sslmode=disable",
+          "UQUI_DEBUG": "true",
+          "UQUI_LOG_FOLDER": "uq-ui",
+          "UQUI_BIN_FOLDER": "uq-ui",
+          "UQUI_DB_TYPE": "postgres",
+          "UQUI_DB_DSN": "postgres://uqui:uquipass@127.0.0.1:5432/uqui?sslmode=disable",
           "PATH": "C:\\Program Files\\PostgreSQL\\18\\bin;${env:PATH}"
         }
       },

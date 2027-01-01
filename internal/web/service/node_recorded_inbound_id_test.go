@@ -11,16 +11,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
 )
 
 // The node moved our inbound 1 and gave its tag to inbound 3 of its own: a client meant for ours may not
 // be added there, and still has to reach the other inbound of the same request.
 func TestClientGroupSkipsAnInboundTheNodeReplaced(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	useTestRuntimeManager(t)
 	for _, link := range []model.NodeInboundLink{
 		{InboundId: 11, NodeId: 1, RemoteId: 1, Tag: "in-443-tcp"},

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 func explicitDownloadAddress(t *testing.T, srv *Server, subID string) (string, int) {
@@ -33,7 +33,7 @@ func explicitDownloadAddress(t *testing.T, srv *Server, subID string) (string, i
 }
 
 func TestServerRenderSubscriptionDownload_ExplicitURIOnlyLastResort(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	ib := seedSubInbound(t, "sub-prec", "prec", 44301, 0, `{"network":"tcp","security":"none"}`)
 	if err := database.GetDB().Model(ib).Updates(map[string]any{
 		"share_addr_strategy": "custom",
@@ -84,7 +84,7 @@ func TestServerRenderSubscriptionDownload_ExplicitURIOnlyLastResort(t *testing.T
 }
 
 func TestServerRenderSubscriptionDownload_ExplicitURIRespectsGroupHostScoping(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	ib := seedSubInbound(t, "sub-group", "group", 44302, 0, `{"network":"tcp","security":"none"}`)
 	if err := database.GetDB().Model(&model.ClientRecord{}).
 		Where("sub_id = ?", "sub-group").Update("group_name", "staff").Error; err != nil {

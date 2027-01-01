@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/common"
 )
 
 // pg_restore prints one such header per table, schema-qualified, then its rows.
@@ -118,7 +118,7 @@ func inboundFromPgCopyRow(row map[string]string) (*model.Inbound, error) {
 // checkPgDumpRestoreListeners runs restoreListenerConflict over a pg_dump archive:
 // pg_restore writes the two tables as a data script, which needs no connection.
 func checkPgDumpRestoreListeners(ctx context.Context, bin, dumpPath string, kept hostBoundSnapshot) error {
-	script, err := os.CreateTemp("", "x-ui-pg-preflight-*.sql")
+	script, err := os.CreateTemp("", "uq-ui-pg-preflight-*.sql")
 	if err != nil {
 		return common.NewErrorf("Error creating temporary file: %v", err)
 	}

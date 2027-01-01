@@ -1,7 +1,7 @@
 package main
 
-// x-ui.sh and install.sh match the CLI's exact success line, so these run the real
-// `x-ui setting -listenIP` and the shell callers that read it (#7719).
+// uq-ui.sh and install.sh match the CLI's exact success line, so these run the real
+// `uq-ui setting -listenIP` and the shell callers that read it (#7719).
 
 import (
 	"context"
@@ -18,11 +18,11 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
-const listenCLIHelperEnv = "XUI_TEST_LISTEN_CLI_ARGS"
+const listenCLIHelperEnv = "UQUI_TEST_LISTEN_CLI_ARGS"
 
 // scratchDBEnv pins every CLI child to its per-test SQLite file. main() loads the
 // service env file, which never overrides a variable that is already set, even empty.
-var scratchDBEnv = []string{"XUI_DB_TYPE=sqlite", "XUI_DB_DSN=", "XUI_PORT="}
+var scratchDBEnv = []string{"UQUI_DB_TYPE=sqlite", "UQUI_DB_DSN=", "UQUI_PORT="}
 
 // TestListenIPCLIHelper is not a test: it runs main() as the real CLI when a test
 // re-executes this binary with the helper variable set.
@@ -31,17 +31,17 @@ func TestListenIPCLIHelper(t *testing.T) {
 	if !ok {
 		t.Skip("helper process for the listen IP CLI tests")
 	}
-	os.Args = append([]string{"x-ui"}, strings.Split(args, "\x1f")...)
+	os.Args = append([]string{"uq-ui"}, strings.Split(args, "\x1f")...)
 	main()
 	os.Exit(0)
 }
 
-// runListenCLI runs `x-ui <args>` against dbDir and returns its stdout lines and exit code.
+// runListenCLI runs `uq-ui <args>` against dbDir and returns its stdout lines and exit code.
 func runListenCLI(t *testing.T, dbDir string, args ...string) ([]string, int) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestListenIPCLIHelper$")
 	cmd.Env = append(append(os.Environ(), scratchDBEnv...), listenCLIHelperEnv+"="+strings.Join(args, "\x1f"),
-		"XUI_DB_FOLDER="+dbDir, "XUI_LOG_FOLDER="+dbDir, "XUI_BIN_FOLDER="+dbDir)
+		"UQUI_DB_FOLDER="+dbDir, "UQUI_LOG_FOLDER="+dbDir, "UQUI_BIN_FOLDER="+dbDir)
 	var stdout strings.Builder
 	cmd.Stdout = &stdout
 	err := cmd.Run()
@@ -136,7 +136,7 @@ case "${2:-}" in
             zero) echo 'Failed to set listen IP: controlled failure'; exit 0 ;;
             silent) exit 0 ;;
         esac
-        XUI_DB_FOLDER=$TEST_LISTEN_DB XUI_LOG_FOLDER=$TEST_LISTEN_DB XUI_BIN_FOLDER=$TEST_LISTEN_DB \
+        UQUI_DB_FOLDER=$TEST_LISTEN_DB UQUI_LOG_FOLDER=$TEST_LISTEN_DB UQUI_BIN_FOLDER=$TEST_LISTEN_DB \
             ` + listenCLIHelperEnv + `="setting"$'\x1f'"-listenIP"$'\x1f'"$3" \
             exec "$TEST_LISTEN_REAL" -test.run='^TestListenIPCLIHelper$'
         ;;
@@ -175,12 +175,12 @@ func runListenScript(t *testing.T, body, input, mode, current string) listenScri
 		t.Skip("bash is required for the menu regression tests")
 	}
 	state, cliDir, db := t.TempDir(), t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(cliDir, "x-ui"), []byte(fakeMenuCLI), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(cliDir, "uq-ui"), []byte(fakeMenuCLI), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(bash, "-c", `set -u
 red= green= yellow= blue= plain=
-xui_folder=$TEST_LISTEN_CLI
+uqui_folder=$TEST_LISTEN_CLI
 curl() { printf '203.0.113.7\n200'; }
 restart() { echo restart >> "$TEST_LISTEN_DIR/events"; }
 systemctl() { echo "systemctl $*" >> "$TEST_LISTEN_DIR/events"; }
@@ -221,7 +221,7 @@ func TestMenuListenIP(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("menu regressions require a POSIX environment; run under Linux or WSL")
 	}
-	menu := scriptFunctions(t, "x-ui.sh", "SSH_port_forwarding") + "SSH_port_forwarding\n"
+	menu := scriptFunctions(t, "uq-ui.sh", "SSH_port_forwarding") + "SSH_port_forwarding\n"
 
 	cases := []struct {
 		name, input, mode, current, write string
@@ -281,7 +281,7 @@ func TestInstallerLoopbackBind(t *testing.T) {
 				t.Fatalf("events %q, want one loopback write", run.events)
 			}
 			claimed := strings.Contains(run.output, "Panel listen IP set to 127.0.0.1")
-			restarted := countEvent(run.events, "systemctl_restart_x-ui") > 0
+			restarted := countEvent(run.events, "systemctl_restart_uq-ui") > 0
 			if tc.ok {
 				if run.status != 0 || !claimed || !restarted || !strings.Contains(run.output, "SSL_HOST=127.0.0.1") {
 					t.Fatalf("success path: status %d, claimed %v, restarted %v\n%s", run.status, claimed, restarted, run.output)
@@ -301,9 +301,9 @@ func TestListenIPTestsIgnoreConfiguredDatabase(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("menu regressions require a POSIX environment; run under Linux or WSL")
 	}
-	t.Setenv("XUI_DB_TYPE", "postgres")
-	t.Setenv("XUI_DB_DSN", "not a valid test DSN")
-	t.Setenv("XUI_PORT", "1")
+	t.Setenv("UQUI_DB_TYPE", "postgres")
+	t.Setenv("UQUI_DB_DSN", "not a valid test DSN")
+	t.Setenv("UQUI_PORT", "1")
 
 	dir := t.TempDir()
 	if lines, code := runListenCLI(t, dir, "setting", "-listenIP", "127.0.0.1"); code != 0 || !hasLine(lines, "listen 127.0.0.1 set successfully") {
@@ -319,7 +319,7 @@ func TestListenIPTestsIgnoreConfiguredDatabase(t *testing.T) {
 		t.Fatalf("scratch webListen = %q after clearing, want empty", got)
 	}
 
-	menu := scriptFunctions(t, "x-ui.sh", "SSH_port_forwarding") + "SSH_port_forwarding\n"
+	menu := scriptFunctions(t, "uq-ui.sh", "SSH_port_forwarding") + "SSH_port_forwarding\n"
 	run := runListenScript(t, menu, "1\n1\n", "", "")
 	if run.status != 0 || countEvent(run.events, "restart") != 1 {
 		t.Fatalf("menu: status %d, events %q\n%s", run.status, run.events, run.output)
@@ -332,7 +332,7 @@ func TestListenIPTestsIgnoreConfiguredDatabase(t *testing.T) {
 // scratchListen reads webListen straight from the test's SQLite file.
 func scratchListen(t *testing.T, dir string) string {
 	t.Helper()
-	path := filepath.Join(dir, "x-ui.db")
+	path := filepath.Join(dir, "uq-ui.db")
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("scratch database: %v", err)
 	}
@@ -368,7 +368,7 @@ rc-service() { echo "rc-service $*" >> "$TEST_LISTEN_DIR/events"; return 2; }
 prompt_and_setup_ssl 2053 panel 203.0.113.7; exit $?
 `
 	run := runListenScript(t, body, "3\npanel.example\n"+cert+"\n"+key+"\n", "", "")
-	if run.status != 1 || countEvent(run.events, "systemctl_restart_x-ui") != 1 || strings.Contains(run.output, "127.0.0.1") {
+	if run.status != 1 || countEvent(run.events, "systemctl_restart_uq-ui") != 1 || strings.Contains(run.output, "127.0.0.1") {
 		t.Fatalf("status %d, events %q, want 1 after one failed restart and no loopback diagnostic\n%s", run.status, run.events, run.output)
 	}
 }

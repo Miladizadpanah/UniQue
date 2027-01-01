@@ -14,19 +14,19 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 func snapshotRevisionDDLDB(t testing.TB, dialect string) (*gorm.DB, func() *gorm.DB) {
 	t.Helper()
 	driver := sqlite.Open(filepath.Join(t.TempDir(), "ddl.db"))
 	if dialect == DialectPostgres {
-		dsn := os.Getenv("XUI_TEST_PG_DSN")
+		dsn := os.Getenv("UQUI_TEST_PG_DSN")
 		if dsn == "" {
-			dsn = os.Getenv("XUI_DB_DSN")
+			dsn = os.Getenv("UQUI_DB_DSN")
 		}
 		if dsn == "" {
-			t.Skip("set XUI_TEST_PG_DSN for PostgreSQL DDL tests")
+			t.Skip("set UQUI_TEST_PG_DSN for PostgreSQL DDL tests")
 		}
 		admin, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Discard})
 		if err != nil {

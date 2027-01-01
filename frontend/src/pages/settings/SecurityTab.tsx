@@ -53,7 +53,7 @@ const UNIX_MILLISECONDS_THRESHOLD = 100_000_000_000;
 
 // The panel serves MCP under its URI path, so the bare /panel/api/mcp is wrong there.
 function mcpEndpointUrl(): string {
-  return new URL(`${window.X_UI_BASE_PATH || '/'}panel/api/mcp`, window.location.origin).href;
+  return new URL(`${window.UQ_UI_BASE_PATH || '/'}panel/api/mcp`, window.location.origin).href;
 }
 
 function apiTokenCreatedAtMilliseconds(createdAt: number): number {
@@ -142,7 +142,7 @@ export default function SecurityTab({
         if (msg?.success) {
           endPanelSession();
           await HttpUtil.post('/logout');
-          const basePath = window.X_UI_BASE_PATH || '/';
+          const basePath = window.UQ_UI_BASE_PATH || '/';
           window.location.replace(basePath);
         }
       } finally {

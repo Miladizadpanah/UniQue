@@ -11,9 +11,9 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
 )
 
 type preIncarnationMembership struct {
@@ -33,8 +33,8 @@ func legacyMembershipFixture(t *testing.T, columnExists bool) (string, *gorm.DB)
 	}
 	t.Cleanup(release)
 	dir := t.TempDir()
-	t.Setenv("XUI_DB_FOLDER", dir)
-	path := filepath.Join(dir, "x-ui.db")
+	t.Setenv("UQUI_DB_FOLDER", dir)
+	path := filepath.Join(dir, "uq-ui.db")
 	dialect := sqlite.Open(path)
 	if config.GetDBKind() == DialectPostgres {
 		dialect = postgres.Open(config.GetDBDSN())
@@ -216,7 +216,7 @@ func TestClientInboundIncarnationFailureBlocksPublication(t *testing.T) {
 }
 
 func TestClientInboundIncarnationSQLiteBackupRestore(t *testing.T) {
-	t.Setenv("XUI_DB_TYPE", "sqlite")
+	t.Setenv("UQUI_DB_TYPE", "sqlite")
 	source, _ := legacyMembershipFixture(t, false)
 	dump := filepath.Join(t.TempDir(), "legacy.sql")
 	if err := DumpSQLite(source, dump); err != nil {

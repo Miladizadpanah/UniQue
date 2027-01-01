@@ -40,7 +40,7 @@ describe('HttpUtil when the panel does not answer', () => {
     vi.clearAllMocks();
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.stubGlobal('document', { querySelector: () => null });
-    window.X_UI_BASE_PATH = ORIGIN;
+    window.UQ_UI_BASE_PATH = ORIGIN;
     setupHttp();
     server.use(
       http.get(`${ORIGIN}/csrf-token`, () => HttpResponse.json({ success: true, obj: CSRF_TOKEN })),
@@ -49,7 +49,7 @@ describe('HttpUtil when the panel does not answer', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    delete window.X_UI_BASE_PATH;
+    delete window.UQ_UI_BASE_PATH;
   });
 
   it('reports a dropped connection with its own message, not the browser text', async () => {

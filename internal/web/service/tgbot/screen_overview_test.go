@@ -10,14 +10,14 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func TestHomeSummaryTellsUploadFromDownload(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	localizeWithRealBundle(t)
 	for i, usage := range [][2]int64{{1 << 30, 5 << 30}, {2 << 30, 4 << 30}} {
 		inbound := &model.Inbound{UserId: 1, Tag: fmt.Sprint("in-", i), Port: 4400 + i, Protocol: model.VLESS, Settings: `{"clients":[]}`, Up: usage[0], Down: usage[1]}
@@ -33,7 +33,7 @@ func TestHomeSummaryTellsUploadFromDownload(t *testing.T) {
 // The screen names the inbound of each client. Looking them up one at a time loaded an inbound with all of its
 // clients for every line.
 func TestOnlinesScreenLooksItsInboundsUpAtOnce(t *testing.T) {
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	localizeWithRealBundle(t)
 	tb, calls := newScreenTgbot(t, false)
 	db := database.GetDB()

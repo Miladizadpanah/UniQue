@@ -8,9 +8,9 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 type globalTrafficPGStats struct {
@@ -46,8 +46,8 @@ func globalTrafficStats(t *testing.T, db *gorm.DB) globalTrafficPGStats {
 }
 
 func TestAcceptGlobalTrafficScale(t *testing.T) {
-	if os.Getenv("XUI_SCALE_TEST") != "1" {
-		t.Skip("set XUI_SCALE_TEST=1")
+	if os.Getenv("UQUI_SCALE_TEST") != "1" {
+		t.Skip("set UQUI_SCALE_TEST=1")
 	}
 	setupScaleDB(t)
 	db := database.GetDB()

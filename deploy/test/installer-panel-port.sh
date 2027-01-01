@@ -127,9 +127,9 @@ new_case() {
     CASE_DIR=$(mktemp -d "$test_dir/case.XXXXXXXX")
     export CASE_DIR
     : > "$CASE_DIR/events"
-    xui_folder="$CASE_DIR/bin"
-    mkdir -p "$xui_folder"
-    cat > "$xui_folder/x-ui" <<'MOCK'
+    uqui_folder="$CASE_DIR/bin"
+    mkdir -p "$uqui_folder"
+    cat > "$uqui_folder/uq-ui" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
 if [[ "${1:-}" == migrate ]]; then
@@ -157,10 +157,10 @@ case "${2:-}" in
     *) echo 'Unexpected configuration command' >&2; exit 1 ;;
 esac
 MOCK
-    chmod +x "$xui_folder/x-ui"
+    chmod +x "$uqui_folder/uq-ui"
     export red='' green='' blue='' yellow='' plain='' release=ubuntu
-    export XUI_USERNAME=test-user XUI_PASSWORD=test-pass XUI_WEB_BASE_PATH=test-path
-    unset XUI_PANEL_PORT SETTING_FAILURE BUSY_PORT RANDOM_NEXT SHUF_FAIL
+    export UQUI_USERNAME=test-user UQUI_PASSWORD=test-pass UQUI_WEB_BASE_PATH=test-path
+    unset UQUI_PANEL_PORT SETTING_FAILURE BUSY_PORT RANDOM_NEXT SHUF_FAIL
     unset AVAILABLE_TOOLS SS_LISTING NETSTAT_LISTING LSOF_BUSY LSOF_QUERY_PORT
     PORT_BACKEND=ss
     NONINTERACTIVE=0
@@ -258,7 +258,7 @@ random_exhaustion() {
 noninteractive() {
     new_case
     NONINTERACTIVE=1
-    case "$1" in unset) ;; *) export XUI_PANEL_PORT=$1 ;; esac
+    case "$1" in unset) ;; *) export UQUI_PANEL_PORT=$1 ;; esac
     run_config ''
     expect_port "$2"
     ! grep -q '^read$' "$CASE_DIR/events"
@@ -266,7 +266,7 @@ noninteractive() {
 noninteractive_invalid() {
     new_case
     NONINTERACTIVE=1
-    export XUI_PANEL_PORT=$1
+    export UQUI_PANEL_PORT=$1
     run_config ''
     expect_failure
     [[ ! -f "$CASE_DIR/settings-args" ]]
@@ -275,7 +275,7 @@ noninteractive_invalid() {
 noninteractive_busy() {
     new_case
     NONINTERACTIVE=1 BUSY_PORT=2053
-    export XUI_PANEL_PORT=2053
+    export UQUI_PANEL_PORT=2053
     run_config ''
     expect_failure
     [[ ! -f "$CASE_DIR/settings-args" ]]
@@ -386,7 +386,7 @@ net_high='tcp 0 0 0.0.0.0:65535 0.0.0.0:* LISTEN'
 ss_header='State Recv-Q Send-Q Local Address:Port Peer Address:Port'
 net_header='Proto Recv-Q Send-Q Local Address Foreign Address State'
 
-for helper_script in "$repo_root/install.sh" "$repo_root/x-ui.sh"; do
+for helper_script in "$repo_root/install.sh" "$repo_root/uq-ui.sh"; do
     helper_label=$(basename "$helper_script")
     check "$helper_label ss reports occupied IPv4 TCP port" port_probe "$helper_script" ss "$ss_v4" "" "" 8080 busy
     check "$helper_label netstat reports occupied IPv4 TCP port" port_probe "$helper_script" netstat "" "$net_v4" "" 8080 busy

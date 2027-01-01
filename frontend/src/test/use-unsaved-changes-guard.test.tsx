@@ -95,7 +95,7 @@ afterEach(() => {
   if (originalLocationDescriptor) {
     Object.defineProperty(window, 'location', originalLocationDescriptor);
   }
-  delete window.X_UI_BASE_PATH;
+  delete window.UQ_UI_BASE_PATH;
   vi.spyOn(HttpUtil, 'post').mockResolvedValue(new Msg(true, '', {}) as Msg<unknown>);
   vi.spyOn(HttpUtil, 'get').mockImplementation(async (url: string) => {
     const isList =
@@ -476,7 +476,7 @@ describe('XrayPage unsaved changes guard', () => {
   }, 15_000);
 
   it('guards dirty logout on desktop and mobile sidebar and keeps clean logout immediate', async () => {
-    window.X_UI_BASE_PATH = '/secret/';
+    window.UQ_UI_BASE_PATH = '/secret/';
     const loc = stubWindowLocation('http://localhost/secret/panel/outbound');
     const postSpy = vi.spyOn(HttpUtil, 'post').mockImplementation(async (url) => {
       if (url === '/panel/api/xray/') return new Msg(true, '', xrayResponsePayload());
@@ -731,7 +731,7 @@ describe('SettingsPage unsaved changes guard', () => {
   }, 15_000);
 
   it('guards dirty credential changes before mutation or 2FA and removes beforeunload only after session end', async () => {
-    window.X_UI_BASE_PATH = '/secret/';
+    window.UQ_UI_BASE_PATH = '/secret/';
     const loc = stubWindowLocation('http://localhost/secret/panel/settings');
     let updateShouldSucceed = false;
     const postSpy = vi.spyOn(HttpUtil, 'post').mockImplementation(async (url) => {
@@ -910,7 +910,7 @@ describe('SettingsPage unsaved changes guard', () => {
   }, 15_000);
 
   it('guards dirty logout on SettingsPage and distinguishes failed save from successful save', async () => {
-    window.X_UI_BASE_PATH = '/secret/';
+    window.UQ_UI_BASE_PATH = '/secret/';
     const loc = stubWindowLocation('http://localhost/secret/panel/settings');
     let savedListen = '0.0.0.0';
     let saveShouldSucceed = false;

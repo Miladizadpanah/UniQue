@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
+	"github.com/Miladizadpanah/UniQue/v3/internal/eventbus"
 )
 
 func TestSubscriberFiltersEventsAndUsesIndependentWechatThresholds(t *testing.T) {
@@ -165,7 +165,7 @@ func TestSubscriberListsHeavyClientsOneToALine(t *testing.T) {
 		{Email: "alice", Bytes: 7 << 30},
 		{Email: "bob", Bytes: 5<<30 + 512<<20},
 	}
-	const listed = "3x-ui · Client traffic over 5000 MB within 30 minutes\nalice — 7.00GB\nbob — 5.50GB"
+	const listed = "uq-ui · Client traffic over 5000 MB within 30 minutes\nalice — 7.00GB\nbob — 5.50GB"
 	subscriber := NewSubscriber(settings, svc)
 	for i, more := range []int{0, 3} {
 		subscriber.HandleEvent(eventbus.Event{

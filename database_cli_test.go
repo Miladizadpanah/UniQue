@@ -20,12 +20,12 @@ import (
 	"github.com/op/go-logging"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/pgmaintenance"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/pgmaintenance"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
 )
 
 func TestPostgresPendingRestoreRetriesBeforeServing(t *testing.T) {
@@ -38,8 +38,8 @@ func TestPostgresPendingRestoreRetriesBeforeServing(t *testing.T) {
 	}
 	t.Cleanup(cleanup)
 	logger.InitLogger(logging.ERROR)
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
-	dbtest.InitDB(t, filepath.Join(config.GetDBFolderPath(), "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
+	dbtest.InitDB(t, filepath.Join(config.GetDBFolderPath(), "uq-ui.db"))
 	db := database.GetDB()
 	lease, err := database.AcquireConfiguredMaintenance(t.Context(), true)
 	if err != nil {
@@ -58,7 +58,7 @@ func TestPostgresPendingRestoreRetriesBeforeServing(t *testing.T) {
 	if err := lease.Close(); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
 	wait, cancel := context.WithTimeout(t.Context(), database.MaintenanceWait)
 	defer cancel()
 	if shared, err := database.AcquireConfiguredMaintenance(wait, false); !errors.Is(err, database.ErrPostgresRestorePending) {
@@ -152,7 +152,7 @@ func TestMigrateDatabaseFileRefusesUnresolvedCompactionMarker(t *testing.T) {
 	}
 	source := filepath.Join(t.TempDir(), "source.db")
 	if !t.Run("prepare SQLite source", func(t *testing.T) {
-		t.Setenv("XUI_DB_TYPE", "sqlite")
+		t.Setenv("UQUI_DB_TYPE", "sqlite")
 		dbtest.InitDB(t, source)
 	}) {
 		t.FailNow()
@@ -203,8 +203,8 @@ func TestSQLiteStartupIgnoresPostgresCompactionMarker(t *testing.T) {
 	if err := marker.Abandon(); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("XUI_DB_TYPE", "sqlite")
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("UQUI_DB_TYPE", "sqlite")
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
 	lease, err := openPanelDatabaseForStartup(func(*gorm.DB) error { return nil })
 	if err != nil {
 		t.Fatalf("unrelated SQLite startup blocked: %v", err)
@@ -232,7 +232,7 @@ func TestPostgresPanelStartupWaitsForCompactionLease(t *testing.T) {
 	}
 	if dsn.Hostname() == "127.0.0.1" {
 		dsn.Host = net.JoinHostPort("localhost", dsn.Port())
-		t.Setenv("XUI_DB_DSN", dsn.String())
+		t.Setenv("UQUI_DB_DSN", dsn.String())
 	}
 	oldWait, oldRetry := startupMaintenanceWait, startupMaintenanceRetry
 	startupMaintenanceWait, startupMaintenanceRetry = 20*time.Second, time.Second
@@ -275,8 +275,8 @@ func TestPostgresPanelStartupWaitsForCompactionLease(t *testing.T) {
 // A CLI command beside a running panel is not a failed lock: it must report
 // the shared access it falls back to, never `acquired=false`.
 func TestCLIBesideRunningPanelLogsSharedAccess(t *testing.T) {
-	t.Setenv("XUI_DB_TYPE", "sqlite")
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("UQUI_DB_TYPE", "sqlite")
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
 	dbtest.InitDB(t, config.GetDBPath())
 	runningPanel, err := database.AcquireConfiguredMaintenance(t.Context(), false)
 	if err != nil {

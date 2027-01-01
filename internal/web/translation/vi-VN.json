@@ -146,7 +146,8 @@
         "emptyPassword": "Vui lòng nhập mật khẩu.",
         "wrongUsernameOrPassword": "Tên người dùng, mật khẩu hoặc mã xác thực hai yếu tố không hợp lệ.",
         "successLogin": "Bạn đã đăng nhập vào tài khoản thành công."
-      }
+      },
+      "brand": "Bảng điều khiển UniQue"
     },
     "index": {
       "cpu": "CPU",
@@ -165,7 +166,7 @@
       "xrayUpdates": "Cập nhật Xray",
       "xraySwitchClickDesk": "Hãy lựa chọn thận trọng, vì các phiên bản cũ có thể không tương thích với các cấu hình hiện tại.",
       "updatePanel": "Cập nhật Panel",
-      "panelUpdateDesc": "Điều này sẽ cập nhật 3X-UI lên bản phát hành mới nhất và khởi động lại dịch vụ panel.",
+      "panelUpdateDesc": "Điều này sẽ cập nhật UQ-UI lên bản phát hành mới nhất và khởi động lại dịch vụ panel.",
       "panelUpdateDockerNotice": "Bảng điều khiển này chạy từ image Docker và không thể tự cập nhật tại chỗ. Hãy pull image và tag đã cấu hình rồi tạo lại container trên máy chủ, hoặc cập nhật mã nguồn và build lại đối với Compose dựa trên build.",
       "currentPanelVersion": "Phiên bản panel hiện tại",
       "latestPanelVersion": "Phiên bản panel mới nhất",
@@ -231,10 +232,10 @@
       "xraySwitchVersionDialogDesc": "Hành động này sẽ thay đổi phiên bản Xray thành #version#.",
       "xraySwitchVersionPopover": "Xray đã được cập nhật thành công",
       "panelUpdateDialog": "Bạn có chắc muốn cập nhật panel không?",
-      "panelUpdateDialogDesc": "Điều này sẽ cập nhật 3X-UI lên #version# và khởi động lại dịch vụ panel.",
+      "panelUpdateDialogDesc": "Điều này sẽ cập nhật UQ-UI lên #version# và khởi động lại dịch vụ panel.",
       "panelUpdateStartedPopover": "Bắt đầu cập nhật panel",
       "panelUpdateFailedTitle": "Cập nhật panel thất bại",
-      "panelUpdateFailedDesc": "Bản cập nhật không hoàn tất thành công. Hãy kiểm tra nhật ký máy chủ, hoặc chạy 'x-ui update' từ dòng lệnh.",
+      "panelUpdateFailedDesc": "Bản cập nhật không hoàn tất thành công. Hãy kiểm tra nhật ký máy chủ, hoặc chạy 'uq-ui update' từ dòng lệnh.",
       "panelUpdateUnknownTitle": "Không thể xác nhận việc cập nhật đã hoàn tất",
       "panelUpdateUnknownDesc": "Panel không báo cáo kết quả kịp thời. Hãy tải lại trang để kiểm tra phiên bản hiện tại, hoặc kiểm tra nhật ký máy chủ.",
       "geofileUpdateDialog": "Bạn có chắc chắn muốn cập nhật geofile không?",
@@ -1013,7 +1014,7 @@
       "unblockHwidConfirm": "Cho phép thiết bị này lấy lại gói đăng ký này?",
       "hwidBlockHint": "Lệnh chặn thiết bị áp dụng cho gói đăng ký này ngay cả khi giới hạn HWID là 0. Xóa danh sách không bỏ chặn.",
       "clearHwidsConfirm": "Xóa tất cả thiết bị không bị chặn? Chúng sẽ đăng ký lại khi lấy gói đăng ký lần tới. Thiết bị bị chặn vẫn bị chặn.",
-      "limitIpFail2banMissing": "Fail2ban chưa được cài đặt nên không thể áp dụng giới hạn IP. Hãy cài đặt Fail2ban từ menu bash x-ui để bật tùy chọn này.",
+      "limitIpFail2banMissing": "Fail2ban chưa được cài đặt nên không thể áp dụng giới hạn IP. Hãy cài đặt Fail2ban từ menu bash uq-ui để bật tùy chọn này.",
       "limitIpFail2banWindows": "Fail2ban không khả dụng trên Windows nên không thể áp dụng giới hạn IP.",
       "limitIpDisabled": "Tính năng giới hạn IP đã bị tắt trên máy chủ này.",
       "password": "Mật khẩu",
@@ -1656,7 +1657,7 @@
       "subAnnounce": "Thông báo",
       "subAnnounceDesc": "Văn bản thông báo hiển thị trong ứng dụng VPN. Hỗ trợ token định danh khách hàng: {{EMAIL}}, {{ID}}, {{SHORT_ID}}, {{SUB_ID}}, {{TELEGRAM_ID}}.",
       "subThemeDir": "Thư mục giao diện Đăng ký",
-      "subThemeDirDesc": "Đường dẫn tuyệt đối đến thư mục chứa mẫu tùy chỉnh (index.html/sub.html) cho trang đăng ký (ví dụ: /etc/3x-ui/sub_templates/my-theme/). Để trống để dùng trang mặc định.",
+      "subThemeDirDesc": "Đường dẫn tuyệt đối đến thư mục chứa mẫu tùy chỉnh (index.html/sub.html) cho trang đăng ký (ví dụ: /etc/uq-ui/sub_templates/my-theme/). Để trống để dùng trang mặc định.",
       "subThemeDirDocs": "Hướng dẫn mẫu ↗",
       "subEnableRouting": "Bật định tuyến",
       "happLinkEnable": "Liên kết đăng ký được mã hóa",
@@ -2254,7 +2255,7 @@
       "postgresMaintenance": {
         "title": "Bảo trì PostgreSQL",
         "descriptionText": "Công tắc đặt trạng thái mong muốn; huy hiệu hiển thị mức độ sẵn sàng đã xác minh của máy chủ. Chỉ chạy khi public.clients vượt quá tất cả ngưỡng phình (bloat) và các kiểm tra an toàn máy chủ đều đạt, dùng múi giờ địa phương của máy chủ.",
-        "setupHint": "Để chuẩn bị và đăng ký máy chủ này, hãy chạy sudo x-ui -> PostgreSQL Management -> Setup & Enable Automatic Maintenance.",
+        "setupHint": "Để chuẩn bị và đăng ký máy chủ này, hãy chạy sudo uq-ui -> PostgreSQL Management -> Setup & Enable Automatic Maintenance.",
         "time": "Thời gian bảo trì",
         "timeDesc": "Khung giờ hàng ngày theo giờ địa phương của máy chủ HH:mm với 5 phút ân hạn. Thay đổi có hiệu lực mà không cần khởi động lại bảng điều khiển.",
         "status": {
@@ -3049,12 +3050,12 @@
     },
     "sponsors": {
       "title": "Nhà tài trợ",
-      "intro": "Các công ty hỗ trợ phát triển 3X-UI. Liên kết tài trợ mở trong tab mới.",
+      "intro": "Các công ty hỗ trợ phát triển UQ-UI. Liên kết tài trợ mở trong tab mới.",
       "become": "Trở thành nhà tài trợ",
       "tag": "Tài trợ",
       "visit": "Truy cập",
       "yourBrand": "Thương hiệu của bạn ở đây",
-      "yourBrandText": "Đưa công ty bạn đến hàng nghìn quản trị viên máy chủ mở 3X-UI mỗi ngày."
+      "yourBrandText": "Đưa công ty bạn đến hàng nghìn quản trị viên máy chủ mở UQ-UI mỗi ngày."
     }
   },
   "tgbot": {
@@ -3098,7 +3099,7 @@
       "report": "🕰 Báo cáo định kỳ: {{ .RunTime }}\r\n",
       "datetime": "⏰ Ngày-Giờ: {{ .DateTime }}\r\n",
       "hostname": "💻 Host: {{ .Hostname }}\r\n",
-      "version": "🚀 Phiên bản X-UI: {{ .Version }}\r\n",
+      "version": "🚀 Phiên bản UQ-UI: {{ .Version }}\r\n",
       "xrayVersion": "📡 Phiên bản Xray: {{ .XrayVersion }}\r\n",
       "ipv6": "🌐 IPv6: {{ .IPv6 }}\r\n",
       "ipv4": "🌐 IPv4: {{ .IPv4 }}\r\n",
@@ -3336,10 +3337,10 @@
   },
   "discord": {
     "test": {
-      "title": "Kiểm tra thông báo Discord của 3x-ui",
+      "title": "Kiểm tra thông báo Discord của uq-ui",
       "body": "Đây là thông báo thử nghiệm xác nhận rằng thông báo Discord đã được cấu hình đúng."
     },
-    "footer": "Bảng điều khiển 3x-ui",
+    "footer": "Bảng điều khiển uq-ui",
     "fields": {
       "panelVersion": "Phiên bản bảng điều khiển",
       "xrayCore": "Lõi Xray",
@@ -3374,13 +3375,13 @@
       "loginFailed": "Đăng nhập thất bại"
     },
     "report": {
-      "title": "📊 Báo cáo trạng thái 3x-ui",
+      "title": "📊 Báo cáo trạng thái uq-ui",
       "summary": "Báo cáo định kỳ trạng thái máy chủ và proxy của **{{ .Host }}**",
-      "footer": "Báo cáo định kỳ 3x-ui • Lịch: {{ .RunTime }}"
+      "footer": "Báo cáo định kỳ uq-ui • Lịch: {{ .RunTime }}"
     },
     "commands": {
-      "helpTitle": "🤖 Lệnh bot Discord của 3x-ui",
-      "helpDescription": "Các lệnh có sẵn để giám sát và quản lý máy chủ 3x-ui:",
+      "helpTitle": "🤖 Lệnh bot Discord của uq-ui",
+      "helpDescription": "Các lệnh có sẵn để giám sát và quản lý máy chủ uq-ui:",
       "helpStatus": "Hiển thị tải hệ thống, RAM, CPU, kết nối và người dùng trực tuyến",
       "helpReport": "Tạo báo cáo trạng thái đầy đủ (kèm bản sao lưu CSDL nếu được cấu hình)",
       "helpBackup": "Gửi ngay tệp sao lưu cơ sở dữ liệu",
@@ -3388,10 +3389,10 @@
       "helpInbounds": "Liệt kê tất cả inbound đã cấu hình kèm cổng và thống kê máy khách",
       "helpRestart": "Khởi động lại lõi Xray",
       "helpHelp": "Hiển thị danh sách lệnh này",
-      "statusTitle": "⚡ Trạng thái máy chủ 3x-ui",
+      "statusTitle": "⚡ Trạng thái máy chủ uq-ui",
       "statusDescription": "Chỉ số vận hành hiện tại của **{{ .Host }}**",
       "backupTitle": "🗄️ Sao lưu cơ sở dữ liệu",
-      "backupDescription": "Bản sao lưu 3x-ui được tạo lúc `{{ .Time }}`",
+      "backupDescription": "Bản sao lưu uq-ui được tạo lúc `{{ .Time }}`",
       "backupUnavailable": "❌ Dịch vụ sao lưu không khả dụng",
       "backupFailed": "❌ Không thể đọc bản sao lưu cơ sở dữ liệu: {{ .Error }}",
       "usageHint": "⚠️ Cách dùng: `!usage <email>` hoặc `/usage <email>`",
@@ -3441,14 +3442,14 @@
   },
   "wechat": {
     "test": {
-      "title": "Kiểm tra thông báo WeChat của 3x-ui",
-      "body": "Đây là thông báo thử nghiệm từ 3x-ui. Không bao gồm tệp cơ sở dữ liệu hoặc cấu hình."
+      "title": "Kiểm tra thông báo WeChat của uq-ui",
+      "body": "Đây là thông báo thử nghiệm từ uq-ui. Không bao gồm tệp cơ sở dữ liệu hoặc cấu hình."
     },
     "report": {
-      "title": "Báo cáo trạng thái 3x-ui",
+      "title": "Báo cáo trạng thái uq-ui",
       "counts": "Tổng: {{ .Total }} | Đã tắt: {{ .Disabled }} | Hết hạn: {{ .Expired }} | Hết lưu lượng: {{ .Depleted }}",
-      "trafficUsed": "Lưu lượng 3x-ui đã dùng",
-      "trafficRemaining": "Lưu lượng 3x-ui còn lại",
+      "trafficUsed": "Lưu lượng uq-ui đã dùng",
+      "trafficRemaining": "Lưu lượng uq-ui còn lại",
       "trafficQuotaUnset": "Chưa đặt hạn mức"
     }
   },

@@ -8,9 +8,9 @@ import (
 
 	"github.com/xlzd/gotp"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 func TestResetSettingsRegeneratesSubscriptionPaths(t *testing.T) {
@@ -102,7 +102,7 @@ func TestResetSettingsKeepsWhatNodesKnowThePanelBy(t *testing.T) {
 
 func setupSettingTestDB(t *testing.T) {
 	t.Helper()
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 }
 
 func TestGetAllSettingViewRedactsSecrets(t *testing.T) {

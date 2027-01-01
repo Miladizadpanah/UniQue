@@ -8,9 +8,9 @@ import (
 
 	"github.com/op/go-logging"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	xuilogger "github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	uquilogger "github.com/Miladizadpanah/UniQue/v3/internal/logger"
 )
 
 // seedDiagInbound also links one client: a client-less inbound is its own advisory,
@@ -236,7 +236,7 @@ func TestSubBalancerProblemsStoredObservatoryOverride(t *testing.T) {
 // The existing last-state list logger sees these codes like any other advisory.
 func TestSubBalancerProblemsObservatoryLogTransitions(t *testing.T) {
 	setupSubBalancerDB(t)
-	xuilogger.InitLogger(logging.DEBUG)
+	uquilogger.InitLogger(logging.DEBUG)
 	bal := &model.SubBalancer{Id: 9201, Remark: "obs-log-9201", InboundIds: []int{1}}
 	problems := []SubBalancerProblem{{Code: SubBalancerProblemInvalidObservatoryInterval, Detail: "5s"}}
 
@@ -308,7 +308,7 @@ func TestSubBalancerProblemsInboundWithoutClients(t *testing.T) {
 
 // The log is the contract, not the fingerprint map: assert on what was written.
 func TestLogSubBalancerProblemsDeduplicates(t *testing.T) {
-	xuilogger.InitLogger(logging.DEBUG)
+	uquilogger.InitLogger(logging.DEBUG)
 	bal := &model.SubBalancer{Id: 9001, Remark: "dedup-9001", InboundIds: []int{5}}
 	problem := []SubBalancerProblem{{Code: SubBalancerProblemUnknownInbound, InboundIds: []int{5}}}
 
@@ -346,7 +346,7 @@ func TestLogSubBalancerProblemsDeduplicates(t *testing.T) {
 
 // GetLogs returns newest first and caps at c, so read a large window and take a
 // snapshot before each call instead of trusting absolute indices.
-func logLines() []string { return xuilogger.GetLogs(1_000_000, "DEBUG") }
+func logLines() []string { return uquilogger.GetLogs(1_000_000, "DEBUG") }
 
 func logLinesSince(n int) []string {
 	all := logLines()

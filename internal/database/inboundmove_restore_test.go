@@ -12,8 +12,8 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
 )
 
 func TestInboundMoveRestoreRequiresCompletedHistory(t *testing.T) {
@@ -101,18 +101,18 @@ func TestInboundMoveRestoreRequiresCompletedHistory(t *testing.T) {
 }
 
 func TestInboundMoveRestorePostgresRollsBackMissingHistory(t *testing.T) {
-	dsn := os.Getenv("XUI_TEST_PG_DSN")
+	dsn := os.Getenv("UQUI_TEST_PG_DSN")
 	if dsn == "" {
-		t.Skip("set XUI_TEST_PG_DSN to run restore history SQL in PostgreSQL")
+		t.Skip("set UQUI_TEST_PG_DSN to run restore history SQL in PostgreSQL")
 	}
-	t.Setenv("XUI_DB_TYPE", "postgres")
-	t.Setenv("XUI_DB_DSN", dsn)
+	t.Setenv("UQUI_DB_TYPE", "postgres")
+	t.Setenv("UQUI_DB_DSN", dsn)
 	cleanup, err := testpg.IsolatePackage("move_restore")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(cleanup)
-	db, err := gorm.Open(postgres.Open(os.Getenv("XUI_DB_DSN")))
+	db, err := gorm.Open(postgres.Open(os.Getenv("UQUI_DB_DSN")))
 	if err != nil {
 		t.Fatal(err)
 	}

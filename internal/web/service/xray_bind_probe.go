@@ -16,7 +16,7 @@ import (
 	"github.com/xtls/xray-core/transport/internet"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 // coreInboundSocketConfig builds generated streamSettings.sockopt through the core's parser.

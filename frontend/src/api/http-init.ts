@@ -269,7 +269,7 @@ export function withBasePath(path: string): string {
 }
 
 export function setupHttp(): void {
-  let basePath: string | null | undefined = window.X_UI_BASE_PATH;
+  let basePath: string | null | undefined = window.UQ_UI_BASE_PATH;
   if (!basePath) {
     const metaTag = document.querySelector('meta[name="base-path"]');
     basePath = metaTag ? metaTag.getAttribute('content') : null;

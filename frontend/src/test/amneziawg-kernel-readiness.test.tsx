@@ -28,7 +28,7 @@ function Harness({ nodeId, kernelMode }: { nodeId: number | null; kernelMode: bo
 const unavailable = new Msg(true, '', {
   ready: false,
   blockers: [{ code: 'tools', detail: 'awg' }],
-  installCommand: 'sudo x-ui install-awg-kernel',
+  installCommand: 'sudo uq-ui install-awg-kernel',
 });
 
 describe('AmneziaWG kernel readiness in the inbound form', () => {

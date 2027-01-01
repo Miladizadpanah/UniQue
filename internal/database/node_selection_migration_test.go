@@ -5,13 +5,13 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 // An older build added its own n<id>- tags to a node's selection. A tag of a server below the node, which
 // looks the same, is the node's and has to stay as it is.
 func TestSelectionStoredByPanelTagIsReadAsTheNodesTag(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "x-ui.db")
+	path := filepath.Join(t.TempDir(), "uq-ui.db")
 	if err := InitDB(path); err != nil {
 		t.Fatal(err)
 	}

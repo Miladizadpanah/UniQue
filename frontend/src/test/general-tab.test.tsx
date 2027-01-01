@@ -77,9 +77,9 @@ describe('GeneralTab', () => {
 
     expect(screen.getByText('Not configured').textContent).toBe('Not configured');
     expect(
-      screen.getByText(/sudo x-ui.*PostgreSQL Management.*Setup & Enable Automatic Maintenance/i)
+      screen.getByText(/sudo uq-ui.*PostgreSQL Management.*Setup & Enable Automatic Maintenance/i)
         .textContent,
-    ).toContain('sudo x-ui');
+    ).toContain('sudo uq-ui');
   });
 
   it('renders the localized PostgreSQL maintenance controls and validation message in zh-CN', async () => {
@@ -147,7 +147,7 @@ describe('GeneralTab', () => {
       const description =
         '开关设置期望状态，状态徽标显示经验证的主机就绪状态。仅当 public.clients 超过所有膨胀阈值且主机安全检查通过时，才按服务器本地时区运行。';
       const setupHint =
-        '要配置并登记此主机，请运行 sudo x-ui -> PostgreSQL Management -> Setup & Enable Automatic Maintenance。';
+        '要配置并登记此主机，请运行 sudo uq-ui -> PostgreSQL Management -> Setup & Enable Automatic Maintenance。';
 
       await renderGeneralTab(updateSetting, setting);
 

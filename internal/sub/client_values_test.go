@@ -9,7 +9,7 @@ import (
 
 	"github.com/xtls/xray-core/infra/conf"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 // xray-core reads an XHTTP range from "500-600" or from the bare number 500, and its server

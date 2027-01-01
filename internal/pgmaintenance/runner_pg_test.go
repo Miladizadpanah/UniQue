@@ -20,8 +20,8 @@ import (
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
 )
 
 var pgMaintenanceTestSeq atomic.Uint64
@@ -35,13 +35,13 @@ type maintenanceTestDB struct {
 
 func newMaintenanceTestDB(t *testing.T) *maintenanceTestDB {
 	t.Helper()
-	baseURL := strings.TrimSpace(os.Getenv("XUI_TEST_PG_DSN"))
+	baseURL := strings.TrimSpace(os.Getenv("UQUI_TEST_PG_DSN"))
 	if baseURL == "" {
-		t.Skip("set XUI_TEST_PG_DSN to run PostgreSQL maintenance integration tests")
+		t.Skip("set UQUI_TEST_PG_DSN to run PostgreSQL maintenance integration tests")
 	}
 	u, err := url.Parse(baseURL)
 	if err != nil {
-		t.Fatalf("parse XUI_TEST_PG_DSN: %v", err)
+		t.Fatalf("parse UQUI_TEST_PG_DSN: %v", err)
 	}
 	cfg, err := pgx.ParseConfig(baseURL)
 	if err != nil {
@@ -55,7 +55,7 @@ func newMaintenanceTestDB(t *testing.T) *maintenanceTestDB {
 	}
 	t.Cleanup(func() { _ = admin.Close(context.Background()) })
 	seq := pgMaintenanceTestSeq.Add(1)
-	dbname := fmt.Sprintf("xui_maint_%d_%d", os.Getpid(), seq)
+	dbname := fmt.Sprintf("uqui_maint_%d_%d", os.Getpid(), seq)
 	quoted := pgx.Identifier{dbname}.Sanitize()
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+quoted); err != nil {
 		t.Fatalf("create disposable database: %v", err)
@@ -260,15 +260,15 @@ func TestRunnerCompactsBloatedClientsAndVerifiesCleanup(t *testing.T) {
 	}
 	setMaintenanceSettings(t, db.conn, true, baseNow.Format("15:04"))
 
-	// A pending restore shared through xui_maintenance blocks the day's attempt.
+	// A pending restore shared through uqui_maintenance blocks the day's attempt.
 	owner, err := pgx.Connect(ctx, runnerConfig.DSN)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer owner.Close(ctx)
-	if _, err := owner.Exec(ctx, `CREATE SCHEMA xui_maintenance;
-		CREATE TABLE xui_maintenance.restore_pending (id int PRIMARY KEY);
-		INSERT INTO xui_maintenance.restore_pending VALUES (1)`); err != nil {
+	if _, err := owner.Exec(ctx, `CREATE SCHEMA uqui_maintenance;
+		CREATE TABLE uqui_maintenance.restore_pending (id int PRIMARY KEY);
+		INSERT INTO uqui_maintenance.restore_pending VALUES (1)`); err != nil {
 		t.Fatal(err)
 	}
 	restoreBlocked, err := runner.Run(ctx)
@@ -278,7 +278,7 @@ func TestRunnerCompactsBloatedClientsAndVerifiesCleanup(t *testing.T) {
 	if status := InspectMarker(CompactionMarkerPath()); status.State != MarkerAbsent {
 		t.Fatalf("restore-pending skip left marker: %+v", status)
 	}
-	if _, err := db.conn.Exec(ctx, `DROP SCHEMA xui_maintenance CASCADE`); err != nil {
+	if _, err := db.conn.Exec(ctx, `DROP SCHEMA uqui_maintenance CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -287,7 +287,7 @@ func TestRunnerCompactsBloatedClientsAndVerifiesCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	externalCfg.RuntimeParams["application_name"] = "3x-ui-pg-repack"
+	externalCfg.RuntimeParams["application_name"] = "uq-ui-pg-repack"
 	external, err := pgx.ConnectConfig(ctx, externalCfg)
 	if err != nil {
 		t.Fatal(err)
@@ -587,7 +587,7 @@ func TestPostgresCoordinationLocksAndSessionLoss(t *testing.T) {
 	// be able to acquire, and keepalive checks report the loss.
 	var pid int32
 	if err := db.conn.QueryRow(ctx, `SELECT pid FROM pg_stat_activity
-		WHERE datname = $1 AND application_name = '3x-ui-maintenance' AND pid <> pg_backend_pid()
+		WHERE datname = $1 AND application_name = 'uq-ui-maintenance' AND pid <> pg_backend_pid()
 		LIMIT 1`, db.dbname).Scan(&pid); err != nil {
 		t.Fatalf("find coordination backend: %v", err)
 	}
@@ -759,7 +759,7 @@ func TestRunnerCleanFailureLeavesVerifiedCleanup(t *testing.T) {
 }
 
 func TestRunnerCrashHelper(t *testing.T) {
-	if os.Getenv("XUI_TEST_RUNNER_HELPER") != "1" {
+	if os.Getenv("UQUI_TEST_RUNNER_HELPER") != "1" {
 		return
 	}
 	fixedNow := time.Date(2026, 12, 23, 3, 2, 0, 0, time.Local)
@@ -794,7 +794,7 @@ func TestRunnerCoordinatorDeathLeavesDurableMarkerForExplicitRecovery(t *testing
 	t.Setenv(PGRepackEnv, wrapper)
 	ctx := context.Background()
 	child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRunnerCrashHelper$")
-	child.Env = append(os.Environ(), "XUI_TEST_RUNNER_HELPER=1")
+	child.Env = append(os.Environ(), "UQUI_TEST_RUNNER_HELPER=1")
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -981,7 +981,7 @@ func TestRunnerCoordinatorSessionLossDuringExecutionRequiresRecovery(t *testing.
 	var pid int32
 	for attempt := 0; attempt < 100; attempt++ {
 		err := db.conn.QueryRow(ctx, `SELECT pid FROM pg_stat_activity
-			WHERE datname = $1 AND application_name = '3x-ui-maintenance' AND pid <> pg_backend_pid()
+			WHERE datname = $1 AND application_name = 'uq-ui-maintenance' AND pid <> pg_backend_pid()
 			LIMIT 1`, db.dbname).Scan(&pid)
 		if err == nil {
 			break
@@ -1380,7 +1380,7 @@ func TestHostGuardSurvivesBackupChildAndScopesTarget(t *testing.T) {
 }
 
 func TestRunnerRejectsRelocatedPostgresUntilReenrollment(t *testing.T) {
-	if os.Getenv("XUI_TEST_PG_DSN") == "" {
+	if os.Getenv("UQUI_TEST_PG_DSN") == "" {
 		t.Skip("requires the PostgreSQL maintenance integration environment")
 	}
 	for _, name := range []string{"initdb", "pg_ctl"} {
@@ -1390,7 +1390,7 @@ func TestRunnerRejectsRelocatedPostgresUntilReenrollment(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	root, err := os.MkdirTemp("", "xui-pg-")
+	root, err := os.MkdirTemp("", "uqui-pg-")
 	if err != nil {
 		t.Fatal(err)
 	}

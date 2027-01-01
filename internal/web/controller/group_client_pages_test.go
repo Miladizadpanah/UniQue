@@ -14,12 +14,12 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 const groupAPI = "/panel/api/clients"
@@ -31,7 +31,7 @@ func groupTestRouter(t *testing.T) *gin.Engine {
 		t.Fatal(err)
 	}
 	t.Cleanup(cleanup)
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	router := gin.New()
 	routes := router.Group(groupAPI)
 	NewGroupController(routes)
@@ -264,7 +264,7 @@ func TestGroupSubscriptionExportRejectsFailedReadBeforeSendingFile(t *testing.T)
 
 func TestGroupSubscriptionExportAndPagingHTTP(t *testing.T) {
 	sizes := []int{1000}
-	if os.Getenv("XUI_SCALE_TEST") != "" {
+	if os.Getenv("UQUI_SCALE_TEST") != "" {
 		sizes = append(sizes, 10000, 50000)
 	}
 	for _, size := range sizes {
@@ -292,7 +292,7 @@ func testGroupSubscriptionExportAndPaging(t *testing.T, size int) {
 	}
 	total := min(size, 10000) - 1
 	page := groupPage(t, router, "group=staff&mode=links")
-	if os.Getenv("XUI_SCALE_TEST") != "" {
+	if os.Getenv("UQUI_SCALE_TEST") != "" {
 		pageResponse := groupAPIRequest(router, http.MethodGet, "/groups/clientPage?group=staff&mode=links", "")
 		emailResponse := groupAPIRequest(router, http.MethodGet, "/groups/staff/emails", "")
 		t.Logf("%d clients, %d links: page %d bytes, legacy emails %d bytes", size, total, pageResponse.Body.Len(), emailResponse.Body.Len())

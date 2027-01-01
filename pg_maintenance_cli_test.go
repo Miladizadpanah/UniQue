@@ -14,25 +14,25 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/pgmaintenance"
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/pgmaintenance"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 func TestSetupRejectsChangedPanelDatabaseEnvironment(t *testing.T) {
-	const configured = "postgres://panel:test@127.0.0.1:55432/xui"
-	valid := "XUI_DB_TYPE=postgres\x00XUI_DB_DSN=" + configured + "\x00API_TOKEN=unused\x00"
+	const configured = "postgres://panel:test@127.0.0.1:55432/uqui"
+	valid := "UQUI_DB_TYPE=postgres\x00UQUI_DB_DSN=" + configured + "\x00API_TOKEN=unused\x00"
 	if err := matchPanelDatabaseEnv([]byte(valid), "postgres", configured); err != nil {
 		t.Fatal(err)
 	}
 	for _, input := range []string{
 		strings.Replace(valid, "55432", "55433", 1),
 		strings.Replace(valid, "TYPE=postgres", "TYPE=sqlite", 1),
-		"XUI_DB_TYPE=postgres\x00",
-		valid + "XUI_DB_DSN=" + configured + "\x00",
+		"UQUI_DB_TYPE=postgres\x00",
+		valid + "UQUI_DB_DSN=" + configured + "\x00",
 	} {
 		if err := matchPanelDatabaseEnv([]byte(input), "postgres", configured); err == nil || strings.Contains(err.Error(), configured) {
 			t.Fatal("unsafe running configuration was accepted or exposed")
@@ -42,13 +42,13 @@ func TestSetupRejectsChangedPanelDatabaseEnvironment(t *testing.T) {
 
 func TestOfflinePanelServiceConfigOverrides(t *testing.T) {
 	dir := t.TempDir()
-	envPath := filepath.Join(dir, "x-ui")
-	const dsn = "postgres://panel:SecretPass999@127.0.0.1:55432/xui?sslmode=disable"
-	if err := os.WriteFile(envPath, []byte("XUI_DB_TYPE=postgres\nXUI_DB_DSN="+dsn+"\n"), 0o600); err != nil {
+	envPath := filepath.Join(dir, "uq-ui")
+	const dsn = "postgres://panel:SecretPass999@127.0.0.1:55432/uqui?sslmode=disable"
+	if err := os.WriteFile(envPath, []byte("UQUI_DB_TYPE=postgres\nUQUI_DB_DSN="+dsn+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	conflictEnv := filepath.Join(dir, "override.env")
-	if err := os.WriteFile(conflictEnv, []byte("XUI_DB_DSN=postgres://panel:OtherSecret@127.0.0.1:55433/other?sslmode=disable\n"), 0o600); err != nil {
+	if err := os.WriteFile(conflictEnv, []byte("UQUI_DB_DSN=postgres://panel:OtherSecret@127.0.0.1:55433/other?sslmode=disable\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	matchingEnv := filepath.Join(dir, "extra-ok.env")
@@ -69,11 +69,11 @@ func TestOfflinePanelServiceConfigOverrides(t *testing.T) {
 		envFiles  string
 	}{
 		{name: "masked service", loadState: "masked", envFiles: envPath + " (ignore_errors=yes)"},
-		{name: "conflicting Environment DSN", loadState: "loaded", envProp: "XUI_DB_DSN=postgres://panel:OtherSecret@127.0.0.1:55433/other", envFiles: envPath + " (ignore_errors=yes)"},
-		{name: "conflicting Environment type", loadState: "loaded", envProp: "XUI_DB_TYPE=sqlite", envFiles: envPath + " (ignore_errors=yes)"},
+		{name: "conflicting Environment DSN", loadState: "loaded", envProp: "UQUI_DB_DSN=postgres://panel:OtherSecret@127.0.0.1:55433/other", envFiles: envPath + " (ignore_errors=yes)"},
+		{name: "conflicting Environment type", loadState: "loaded", envProp: "UQUI_DB_TYPE=sqlite", envFiles: envPath + " (ignore_errors=yes)"},
 		{name: "conflicting additional EnvironmentFile", loadState: "loaded", envFiles: envPath + " (ignore_errors=yes) " + conflictEnv + " (ignore_errors=no)"},
 		{name: "missing reference to installed env file", loadState: "loaded", envFiles: matchingEnv + " (ignore_errors=yes)"},
-		{name: "malformed Environment quotes", loadState: "loaded", envProp: `XUI_DB_TYPE="postgres`, envFiles: envPath + " (ignore_errors=yes)"},
+		{name: "malformed Environment quotes", loadState: "loaded", envProp: `UQUI_DB_TYPE="postgres`, envFiles: envPath + " (ignore_errors=yes)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := verifyOfflinePanelServiceConfig(envPath, "postgres", dsn, tc.loadState, tc.envProp, tc.envFiles)
@@ -96,31 +96,31 @@ func TestComputeTraverseACLSpecPreservesMasks(t *testing.T) {
 		{
 			name: "plain 0700 directory without mask",
 			acl:  "user::rwx\ngroup::---\nother::---\n",
-			want: "u:xui-pg-maintenance:--x,m::--x",
+			want: "u:uqui-pg-maintenance:--x,m::--x",
 		},
 		{
 			name: "redundant mask::--- left after setfacl -x with group::---",
 			acl:  "user::rwx\ngroup::---\nmask::---\nother::---\n",
-			want: "u:xui-pg-maintenance:--x,m::--x",
+			want: "u:uqui-pg-maintenance:--x,m::--x",
 		},
 		{
 			name: "non-x mask with no latent x preserves r bit",
 			acl:  "user::rwx\ngroup::r--\ngroup:dba:r--\nmask::r--\nother::---\n",
-			want: "u:xui-pg-maintenance:--x,m::r-x",
+			want: "u:uqui-pg-maintenance:--x,m::r-x",
 		},
 		{
 			name: "existing x mask unchanged",
 			acl:  "user::rwx\ngroup::r-x\ngroup:dba:r-x\nmask::r-x\nother::---\n",
-			want: "u:xui-pg-maintenance:--x",
+			want: "u:uqui-pg-maintenance:--x",
 		},
 		{
 			name: "default ACL entries ignored when checking access mask",
 			acl:  "user::rwx\ngroup::---\nmask::---\nother::---\ndefault:user::rwx\ndefault:group::r-x\ndefault:mask::r-x\ndefault:other::---\n",
-			want: "u:xui-pg-maintenance:--x,m::--x",
+			want: "u:uqui-pg-maintenance:--x,m::--x",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := computeTraverseACLSpec(tc.acl, "xui-pg-maintenance")
+			got, err := computeTraverseACLSpec(tc.acl, "uqui-pg-maintenance")
 			if err != nil || got != tc.want {
 				t.Fatalf("computeTraverseACLSpec = %q, %v; want %q", got, err, tc.want)
 			}
@@ -145,7 +145,7 @@ func TestComputeTraverseACLSpecPreservesMasks(t *testing.T) {
 		},
 		{
 			name: "existing deliberate runner ACL entry",
-			acl:  "user::rwx\nuser:xui-pg-maintenance:---\ngroup::---\nmask::---\nother::---\n",
+			acl:  "user::rwx\nuser:uqui-pg-maintenance:---\ngroup::---\nmask::---\nother::---\n",
 		},
 		{
 			name: "unsupported ACL tag",
@@ -153,7 +153,7 @@ func TestComputeTraverseACLSpecPreservesMasks(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got, err := computeTraverseACLSpec(tc.acl, "xui-pg-maintenance"); err == nil {
+			if got, err := computeTraverseACLSpec(tc.acl, "uqui-pg-maintenance"); err == nil {
 				t.Fatalf("%s was unexpectedly accepted: %q", tc.name, got)
 			}
 		})
@@ -211,7 +211,7 @@ func TestEnsureTraverseACLWithRealRunnerPermissions(t *testing.T) {
 			t.Skipf("%s is unavailable: %v", tool, err)
 		}
 	}
-	dir, err := os.MkdirTemp("/var/tmp", "xui-traverse-acl-")
+	dir, err := os.MkdirTemp("/var/tmp", "uqui-traverse-acl-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,9 +226,9 @@ func TestEnsureTraverseACLWithRealRunnerPermissions(t *testing.T) {
 }
 
 func TestCLISettingEnablePostgresAutoMaintenanceRejectsSQLite(t *testing.T) {
-	t.Setenv("XUI_DB_TYPE", "sqlite")
-	t.Setenv("XUI_DB_DSN", "")
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	t.Setenv("UQUI_DB_TYPE", "sqlite")
+	t.Setenv("UQUI_DB_DSN", "")
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 
 	err := enablePostgresAutoMaintenanceSetting()
 	if err == nil || !strings.Contains(err.Error(), "PostgreSQL") {
@@ -247,9 +247,9 @@ func TestCLISettingEnablePostgresAutoMaintenance(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("requires Linux host")
 	}
-	rootDSN := strings.TrimSpace(os.Getenv("XUI_TEST_PG_DSN"))
+	rootDSN := strings.TrimSpace(os.Getenv("UQUI_TEST_PG_DSN"))
 	if rootDSN == "" {
-		t.Skip("set XUI_TEST_PG_DSN to run PostgreSQL CLI maintenance setting test")
+		t.Skip("set UQUI_TEST_PG_DSN to run PostgreSQL CLI maintenance setting test")
 	}
 	toolPath, err := exec.LookPath("pg_repack")
 	if err != nil {
@@ -262,7 +262,7 @@ func TestCLISettingEnablePostgresAutoMaintenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dbName := fmt.Sprintf("xui_cli_maint_%d_%d", os.Getpid(), time.Now().UnixNano()%100000)
+	dbName := fmt.Sprintf("uqui_cli_maint_%d_%d", os.Getpid(), time.Now().UnixNano()%100000)
 	quotedDB := pgx.Identifier{dbName}.Sanitize()
 	if _, err := rootConn.Exec(ctx, "CREATE DATABASE "+quotedDB); err != nil {
 		_ = rootConn.Close(context.Background())
@@ -294,8 +294,8 @@ func TestCLISettingEnablePostgresAutoMaintenance(t *testing.T) {
 	}
 	defer adminConn.Close(context.Background())
 
-	t.Setenv("XUI_DB_TYPE", "postgres")
-	t.Setenv("XUI_DB_DSN", adminDSN)
+	t.Setenv("UQUI_DB_TYPE", "postgres")
+	t.Setenv("UQUI_DB_DSN", adminDSN)
 	if err := database.InitDB(filepath.Join(t.TempDir(), "unused.db")); err != nil {
 		t.Fatal(err)
 	}
@@ -316,8 +316,8 @@ func TestCLISettingEnablePostgresAutoMaintenance(t *testing.T) {
 	}
 	_ = database.CloseDB()
 
-	t.Setenv("XUI_DB_TYPE", "postgres")
-	t.Setenv("XUI_DB_DSN", panelDSN)
+	t.Setenv("UQUI_DB_TYPE", "postgres")
+	t.Setenv("UQUI_DB_DSN", panelDSN)
 	stateDir := t.TempDir()
 	t.Setenv(pgmaintenance.StateDirEnv, stateDir)
 	if err := database.OpenInitializedDB(filepath.Join(t.TempDir(), "unused.db")); err != nil {
@@ -422,7 +422,7 @@ func TestCLISettingEnablePostgresAutoMaintenance(t *testing.T) {
 	if pending, err := database.PostgresRestorePending(database.GetDB()); err != nil || !pending {
 		t.Fatalf("activation altered the pending restore marker: pending=%v, err=%v", pending, err)
 	}
-	if err := database.GetDB().Exec("DELETE FROM xui_maintenance.restore_pending").Error; err != nil {
+	if err := database.GetDB().Exec("DELETE FROM uqui_maintenance.restore_pending").Error; err != nil {
 		t.Fatal(err)
 	}
 

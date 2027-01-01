@@ -30,6 +30,7 @@ import { setMessageInstance } from '@/utils/messageBus';
 import SponsorSlot from '@/components/sponsor/SponsorSlot';
 import { pauseAnimationsUntilLeave, themeModeKey, useTheme } from '@/hooks/useTheme';
 import { LoginFormSchema, TwoFactorCodeSchema, type LoginFormValues } from '@/schemas/login';
+import uqMark from '@/assets/brand/uq-mark.svg';
 import './LoginPage.css';
 
 type LoginForm = LoginFormValues;
@@ -170,7 +171,8 @@ export default function LoginPage() {
             ) : (
               <div className="login-card">
                 <div className="brand">
-                  <span className="brand-name">3X-UI</span>
+                  <img src={uqMark} alt="" className="brand-logo" width={56} height={56} />
+                  <span className="brand-name">{t('pages.login.brand')}</span>
                   <span className="brand-accent" aria-hidden="true" />
                 </div>
                 <h2 className="welcome">

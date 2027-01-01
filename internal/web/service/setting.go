@@ -20,20 +20,20 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/pgmaintenance"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/netproxy"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/random"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/reflect_util"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/totp"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/entity"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray/dnsconf"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/pgmaintenance"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/common"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/netproxy"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/random"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/reflect_util"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/totp"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/entity"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray/dnsconf"
 )
 
 //go:embed config.json
@@ -81,7 +81,7 @@ var defaultValueMap = map[string]string{
 	"nodeMtlsClientKeyPem":        "",
 	"nodeMtlsClientCertSha256":    "",
 	"nodeMtlsClientCAPem":         "",
-	"webBasePath":                 normalizeBasePath(getEnv("XUI_INIT_WEB_BASE_PATH", "/")),
+	"webBasePath":                 normalizeBasePath(getEnv("UQUI_INIT_WEB_BASE_PATH", "/")),
 	"sessionMaxAge":               "360",
 	"publicIpRefreshMinutes":      "5",
 	"publicIpv6Detect":            "true",
@@ -970,7 +970,7 @@ func (s *SettingService) GetPort() (int, error) {
 }
 
 // GetListenPort returns the port the panel actually listens on: a valid
-// XUI_PORT overrides the stored webPort.
+// UQUI_PORT overrides the stored webPort.
 func (s *SettingService) GetListenPort() (int, error) {
 	if port, configured, err := config.GetPortOverride(); configured && err == nil {
 		return port, nil

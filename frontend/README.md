@@ -1,4 +1,4 @@
-# 3x-ui frontend
+# uq-ui frontend
 
 React 19 + Ant Design 6 + TypeScript + Vite 8. Three SPA bundles —
 `index.html` (admin panel SPA, all `/panel/*` routes), `login.html`
@@ -242,7 +242,7 @@ via `import.meta.glob`.
 frontend, and a workbench for its components. It is not part of the shipped
 panel — nothing here is embedded into the Go binary. The built Storybook is
 published with the docs site at
-[docs.sanaei.dev/storybook](https://docs.sanaei.dev/storybook/) by
+[uq-ui docs/storybook](https://github.com/Miladizadpanah/UniQue/tree/main/docs/storybook/) by
 `.github/workflows/docs-deploy.yml`.
 
 ```sh

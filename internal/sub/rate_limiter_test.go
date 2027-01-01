@@ -12,8 +12,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 func baseTime() time.Time {
@@ -244,8 +244,8 @@ func TestSUBControllerRateLimitCoversAllRoutes(t *testing.T) {
 	if err := os.WriteFile("internal/web/dist/subpage.html", []byte("<html><head></head><body></body></html>"), 0o644); err != nil {
 		t.Fatalf("write subpage: %v", err)
 	}
-	t.Setenv("XUI_DB_FOLDER", tmp)
-	dbtest.InitDB(t, filepath.Join(tmp, "x-ui.db"))
+	t.Setenv("UQUI_DB_FOLDER", tmp)
+	dbtest.InitDB(t, filepath.Join(tmp, "uq-ui.db"))
 
 	limited := func(withLimit bool) *gin.Engine {
 		router := gin.New()

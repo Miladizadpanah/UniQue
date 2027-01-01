@@ -24,12 +24,12 @@ the compiled test under a process monitor to capture peak RSS separately.
 
 ```sh
 go test -c -o /tmp/inbound-summary.test ./internal/web/controller
-GOMAXPROCS=2 GOMEMLIMIT=4GiB XUI_SUMMARY_SCALE_TEST=1 \
+GOMAXPROCS=2 GOMEMLIMIT=4GiB UQUI_SUMMARY_SCALE_TEST=1 \
   /usr/bin/time -v /tmp/inbound-summary.test \
   -test.run '^TestInboundSummaryProjectionScale$' -test.v
 ```
 
-For PostgreSQL, set `XUI_DB_TYPE=postgres` and `XUI_DB_DSN` to a disposable
+For PostgreSQL, set `UQUI_DB_TYPE=postgres` and `UQUI_DB_DSN` to a disposable
 database. The fixture isolates each size in a separate schema. The default
 test without the scale flag covers the 1,000-membership case.
 

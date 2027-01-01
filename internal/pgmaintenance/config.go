@@ -17,10 +17,10 @@ import (
 )
 
 const (
-	DSNEnv      = "XUI_PG_MAINTENANCE_DSN"
-	PGRepackEnv = "XUI_PG_MAINTENANCE_PGREPACK"
-	StateDirEnv = "XUI_PG_MAINTENANCE_STATE_DIR"
-	DataDirEnv  = "XUI_PG_MAINTENANCE_DATA_DIR"
+	DSNEnv      = "UQUI_PG_MAINTENANCE_DSN"
+	PGRepackEnv = "UQUI_PG_MAINTENANCE_PGREPACK"
+	StateDirEnv = "UQUI_PG_MAINTENANCE_STATE_DIR"
+	DataDirEnv  = "UQUI_PG_MAINTENANCE_DATA_DIR"
 )
 
 // RunnerConfig is the protected host-administrator configuration for the runner.
@@ -193,7 +193,7 @@ func ParseTrustedDSN(dsn string) (*RunnerConfig, error) {
 	if pgcfg.Host != host || int(pgcfg.Port) != port || pgcfg.Database != dbname || pgcfg.User != user {
 		return nil, errors.New("PostgreSQL DSN parsed inconsistently")
 	}
-	pgcfg.RuntimeParams["application_name"] = "3x-ui-pg-maintenance"
+	pgcfg.RuntimeParams["application_name"] = "uq-ui-pg-maintenance"
 	pgcfg.RuntimeParams["search_path"] = "pg_catalog, pg_temp"
 	pgcfg.ConnectTimeout = 5 * time.Second
 	return &RunnerConfig{
@@ -233,7 +233,7 @@ func (c *RunnerConfig) PGEnv() []string {
 		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 		"LANG=C",
 		"LC_ALL=C",
-		"PGAPPNAME=3x-ui-pg-repack",
+		"PGAPPNAME=uq-ui-pg-repack",
 		"PGHOST=" + c.Host,
 		"PGPORT=" + strconv.Itoa(c.Port),
 		"PGDATABASE=" + c.Database,

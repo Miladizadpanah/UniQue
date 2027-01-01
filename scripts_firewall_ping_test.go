@@ -53,7 +53,7 @@ func TestFirewallMenuTogglePing(t *testing.T) {
 	if err != nil {
 		t.Fatal("bash is required for the menu regression tests")
 	}
-	sourceBytes, err := os.ReadFile("x-ui.sh")
+	sourceBytes, err := os.ReadFile("uq-ui.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ ufw() {
 	for _, name := range []string{"confirm", "ufw_ping_rule", "ufw_ping_target", "toggle_ping"} {
 		definition := menuBasePathFunction(string(sourceBytes), name)
 		if definition == "" {
-			t.Fatalf("x-ui.sh has no %s function", name)
+			t.Fatalf("uq-ui.sh has no %s function", name)
 		}
 		driver += definition
 	}

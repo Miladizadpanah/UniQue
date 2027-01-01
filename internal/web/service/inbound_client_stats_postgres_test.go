@@ -4,12 +4,12 @@ import (
 	"os"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
 )
 
 func TestClientStatsIdentitiesPostgres(t *testing.T) {
-	if os.Getenv("XUI_DB_TYPE") != "postgres" || os.Getenv("XUI_DB_DSN") == "" {
-		t.Skip("requires XUI_DB_TYPE=postgres and XUI_DB_DSN")
+	if os.Getenv("UQUI_DB_TYPE") != "postgres" || os.Getenv("UQUI_DB_DSN") == "" {
+		t.Skip("requires UQUI_DB_TYPE=postgres and UQUI_DB_DSN")
 	}
 	cleanup, err := testpg.IsolatePackage("stats_identities")
 	if err != nil {

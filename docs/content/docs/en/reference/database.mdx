@@ -1,17 +1,17 @@
 ---
 title: Database
-description: 3x-ui storage backends — SQLite (default) and PostgreSQL — the database path, connection pool, and SQLite-to-PostgreSQL migration.
+description: uq-ui storage backends — SQLite (default) and PostgreSQL — the database path, connection pool, and SQLite-to-PostgreSQL migration.
 icon: Database
 ---
 
-3x-ui stores everything — inbounds, clients, settings — in a database. You choose
+uq-ui stores everything — inbounds, clients, settings — in a database. You choose
 the backend at install time; both are first-class.
 
 ## SQLite (default)
 
-A single file at `/etc/x-ui/x-ui.db`. Zero setup, ideal for small and medium
+A single file at `/etc/uq-ui/uq-ui.db`. Zero setup, ideal for small and medium
 deployments. The folder is configurable with
-[`XUI_DB_FOLDER`](/docs/reference/env-vars#database) (on Windows it defaults next
+[`UQUI_DB_FOLDER`](/docs/reference/env-vars#database) (on Windows it defaults next
 to the binary).
 
 ## PostgreSQL
@@ -19,20 +19,20 @@ to the binary).
 Recommended for high client counts or multi-node setups. The installer can
 install PostgreSQL locally for you, or accept a DSN to an existing server. At
 runtime the backend is selected via environment variables, which the installer
-writes to `/etc/default/x-ui`:
+writes to `/etc/default/uq-ui`:
 
-```bash title="/etc/default/x-ui"
-XUI_DB_TYPE=postgres
-XUI_DB_DSN=postgres://xui:password@127.0.0.1:5432/xui?sslmode=disable
+```bash title="/etc/default/uq-ui"
+UQUI_DB_TYPE=postgres
+UQUI_DB_DSN=postgres://uqui:password@127.0.0.1:5432/uqui?sslmode=disable
 ```
 
-Tune the connection pool with `XUI_DB_MAX_OPEN_CONNS` and
-`XUI_DB_MAX_IDLE_CONNS`.
+Tune the connection pool with `UQUI_DB_MAX_OPEN_CONNS` and
+`UQUI_DB_MAX_IDLE_CONNS`.
 
 ### Docker
 
 `docker compose up -d` keeps using SQLite. To run with the bundled PostgreSQL
-service, uncomment the two `XUI_DB_*` lines in `docker-compose.yml` and start
+service, uncomment the two `UQUI_DB_*` lines in `docker-compose.yml` and start
 with the profile:
 
 ```bash
@@ -45,13 +45,13 @@ Stop the panel, then move the existing SQLite install to PostgreSQL with the
 built-in command:
 
 ```bash
-x-ui migrate-db --dsn "postgres://xui:password@127.0.0.1:5432/xui?sslmode=disable"
+uq-ui migrate-db --dsn "postgres://uqui:password@127.0.0.1:5432/uqui?sslmode=disable"
 ```
 
-Then set `XUI_DB_TYPE` and `XUI_DB_DSN` in `/etc/default/x-ui` and restart:
+Then set `UQUI_DB_TYPE` and `UQUI_DB_DSN` in `/etc/default/uq-ui` and restart:
 
 ```bash
-systemctl restart x-ui
+systemctl restart uq-ui
 ```
 
 <Callout type="info">
@@ -66,14 +66,14 @@ Whichever backend you use, back it up regularly — see
 
 ## Maintenance locks
 
-Stop the panel before running `x-ui migrate`. The command waits up to five
+Stop the panel before running `uq-ui migrate`. The command waits up to five
 seconds for the database maintenance lock and reports an error if another panel
 or CLI process still holds it. In-panel restore drains admitted node polls and
 queued database writes before switching their database, then resumes work once
 the restored data is ready.
 
 PostgreSQL uses advisory lock key `0x3378756964626d74` within the database. The
-panel uses a dedicated session named `3x-ui-maintenance`. A connection proxy
+panel uses a dedicated session named `uq-ui-maintenance`. A connection proxy
 must preserve PostgreSQL sessions for this DSN. After losing the shared runtime
 session, the panel keeps Xray running and pauses database work until it reacquires
 the advisory lock. An interrupted exclusive operation is canceled and must
@@ -82,10 +82,10 @@ fence so another installation cannot enter while those writes could still commit
 
 If an interrupted PostgreSQL restore still needs data migration, startup retries
 that migration before serving requests. Cooperating installations share the
-recovery state in `xui_maintenance.restore_pending` in the target database.
+recovery state in `uqui_maintenance.restore_pending` in the target database.
 The first restore creates this schema, which needs database-level `CREATE`
 permission. Panel backups and restores exclude it. To recover after an
-interruption, restart the panel or run `x-ui migrate` while the panel is stopped,
+interruption, restart the panel or run `uq-ui migrate` while the panel is stopped,
 using the original application schema. Archive restore uses `pg_restore` and
 `psql` from a client package with the
 [restricted-mode security fix](https://www.postgresql.org/support/security/CVE-2026-18408/).
@@ -142,7 +142,7 @@ commands.
 
 **Supported deployment:** local PostgreSQL 16–18 on Debian/Ubuntu with systemd,
 using the panel's restricted non-superuser table owner role for `public.clients`
-and the dedicated unprivileged `xui-pg-maintenance` OS account with minimal
+and the dedicated unprivileged `uqui-pg-maintenance` OS account with minimal
 traversal (`--x`) access to PostgreSQL's verified data/tablespace/WAL paths.
 SQLite, remote PostgreSQL, Docker containers, non-Linux hosts, custom non-`public`
 `clients` schemas, legacy superuser/privileged panel roles and unenrolled systems
@@ -155,7 +155,7 @@ PostgreSQL 16–18 with a restricted `public.clients` owner role, run the root S
 menu and select:
 
 ```text
-sudo x-ui
+sudo uq-ui
   25. PostgreSQL Management
     11. Setup & Enable Automatic Maintenance
 ```
@@ -164,7 +164,7 @@ After explicit confirmation, this runs the single reusable idempotent setup
 command:
 
 ```bash
-sudo bash /usr/local/x-ui/scripts/install-postgres-maintenance.sh \
+sudo bash /usr/local/uq-ui/scripts/install-postgres-maintenance.sh \
   --provision --enable-timer --enable-setting
 ```
 
@@ -176,13 +176,13 @@ compaction or unresolved recovery markers. It then:
 1. Installs only the matching `postgresql-<major>-repack` (`>= 1.5.3`) and
    `pgstattuple` packages from configured `apt` sources if missing (without
    unrelated upgrades or package removals).
-2. Validates existing extensions and `pg_catalog.xui_maintenance_data_directory()`
+2. Validates existing extensions and `pg_catalog.uqui_maintenance_data_directory()`
    without replacing unexpected objects, creates any missing objects and applies
    only the restricted owner-mode grants.
 3. Applies minimal `--x` traversal ACLs to verified paths (including
-   `/etc/3x-ui` if needed) without exposing credentials or database files.
+   `/etc/uq-ui` if needed) without exposing credentials or database files.
 4. Enrolls the runner via `pg-maint-enroll`, enables
-   `3x-ui-pg-maintenance.timer`, waits for a fresh runner observation for the
+   `uq-ui-pg-maintenance.timer`, waits for a fresh runner observation for the
    enrolled target and enables only `postgresAutoMaintenanceEnabled` through
    the guarded activation command (preserving any existing
    schedule, defaulting to `03:00` server-local, without restarting the panel or
@@ -211,14 +211,14 @@ roles or grants). For example:
 
 ```bash
 sudo apt install postgresql-16-repack postgresql-client-16  # match your PostgreSQL major
-sudo -u postgres psql -d xui -c 'CREATE EXTENSION IF NOT EXISTS pgstattuple; CREATE EXTENSION IF NOT EXISTS pg_repack;'
+sudo -u postgres psql -d uqui -c 'CREATE EXTENSION IF NOT EXISTS pgstattuple; CREATE EXTENSION IF NOT EXISTS pg_repack;'
 ```
 
 Use a matched `pg_repack` 1.5.3 or later client and extension for the installed
 PostgreSQL major. A DBA installs the extensions and configures owner-mode access
 before enrollment. The runner uses the same local endpoint as the panel and a
 restricted login that owns `public.clients`. The service runs as the dedicated
-unprivileged `xui-pg-maintenance` OS account. It refuses superusers and roles
+unprivileged `uqui-pg-maintenance` OS account. It refuses superusers and roles
 that inherit elevated PostgreSQL privileges.
 
 Grant only the extension schema access, views and functions needed for table-owner
@@ -231,11 +231,11 @@ the active data directory and stays outside ordinary application backups.
 
 ```sql
 BEGIN;
-CREATE FUNCTION pg_catalog.xui_maintenance_data_directory() RETURNS text
+CREATE FUNCTION pg_catalog.uqui_maintenance_data_directory() RETURNS text
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
   RETURN pg_catalog.current_setting('data_directory');
-REVOKE ALL ON FUNCTION pg_catalog.xui_maintenance_data_directory() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION pg_catalog.xui_maintenance_data_directory() TO panel_owner;
+REVOKE ALL ON FUNCTION pg_catalog.uqui_maintenance_data_directory() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION pg_catalog.uqui_maintenance_data_directory() TO panel_owner;
 COMMIT;
 ```
 
@@ -248,12 +248,12 @@ exit. Verify paths and re-enroll before enabling compaction.
 Missing privileges, ambiguous tablespaces or an unverifiable path prevent a rewrite.
 
 ```bash
-sudo XUI_PG_MAINTENANCE_DATA_DIR=/var/lib/postgresql/16/main \
+sudo UQUI_PG_MAINTENANCE_DATA_DIR=/var/lib/postgresql/16/main \
   scripts/install-postgres-maintenance.sh --enable-timer
 ```
 
 Enrollment reads the local panel DSN or an explicitly supplied
-`XUI_PG_MAINTENANCE_DSN` for the same endpoint. It writes a protected
+`UQUI_PG_MAINTENANCE_DSN` for the same endpoint. It writes a protected
 `runner.env` (root-owned, mode `0640`). Backups, startup and restores must use
 the enrolled database endpoint. Keep host credentials and the PostgreSQL version
 matched to enrollment. The installer does not create database roles, grant
@@ -314,15 +314,15 @@ If a coordinator crashes or loses its database session while external work could
 still be running, the runner records **Recovery required** and refuses automatic
 retries. The panel refuses backup/restore/migration while the compaction marker
 remains. Recover explicitly as host administrator: stop the timer
-(`systemctl stop 3x-ui-pg-maintenance.timer`), verify no `pg_repack`/`pg_dump`
+(`systemctl stop uq-ui-pg-maintenance.timer`), verify no `pg_repack`/`pg_dump`
 process is active, inspect any reported `repack` work objects (never drop objects by
 guessed names; use the documented PostgreSQL cleanup procedure), then run the
 verification command through systemd without putting credentials in arguments:
 
 ```bash
-sudo systemd-run --wait --pipe --collect -p User=xui-pg-maintenance -p Group=xui-pg-maintenance \
-  -p EnvironmentFile=/etc/3x-ui/postgres-maintenance/runner.env \
-  /usr/local/libexec/3x-ui-pg-maintenance pg-maint-recover
+sudo systemd-run --wait --pipe --collect -p User=uqui-pg-maintenance -p Group=uqui-pg-maintenance \
+  -p EnvironmentFile=/etc/uq-ui/postgres-maintenance/runner.env \
+  /usr/local/libexec/uq-ui-pg-maintenance pg-maint-recover
 ```
 
 This clears a stale compaction marker only after target/residue/session

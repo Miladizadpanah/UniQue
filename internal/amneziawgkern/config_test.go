@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/amneziawg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/amneziawg"
 )
 
 func testInstance() amneziawg.Instance {
@@ -111,11 +111,11 @@ func TestBuildSpecMasqueradesSubnetNotHostAddress(t *testing.T) {
 	if !strings.Contains(s.nat, "ip saddr 10.8.1.0/24 oifname \"ens3\" masquerade") {
 		t.Fatalf("NAT transaction does not masquerade the tunnel subnet:\n%s", s.nat)
 	}
-	if !strings.HasPrefix(s.nat, "add table ip xui_awg1\ndelete table ip xui_awg1\n") {
+	if !strings.HasPrefix(s.nat, "add table ip uqui_awg1\ndelete table ip uqui_awg1\n") {
 		t.Fatalf("NAT transaction does not replace its own table atomically:\n%s", s.nat)
 	}
-	if s.forward != (forwardRules{tunnel: "xui-awg1", egress: "ens3"}) {
-		t.Fatalf("forward rules = %+v, want tunnel xui-awg1 -> ens3", s.forward)
+	if s.forward != (forwardRules{tunnel: "uqui-awg1", egress: "ens3"}) {
+		t.Fatalf("forward rules = %+v, want tunnel uqui-awg1 -> ens3", s.forward)
 	}
 }
 
@@ -153,7 +153,7 @@ func TestBuildSpecRouteThroughXrayOnlyDeletesNAT(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.nat != "add table ip xui_awg1\ndelete table ip xui_awg1\n" {
+	if s.nat != "add table ip uqui_awg1\ndelete table ip uqui_awg1\n" {
 		t.Fatalf("NAT transaction = %q, want only the table delete", s.nat)
 	}
 	if s.forward != (forwardRules{}) {

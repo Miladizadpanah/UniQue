@@ -8,10 +8,10 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 func TestXrayWatchdogBackoffSurvivesShortLivedChildren(t *testing.T) {
@@ -57,13 +57,13 @@ func TestXrayWatchdogPreBuildVsPostBuildDeferral(t *testing.T) {
 		svc := &service.XrayService{}
 		// Clear any manual-stop state left by an earlier test before opening a fresh DB.
 		if !svc.DidXrayCrash() && !svc.IsXrayRunning() {
-			t.Setenv("XUI_BIN_FOLDER", t.TempDir())
+			t.Setenv("UQUI_BIN_FOLDER", t.TempDir())
 			dbtest.InitDB(t, filepath.Join(t.TempDir(), "reset.db"))
 			_ = svc.RestartXray(true)
 		}
 		dbDir := t.TempDir()
-		t.Setenv("XUI_DB_FOLDER", dbDir)
-		dbtest.InitDB(t, filepath.Join(dbDir, "x-ui.db"))
+		t.Setenv("UQUI_DB_FOLDER", dbDir)
+		dbtest.InitDB(t, filepath.Join(dbDir, "uq-ui.db"))
 		db := database.GetDB()
 		if err := db.Create(&model.Setting{Key: "xrayTemplateConfig", Value: "{ invalid json"}).Error; err != nil {
 			t.Fatal(err)

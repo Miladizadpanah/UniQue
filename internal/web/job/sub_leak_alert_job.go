@@ -4,10 +4,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/subleak"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/eventbus"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/subleak"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 // SubLeakAlertPeriod is how often the subscriptions that crossed the limit are reported.

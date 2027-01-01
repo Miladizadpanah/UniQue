@@ -1,4 +1,4 @@
-// Pure builders for Xray outbound objects, matching the wire shapes 3x-ui
+// Pure builders for Xray outbound objects, matching the wire shapes uq-ui
 // emits (internal/util/link/outbound.go + the panel's outbound-defaults.ts):
 //   - every proxy protocol uses the FLAT settings form {address,port,...};
 //     Xray-core 26.12.22 refuses the nested "vnext"/"servers" lists.

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 func countInbounds(t *testing.T) int64 {
@@ -121,7 +121,7 @@ func TestAddInbound_CoreCheckLeavesHostFilesAlone(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			setupConflictDB(t)
-			t.Setenv("XUI_BIN_FOLDER", t.TempDir())
+			t.Setenv("UQUI_BIN_FOLDER", t.TempDir())
 			t.Setenv("XRAY_LOCATION_ASSET", t.TempDir())
 			seedNodeRow(t, database.GetDB(), &model.Node{Id: nodeID, Name: "n7", Address: "127.0.0.1", Port: 2096, ApiToken: "tok", Enable: true, PanelVersion: "v3.13.0"})
 			in := tc.inbound

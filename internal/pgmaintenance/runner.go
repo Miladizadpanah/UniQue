@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
 )
 
 // ScheduleDecision is the pure daily window and one-attempt-per-day decision.

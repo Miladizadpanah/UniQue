@@ -6,7 +6,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/testpg"
+	"github.com/Miladizadpanah/UniQue/v3/internal/testpg"
 )
 
 func initGlobalHeartbeatDB(t *testing.T) *gorm.DB {
@@ -20,8 +20,8 @@ func initGlobalHeartbeatDB(t *testing.T) *gorm.DB {
 }
 
 func TestGlobalTrafficHeartbeatPostgres(t *testing.T) {
-	if os.Getenv("XUI_DB_TYPE") != "postgres" || os.Getenv("XUI_DB_DSN") == "" {
-		t.Skip("set XUI_DB_TYPE=postgres and XUI_DB_DSN")
+	if os.Getenv("UQUI_DB_TYPE") != "postgres" || os.Getenv("UQUI_DB_DSN") == "" {
+		t.Skip("set UQUI_DB_TYPE=postgres and UQUI_DB_DSN")
 	}
 	for _, tc := range []struct {
 		name string

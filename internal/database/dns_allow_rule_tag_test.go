@@ -6,14 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 // The panel gave its private-DNS rules one ruleTag, and the core refuses a config with a duplicate,
 // so an install with two DNS ports has to be repaired before the core starts, not on the next save.
 func TestSeedersSplitDuplicateDnsAllowTags(t *testing.T) {
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("UQUI_DB_FOLDER", t.TempDir())
 	if err := InitDB(config.GetDBPath()); err != nil {
 		if strings.Contains(err.Error(), "CGO_ENABLED=0") {
 			t.Skipf("sqlite needs cgo: %v", err)
@@ -28,18 +28,18 @@ func TestSeedersSplitDuplicateDnsAllowTags(t *testing.T) {
 	}{
 		{
 			"one managed rule keeps its tag",
-			`{"ruleTag":"xui-dns-allow","ip":["10.0.0.6"],"port":"5353","outboundTag":"direct"},{"ip":["geoip:private"],"outboundTag":"blocked"}`,
-			[]any{"xui-dns-allow", nil},
+			`{"ruleTag":"uqui-dns-allow","ip":["10.0.0.6"],"port":"5353","outboundTag":"direct"},{"ip":["geoip:private"],"outboundTag":"blocked"}`,
+			[]any{"uqui-dns-allow", nil},
 		},
 		{
 			"two ports",
-			`{"ruleTag":"xui-dns-allow","ip":["10.0.0.5"],"port":"53","outboundTag":"direct"},{"ruleTag":"xui-dns-allow","ip":["10.0.0.6"],"port":"5353","outboundTag":"direct"}`,
-			[]any{"xui-dns-allow", "xui-dns-allow-5353"},
+			`{"ruleTag":"uqui-dns-allow","ip":["10.0.0.5"],"port":"53","outboundTag":"direct"},{"ruleTag":"uqui-dns-allow","ip":["10.0.0.6"],"port":"5353","outboundTag":"direct"}`,
+			[]any{"uqui-dns-allow", "uqui-dns-allow-5353"},
 		},
 		{
 			"a duplicate that names no free port loses the tag",
-			`{"ruleTag":"xui-dns-allow","port":"53","outboundTag":"direct"},{"ruleTag":"xui-dns-allow","port":"5353","outboundTag":"direct"},{"ruleTag":"xui-dns-allow","port":5353,"outboundTag":"direct"},{"ruleTag":"xui-dns-allow","ip":["10.0.0.9"],"outboundTag":"direct"}`,
-			[]any{"xui-dns-allow", "xui-dns-allow-5353", nil, nil},
+			`{"ruleTag":"uqui-dns-allow","port":"53","outboundTag":"direct"},{"ruleTag":"uqui-dns-allow","port":"5353","outboundTag":"direct"},{"ruleTag":"uqui-dns-allow","port":5353,"outboundTag":"direct"},{"ruleTag":"uqui-dns-allow","ip":["10.0.0.9"],"outboundTag":"direct"}`,
+			[]any{"uqui-dns-allow", "uqui-dns-allow-5353", nil, nil},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

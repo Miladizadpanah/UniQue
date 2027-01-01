@@ -390,11 +390,11 @@ func checkToolAndExtensions(ctx context.Context, q *sql.Conn, cfg *RunnerConfig,
 
 func postgresRestorePending(ctx context.Context, q *sql.Conn) (bool, error) {
 	var exists bool
-	if err := q.QueryRowContext(ctx, `SELECT to_regclass('xui_maintenance.restore_pending') IS NOT NULL`).Scan(&exists); err != nil || !exists {
+	if err := q.QueryRowContext(ctx, `SELECT to_regclass('uqui_maintenance.restore_pending') IS NOT NULL`).Scan(&exists); err != nil || !exists {
 		return false, err
 	}
 	var pending bool
-	err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM xui_maintenance.restore_pending)`).Scan(&pending)
+	err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM uqui_maintenance.restore_pending)`).Scan(&pending)
 	return pending, err
 }
 
@@ -568,7 +568,7 @@ func readTargetCatalog(ctx context.Context, q *sql.Conn, relationOID uint32) (ta
 func activeMaintenanceSessions(ctx context.Context, q *sql.Conn) (int, error) {
 	var active int
 	err := q.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity
-		WHERE application_name = '3x-ui-pg-repack' AND datname = pg_catalog.current_database() AND pid <> pg_catalog.pg_backend_pid()`).Scan(&active)
+		WHERE application_name = 'uq-ui-pg-repack' AND datname = pg_catalog.current_database() AND pid <> pg_catalog.pg_backend_pid()`).Scan(&active)
 	return active, err
 }
 

@@ -15,9 +15,9 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	noderuntime "github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	noderuntime "github.com/Miladizadpanah/UniQue/v3/internal/web/runtime"
 )
 
 type snapshotQueryMeter struct {
@@ -49,7 +49,7 @@ func (m *snapshotQueryMeter) Trace(ctx context.Context, begin time.Time, fc func
 	m.elapsed += time.Since(begin)
 }
 
-// TestNodeSnapshotScale compares identical local-counter fixtures; opt in with XUI_SCALE_TEST=1.
+// TestNodeSnapshotScale compares identical local-counter fixtures; opt in with UQUI_SCALE_TEST=1.
 func TestNodeSnapshotScale(t *testing.T) {
 	setupScaleDB(t)
 	for _, n := range scaleSizes(t, 1000, 10000, 20000) {
@@ -60,7 +60,7 @@ func TestNodeSnapshotScale(t *testing.T) {
 				shareSnapshotScaleClients(t, db, ds, n, inboundCount)
 				svc := &InboundService{}
 				for _, mode := range []string{"legacy", "compact"} {
-					if os.Getenv("XUI_SNAPSHOT_BASELINE") == "1" && mode != "legacy" {
+					if os.Getenv("UQUI_SNAPSHOT_BASELINE") == "1" && mode != "legacy" {
 						continue
 					}
 					meter := &snapshotQueryMeter{Interface: logger.Discard}

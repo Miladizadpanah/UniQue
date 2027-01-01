@@ -19,7 +19,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 const realityRealTestTimeout = 25 * time.Second
@@ -48,7 +48,7 @@ func xrayRealityRealTest(ctx context.Context, target, sni string) error {
 	if err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp("", "xui-reality-test-")
+	dir, err := os.MkdirTemp("", "uqui-reality-test-")
 	if err != nil {
 		return err
 	}

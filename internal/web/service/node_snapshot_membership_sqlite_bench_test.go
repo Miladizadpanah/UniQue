@@ -11,14 +11,14 @@ import (
 	"github.com/shirou/gopsutil/v4/process"
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 func TestSQLiteMembershipTriggerBulkCost(t *testing.T) {
-	if os.Getenv("XUI_SQLITE_MEMBERSHIP_COST") != "1" || os.Getenv("XUI_DB_TYPE") == "postgres" {
-		t.Skip("set XUI_SQLITE_MEMBERSHIP_COST=1 on SQLite to measure the bulk trigger cost")
+	if os.Getenv("UQUI_SQLITE_MEMBERSHIP_COST") != "1" || os.Getenv("UQUI_DB_TYPE") == "postgres" {
+		t.Skip("set UQUI_SQLITE_MEMBERSHIP_COST=1 on SQLite to measure the bulk trigger cost")
 	}
 	path := filepath.Join(t.TempDir(), "membership-cost.db")
 	dbtest.InitDB(t, path)

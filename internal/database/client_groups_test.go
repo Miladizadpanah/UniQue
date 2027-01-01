@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 func TestEnsureClientGroupRows_CreatesMissingAndCanonicalizes(t *testing.T) {
@@ -52,7 +52,7 @@ func TestEnsureClientGroupRows_CreatesMissingAndCanonicalizes(t *testing.T) {
 }
 
 func TestEnsureClientGroupRows_UpgradeExistingDB(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "x-ui.db")
+	dbPath := filepath.Join(t.TempDir(), "uq-ui.db")
 	if err := InitDB(dbPath); err != nil {
 		t.Fatalf("InitDB: %v", err)
 	}
@@ -102,8 +102,8 @@ func TestPruneHostGroupClientGroups(t *testing.T) {
 }
 
 func TestEnsureClientGroupRows_Postgres(t *testing.T) {
-	if strings.TrimSpace(os.Getenv("XUI_DB_DSN")) == "" || os.Getenv("XUI_DB_TYPE") != "postgres" {
-		t.Skip("set XUI_DB_TYPE=postgres and XUI_DB_DSN to run the postgres test")
+	if strings.TrimSpace(os.Getenv("UQUI_DB_DSN")) == "" || os.Getenv("UQUI_DB_TYPE") != "postgres" {
+		t.Skip("set UQUI_DB_TYPE=postgres and UQUI_DB_DSN to run the postgres test")
 	}
 	if err := InitDB(""); err != nil {
 		t.Fatalf("InitDB: %v", err)

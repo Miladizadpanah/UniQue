@@ -14,15 +14,15 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec/nodepb"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/wirecodec"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/wirecodec/nodepb"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 func TestNodeMixedCreateConverges(t *testing.T) {
 	bin := panelBinary(t)
-	old := os.Getenv("XUI_NODE_E2E_OLD_BINARY")
-	if old == "" || os.Getenv("XUI_NODE_E2E_XRAY_BINARY") == "" {
+	old := os.Getenv("UQUI_NODE_E2E_OLD_BINARY")
+	if old == "" || os.Getenv("UQUI_NODE_E2E_XRAY_BINARY") == "" {
 		t.Skip("requires a baseline panel and Xray")
 	}
 	target := newPayloadTarget(t)
@@ -162,7 +162,7 @@ func TestNodeMixedCreateConverges(t *testing.T) {
 
 func TestEnabledAliasDeleteRemovesLiveVLESSUser(t *testing.T) {
 	bin := panelBinary(t)
-	if os.Getenv("XUI_NODE_E2E_XRAY_BINARY") == "" {
+	if os.Getenv("UQUI_NODE_E2E_XRAY_BINARY") == "" {
 		t.Skip("requires Xray")
 	}
 	p := newPanel(t, bin, "enabled-alias-delete")

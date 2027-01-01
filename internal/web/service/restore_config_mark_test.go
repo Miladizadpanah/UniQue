@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/config"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 // changeConfigTimes saves n changes and returns the mark a master has seen after them.
@@ -37,9 +37,9 @@ func TestImportIsSeenByTheManagingPanel(t *testing.T) {
 	}
 	backup := func(t *testing.T) []byte {
 		t.Helper()
-		t.Setenv("XUI_DB_TYPE", "sqlite")
-		t.Setenv("XUI_DB_DSN", "")
-		t.Setenv("XUI_DB_FOLDER", t.TempDir())
+		t.Setenv("UQUI_DB_TYPE", "sqlite")
+		t.Setenv("UQUI_DB_DSN", "")
+		t.Setenv("UQUI_DB_FOLDER", t.TempDir())
 		dbtest.InitDB(t, config.GetDBPath())
 		seedPanelSettings(t, sqliteImportHostValues("source"))
 		changeConfigTimes(t, 9)
@@ -54,13 +54,13 @@ func TestImportIsSeenByTheManagingPanel(t *testing.T) {
 	}
 	for name, open := range map[string]func(t *testing.T){
 		"sqlite": func(t *testing.T) {
-			t.Setenv("XUI_DB_FOLDER", t.TempDir())
+			t.Setenv("UQUI_DB_FOLDER", t.TempDir())
 			dbtest.InitDB(t, config.GetDBPath())
 		},
 		"postgres": func(t *testing.T) {
-			dsn := strings.TrimSpace(os.Getenv("XUI_TEST_PG_DSN"))
+			dsn := strings.TrimSpace(os.Getenv("UQUI_TEST_PG_DSN"))
 			if dsn == "" {
-				t.Skip("set XUI_TEST_PG_DSN to run real SQLite-to-PostgreSQL imports")
+				t.Skip("set UQUI_TEST_PG_DSN to run real SQLite-to-PostgreSQL imports")
 			}
 			sqliteImportPostgresDestination(t, dsn)
 		},

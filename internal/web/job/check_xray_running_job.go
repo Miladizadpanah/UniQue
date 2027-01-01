@@ -1,4 +1,4 @@
-// Package job provides background job implementations for the 3x-ui web panel,
+// Package job provides background job implementations for the uq-ui web panel,
 // including traffic monitoring, system checks, and periodic maintenance tasks.
 package job
 
@@ -7,9 +7,9 @@ import (
 	"math/rand/v2"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/eventbus"
+	"github.com/Miladizadpanah/UniQue/v3/internal/logger"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
 )
 
 // EventBus is set from web layer to publish events.

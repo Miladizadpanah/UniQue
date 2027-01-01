@@ -15,9 +15,9 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/dbtest"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
 )
 
 type fakeSubscriptionTransport func(*http.Request) (*http.Response, error)
@@ -53,7 +53,7 @@ func checkNoInflight(t *testing.T, rawURL string) {
 
 func TestExternalFetchCanceledLeaderDoesNotFailLiveWaiter(t *testing.T) {
 	resetSubscriptionCache(t)
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	const rawURL = "http://provider.example/sub"
 	if err := database.GetDB().Create(&model.ClientExternalLink{
 		Kind:  model.ExternalLinkKindSubscription,
@@ -229,7 +229,7 @@ func TestExternalFetchCoalescesTwoLiveCallers(t *testing.T) {
 
 func TestExternalFetchProviderErrorUsesLastGoodAndRecordsError(t *testing.T) {
 	resetSubscriptionCache(t)
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	const rawURL = "http://provider.example/stale"
 	if err := database.GetDB().Create(&model.ClientExternalLink{
 		Kind:  model.ExternalLinkKindSubscription,
@@ -281,7 +281,7 @@ func TestExternalFetchAllCanceledReleasesInflight(t *testing.T) {
 func testExternalFetchAllCanceledRecordsStatus(t *testing.T, status int) {
 	t.Helper()
 	resetSubscriptionCache(t)
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	const rawURL = "http://provider.example/all-canceled"
 	const link = "vless://uuid@example.com:443#survives"
 	db := database.GetDB()
@@ -382,7 +382,7 @@ func testExternalFetchAllCanceledRecordsStatus(t *testing.T, status int) {
 
 func TestExternalFetchDeadlineBoundsHwidLookup(t *testing.T) {
 	resetSubscriptionCache(t)
-	dbtest.InitDB(t, filepath.Join(t.TempDir(), "x-ui.db"))
+	dbtest.InitDB(t, filepath.Join(t.TempDir(), "uq-ui.db"))
 	db := database.GetDB()
 	const rawURL = "http://provider.example/hwid"
 	const hwidKey = "externalSubHwid"

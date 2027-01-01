@@ -7,7 +7,7 @@ import (
 	"github.com/xtls/xray-core/infra/conf"
 	"github.com/xtls/xray-core/proxy/vless/outbound"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/util/outboundcompat"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/outboundcompat"
 )
 
 func TestLiftMux(t *testing.T) {

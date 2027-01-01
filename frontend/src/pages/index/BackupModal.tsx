@@ -26,15 +26,15 @@ export default function BackupModal({
   onBusy,
 }: BackupModalProps) {
   const { t } = useTranslation();
-  const isPostgres = window.X_UI_DB_TYPE === 'postgres';
+  const isPostgres = window.UQ_UI_DB_TYPE === 'postgres';
   const [keepHostSettings, setKeepHostSettings] = useState(true);
 
   function exportDb() {
-    window.location.href = (window.X_UI_BASE_PATH || '') + 'panel/api/server/getDb';
+    window.location.href = (window.UQ_UI_BASE_PATH || '') + 'panel/api/server/getDb';
   }
 
   function exportMigration() {
-    window.location.href = (window.X_UI_BASE_PATH || '') + 'panel/api/server/getMigration';
+    window.location.href = (window.UQ_UI_BASE_PATH || '') + 'panel/api/server/getMigration';
   }
 
   function importDb() {

@@ -75,7 +75,7 @@ func TestParseAmneziaVPNLink(t *testing.T) {
 	cases := []struct {
 		name, link, wantTag string
 	}{
-		{"3x-ui plain conf", "vpn://" + base64.RawURLEncoding.EncodeToString([]byte(awgConf)), "my-awg"},
+		{"uq-ui plain conf", "vpn://" + base64.RawURLEncoding.EncodeToString([]byte(awgConf)), "my-awg"},
 		{"AmneziaVPN app key", amneziaVPNKey(t, awgConf), "my-awg"},
 		{"AmneziaVPN key without remark uses description", amneziaVPNKey(t, strings.Replace(awgConf, "# my-awg\n", "", 1)), "provider-de"},
 	}
@@ -98,7 +98,7 @@ func TestParseAmneziaVPNLink(t *testing.T) {
 	}
 }
 
-// 3x-ui exports a ranged keepalive ("20-30"); dropping it would turn keepalive off.
+// uq-ui exports a ranged keepalive ("20-30"); dropping it would turn keepalive off.
 func TestParseAmneziaVPNLinkRangedKeepaliveKeepsLowerBound(t *testing.T) {
 	conf := strings.Replace(awgConf, "PersistentKeepalive = 25", "PersistentKeepalive = 20-30", 1)
 	res, err := ParseLink("vpn://" + base64.RawURLEncoding.EncodeToString([]byte(conf)))

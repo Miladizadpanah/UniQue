@@ -11,11 +11,11 @@ import (
 	"github.com/mattn/go-sqlite3"
 )
 
-const panelSQLiteDriver = "sqlite3-xui"
+const panelSQLiteDriver = "sqlite3-uqui"
 
 func init() {
 	sql.Register(panelSQLiteDriver, &sqlite3.SQLiteDriver{ConnectHook: func(conn *sqlite3.SQLiteConn) error {
-		return conn.RegisterAggregator("xui_ordered_text_digest", NewOrderedTextDigest, true)
+		return conn.RegisterAggregator("uqui_ordered_text_digest", NewOrderedTextDigest, true)
 	}})
 }
 

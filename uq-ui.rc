@@ -1,0 +1,21 @@
+#!/sbin/openrc-run
+
+command="/usr/local/uq-ui/uq-ui"
+command_background=true
+pidfile="/run/uq-ui.pid"
+description="uq-ui Service"
+procname="uq-ui"
+depend() {
+    need net
+}
+start_pre(){
+    if [ "${UQUI_ENABLE_FAIL2BAN+x}" ]; then
+        export UQUI_ENABLE_FAIL2BAN
+    fi
+    cd /usr/local/uq-ui
+}
+reload() {
+  ebegin "Reloading ${RC_SVCNAME}"
+  kill -USR1 $(cat $pidfile)
+  eend $?
+}

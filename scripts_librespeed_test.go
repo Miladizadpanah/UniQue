@@ -177,7 +177,7 @@ func (h *libreSpeedHarness) run(t *testing.T, bash string, extra ...string) (str
 
 func libreSpeedScript(t *testing.T, lsBin, legacy string) string {
 	t.Helper()
-	fn := scriptFunction(t, "x-ui.sh", "run_librespeed")
+	fn := scriptFunction(t, "uq-ui.sh", "run_librespeed")
 	fn = strings.NewReplacer(
 		"/usr/local/bin/librespeed-cli", lsBin,
 		"/usr/bin/librespeed-cli", legacy,

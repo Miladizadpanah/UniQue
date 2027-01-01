@@ -12,10 +12,10 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database"
+	"github.com/Miladizadpanah/UniQue/v3/internal/database/model"
+	"github.com/Miladizadpanah/UniQue/v3/internal/web/service"
+	"github.com/Miladizadpanah/UniQue/v3/internal/xray"
 )
 
 type reportStatus struct{ status *service.Status }
@@ -111,7 +111,7 @@ func TestReportIncludesSubscriptionUsedAndRemainingTraffic(t *testing.T) {
 			if err := svc.SendReport(context.Background(), reportStatus{&service.Status{}}, reportInbounds{inbounds: tc.items}); err != nil {
 				t.Fatal(err)
 			}
-			for _, expected := range []string{"3x-ui used traffic: " + tc.used, "3x-ui remaining traffic: " + tc.remaining} {
+			for _, expected := range []string{"uq-ui used traffic: " + tc.used, "uq-ui remaining traffic: " + tc.remaining} {
 				if !strings.Contains(payload.Text, expected) {
 					t.Errorf("missing %q in report: %s", expected, payload.Text)
 				}
@@ -141,7 +141,7 @@ func TestReportUsesNormalizedLimitsWhenNodeTrafficOmitsThem(t *testing.T) {
 	if err := svc.SendReport(context.Background(), reportStatus{&service.Status{}}, &service.InboundService{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"3x-ui used traffic: 3.00KB", "3x-ui remaining traffic: 5.00KB", "Clients: Total: 1 | Disabled: 0 | Expired: 1 | Depleted: 0"} {
+	for _, expected := range []string{"uq-ui used traffic: 3.00KB", "uq-ui remaining traffic: 5.00KB", "Clients: Total: 1 | Disabled: 0 | Expired: 1 | Depleted: 0"} {
 		if !strings.Contains(payload.Text, expected) {
 			t.Errorf("report missing %q: %s", expected, payload.Text)
 		}
@@ -186,7 +186,7 @@ func TestReportPreservesNonzeroRuntimeLimits(t *testing.T) {
 	if err := svc.SendReport(context.Background(), reportStatus{&service.Status{}}, reportInbounds{inbounds: items}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(payload.Text, "3x-ui remaining traffic: 1.00KB") || !strings.Contains(payload.Text, "Clients: Total: 1 | Disabled: 0 | Expired: 0 | Depleted: 0") {
+	if !strings.Contains(payload.Text, "uq-ui remaining traffic: 1.00KB") || !strings.Contains(payload.Text, "Clients: Total: 1 | Disabled: 0 | Expired: 0 | Depleted: 0") {
 		t.Fatalf("normalized limits replaced available runtime limits: %s", payload.Text)
 	}
 }
@@ -246,8 +246,8 @@ func TestReportCaseInsensitiveClientIdentity(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, expected := range []string{
-				"3x-ui used traffic: 3.00KB",
-				"3x-ui remaining traffic: " + tc.remaining,
+				"uq-ui used traffic: 3.00KB",
+				"uq-ui remaining traffic: " + tc.remaining,
 				fmt.Sprintf("Clients: Total: 1 | Disabled: 0 | Expired: %d | Depleted: 0", tc.expired),
 			} {
 				if !strings.Contains(payload.Text, expected) {

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/openvpn"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
+	"github.com/Miladizadpanah/UniQue/v3/internal/openvpn"
+	"github.com/Miladizadpanah/UniQue/v3/internal/util/json_util"
 )
 
 func fakeCore(t *testing.T, script string) string {

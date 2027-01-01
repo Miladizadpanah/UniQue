@@ -147,7 +147,7 @@ func TestXrayE2EGracefulRestartCannotRecoverUnsampledTraffic(t *testing.T) {
 	if err := core.api.DelInbound(drainTestTag); err != nil {
 		t.Fatal(err)
 	}
-	// Observe the second byte directly without advancing 3x-ui's accounting baseline.
+	// Observe the second byte directly without advancing uq-ui's accounting baseline.
 	const counter = "user>>>drain-client>>>traffic>>>uplink"
 	counterCtx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()

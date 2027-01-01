@@ -90,13 +90,13 @@ func TestServeDistPageEscapesInlineScriptAndAssetAttributes(t *testing.T) {
 	t.Cleanup(func() { SetDistFS(oldDistFS) })
 
 	const hostileBase = `/a"</script><img/src=x>&/`
-	const wantJS = `window.X_UI_BASE_PATH="/a\"\u003c/script\u003e\u003cimg/src=x\u003e\u0026/"`
+	const wantJS = `window.UQ_UI_BASE_PATH="/a\"\u003c/script\u003e\u003cimg/src=x\u003e\u0026/"`
 	const wantEscAttr = `/a&#34;&lt;/script&gt;&lt;img/src=x&gt;&amp;/`
 
 	for _, page := range []string{"index.html", "login.html"} {
 		t.Run(page, func(t *testing.T) {
 			engine := gin.New()
-			engine.Use(sessions.Sessions("3x-ui", cookie.NewStore([]byte("dist-escape-test-secret"))))
+			engine.Use(sessions.Sessions("uq-ui", cookie.NewStore([]byte("dist-escape-test-secret"))))
 			engine.GET("/", func(c *gin.Context) {
 				c.Set("base_path", hostileBase)
 				serveDistPage(c, page)

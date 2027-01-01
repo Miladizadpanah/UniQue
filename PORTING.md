@@ -64,7 +64,7 @@ equivalence · ⬜ missing — must port. Legacy paths are under
 | WARP outbound + SOCKS | `warp.go`, `warpsocks.go`, `warpcli.sh` | ⬜ |
 | NordVPN outbound | `nord.go` | ⬜ |
 | System-VPN outbounds (AWG/GRE/IKEv2/L2TP/OpenConnect/OpenVPN/PPTP/SSTP/WireGuard) + carrier/via/range | `vpnout_*.go`, `vpnoutbound.go`, `vpnoutcarrier.go`, `vpnoutvia.go` | ⬜ (upstream has Xray-level OpenVPN/AWG/WG outbounds — 🔶 verify overlap first) |
-| OpenVPN server | `openvpn.go` | ✅ `internal/openvpn` (verify feature parity: tlscrypt, profiles, DNS) |
+| OpenVPN **server** (inbound; tlscrypt, profiles, DNS) | `openvpn.go` (1272 lines) | ⬜ upstream `internal/openvpn` is **outbound-only** (loopback listener + per-tag runtimes); the server must be ported |
 | AmneziaWG (userspace + kernel) | `awg.go`, `wgc.go`, `wgxray.go` | ✅ `internal/amneziawg*` (verify parity) |
 
 ### Tier 3 — product modules
@@ -94,6 +94,35 @@ equivalence · ⬜ missing — must port. Legacy paths are under
 - ⬜ Grafana fleet dashboard + monitoring stack (`monitoring/` in legacy) —
   port or rebuild for the new metrics surface.
 
+## Porting architecture notes (study before coding)
+
+- **Legacy system-VPN pattern:** L2TP/SSTP/OpenVPN/etc. are `model.Inbound`
+  rows with a protocol-specific settings JSON; the service generates daemon
+  configs (xl2tpd/pppd/charon/accel-ppp), installs nftables TPROXY rules and
+  pairs each inbound with an Xray `dokodemo-door` inbound
+  (`GetDokodemoConfig`) so VPN traffic enters Xray routing. Clients are
+  inbound clients; RADIUS (`radius.go`, `radius_eap.go`) can authenticate.
+- **New-base system-protocol pattern:** AmneziaWG / TUIC / MTProto inbounds
+  are the template — `internal/web/service/inbound_amneziawg.go`,
+  `inbound_tuic.go`, `inbound_mtproto.go`, standalone packages
+  `internal/amneziawg*`, `internal/tuic`, `internal/mtproto`, React forms in
+  `frontend/src/pages/inbounds/form/protocols/*.tsx` and schemas in
+  `frontend/src/schemas/protocols/inbound/*.ts`. Port L2TP/SSTP/OpenVPN-server
+  onto this pattern (service package + inbound wiring + controller routes +
+  React form + i18n), not the legacy `web/service` shape.
+- **Settings/DI:** new base uses `settingService` + `XrayService` accessors
+  (e.g. `XrayService.OpenVPNManager()`); controllers live in
+  `internal/web/controller/` and register routes in their `Register` funcs.
+- **Protobuf:** `internal/util/wirecodec/nodepb` is generated — never
+  hand-edit or blanket-sed `.pb.go`; regenerate with the mini-protoc recipe
+  (`.local/protocgen` + `protoc-gen-go` built from the module cache) after
+  changing `node_wire.proto`.
+- **Testing:** run Go tests with the panel preview STOPPED — several tests
+  bind the default ports 2053/2096 and fail against a live panel. Browser
+  (Playwright) vitest project needs CI (`npx playwright install chromium`
+  downloads from a blocked CDN); locally run
+  `npx vitest run --project unit --project components`.
+
 ## Release pipeline tasks (before tagging v3.4.0)
 
 1. ⬜ **Mirror `mtg-multi`** into `Miladizadpanah/mtg-multi` (release.yml
@@ -107,8 +136,9 @@ equivalence · ⬜ missing — must port. Legacy paths are under
    checks) that `build` needs, mirroring the legacy release.yml safety.
 4. ⬜ Decide Windows release job (legacy shipped Linux only; wintun mirror is
    pinned and hash-verified, so Windows can stay if desired).
-5. ⬜ Docs hosting (docs/ is a Next.js/Fumadocs site; `docs.sanaei.dev`
-   references repointed to the repo for now). Set a real domain later.
+5. ⬜ Docs hosting (docs/ is a Next.js/Fumadocs site; the old upstream docs
+   domain references were repointed to the repo for now). Set a real domain
+   later.
 6. ⬜ Translate the new README to ar/es/ru/tr/zh (legacy READMEs removed).
 7. ⬜ Regenerate `frontend/public/openapi.json` + `docs/public/openapi.json`
    via `npm run gen:api` after route changes; keep titles uq-ui.
@@ -139,5 +169,11 @@ Only `github.com`, `codeload.github.com`, `api.github.com`,
 
 - **Session 1 (2027-01-01):** upstream v3.13.5 imported as base (merge ancestor
   recorded), full mechanical + design rebrand (emerald UQ identity), Go module
-  mirrors set up, `go mod tidy` green, Go build + frontend build verified,
-  PORTING.md created. Next: Tier 1 protocols (L2TP/IPsec + SSTP).
+  mirrors set up (wintun mirror hash-verified), `node_wire.pb.go` regenerated,
+  PORTING.md created. Verified green: `go build ./...`, `go vet ./...`,
+  `go test ./...` (full suite; one initial failure was a port clash with the
+  live preview, passes with the panel stopped), frontend `build` +
+  `typecheck` + `oxlint` (0 errors), vitest `unit` + `components` projects.
+  Panel boots and serves the rebranded login/panel (preview creds admin/admin
+  via `uq-ui setting`). Next: Tier 1 protocols (L2TP/IPsec + SSTP) onto the
+  new-base system-protocol pattern.

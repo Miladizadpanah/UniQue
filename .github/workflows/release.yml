@@ -1,396 +1,402 @@
-name: Release
-
-# Builds the self-contained panel binary for every supported server
-# architecture and attaches each to a GitHub release.
-#
-# deploy.sh and the panel's own in-app updater detect the host CPU and download
-# the matching asset by NAME from
-#   https://github.com/Miladizadpanah/UniQue/releases/latest/download/vpn-ui-<arch>
-# (amd64, arm64, arm, riscv64, ppc64le, s390x), so the files uploaded here must
-# keep exactly those names. Cut a release by tagging:
-#
-#   git tag v1.0.0 && git push origin v1.0.0
-#
-# Two ways to run it:
-#   * push a tag      -> builds AND publishes.  git tag v1.0.0 && git push origin v1.0.0
-#   * Run workflow    -> builds. Fill the "tag" box to publish in the same run, or
-#                        leave it empty to only produce a downloadable artifact.
-#
-# Publishing needs a token that may write releases: Settings -> Actions -> General ->
-# Workflow permissions -> "Read and write permissions". With the read-only default
-# the build still succeeds and only the final gh release step fails.
+name: Release 3X-UI
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
-    inputs:
-      tag:
-        description: "Publish this tag as a release (e.g. v1.0.0). Leave empty to build only."
-        required: false
-        type: string
-
-permissions:
-  contents: write
-
-# One release build per tag at a time.
-#
-# A force-pushed tag used to leave two runs racing: both published to the same
-# release with `gh release upload --clobber`, so whichever finished LAST won —
-# not necessarily the newest commit. The panel would then be handed a binary
-# that did not match the tag it was cut from. Serializing per tag means a run
-# for a moved tag waits for the previous one to finish, and the LAST run (the
-# one for the final position of the tag) is the one that publishes.
-concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref_name }}
-  cancel-in-progress: false
+  # Only main (dev channel) and version tags ship binaries; build any other
+  # branch on demand via workflow_dispatch.
+  push:
+    branches:
+      - main
+    tags:
+      - "v*.*.*"
+    paths:
+      - "**.go"
+      - "go.mod"
+      - "go.sum"
+      - "**.sh"
+      - "frontend/**"
+      - "x-ui.service.debian"
+      - "x-ui.service.arch"
+      - "x-ui.service.rhel"
+      - "deploy/postgres-maintenance/**"
+      - ".github/workflows/release.yml"
 
 jobs:
-  # Tests first: the panel only builds and runs on Linux (web/service uses
-  # unix.*, syscall.Ucred and netlink), so this runner is the only place the
-  # suite can actually EXECUTE — a Windows host cannot even compile those
-  # packages. A release that fails its own tests must not ship, which is why
-  # build needs this job rather than every tag being assumed good.
-  test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Install system dependencies (sqlite3, gcc for CGO)
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libsqlite3-dev gcc
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Vet
-        run: go vet ./...
-
-      - name: Test
-        run: |
-          set -o pipefail
-          CGO_ENABLED=1 go test ./... 2>&1 | tee go-test.log
-
-      # Same reasoning as .github/workflows/test.yml: a failed step's annotation
-      # only says "exit code 1", and downloading the raw log needs repo admin
-      # rights. Emit the failing packages/tests as annotations + a job summary so a
-      # blocked release says WHY on the run page.
-      - name: Summarize test failures
-        if: failure()
-        run: |
-          set -euo pipefail
-          if [ ! -f go-test.log ]; then
-            echo "::error::the test step produced no log (build failure before any test ran)"
-            exit 1
-          fi
-          grep -E '^(--- FAIL|FAIL[[:space:]]|panic:|# )' go-test.log > failures.txt || true
-          {
-            echo "### Test failures"
-            echo '```'
-            head -200 failures.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          while IFS= read -r line; do
-            echo "::error::$line"
-          done < <(head -50 failures.txt)
-          exit 1
-
   build:
-    needs: test
-    # One leg per server architecture a panel can land on. amd64 and arm64
-    # build NATIVELY (their runners also run the bundled-daemon docker build);
-    # the rest cross-compile the panel + Xray core from an amd64 runner — the
-    # daemon bundle has no build for them and is skipped, so those hosts use
-    # the distro packages for the auxiliary daemons.
+    permissions:
+      contents: write
     strategy:
+      # One platform hitting a transient outage must not cancel the other six.
       fail-fast: false
       matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-latest
-            cc: gcc
-            cc_pkg: ""
-            file_token: "x86-64"
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-            cc: gcc
-            cc_pkg: ""
-            file_token: "ARM aarch64"
-          - arch: arm
-            runner: ubuntu-latest
-            cc: arm-linux-gnueabihf-gcc
-            # lld matters: GNU ld.bfd dies on this binary with
-            # "assertion fail ../../bfd/elf32-arm.c:9783" while merging
-            # .ARM.attributes between Go and gcc objects (a binutils bug,
-            # present in 2.32 and 2.46 alike); build.sh switches the ARM
-            # link to ld.lld via -fuse-ld=lld when it is present.
-            cc_pkg: "gcc-arm-linux-gnueabihf lld"
-            file_token: "ARM"
-          - arch: riscv64
-            runner: ubuntu-latest
-            cc: riscv64-linux-gnu-gcc
-            cc_pkg: gcc-riscv64-linux-gnu
-            file_token: "RISC-V"
-          - arch: ppc64le
-            runner: ubuntu-latest
-            cc: powerpc64le-linux-gnu-gcc
-            cc_pkg: gcc-powerpc64le-linux-gnu
-            # file(1) prints "64-bit PowerPC or cisco POWER ELF V1 ABI" for
-            # ppc64le binaries, never "PowerPC64" — and the generic "PowerPC"
-            # would also match that cisco-POWER V1 string. Use the exact
-            # 64-bit phrase.
-            file_token: "64-bit PowerPC"
-          - arch: s390x
-            runner: ubuntu-latest
-            cc: s390x-linux-gnu-gcc
-            cc_pkg: gcc-s390x-linux-gnu
-            file_token: "IBM S/390"
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 180
+        platform:
+          - amd64
+          - arm64
+          - armv7
+          - armv6
+          - 386
+          - armv5
+          - s390x
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout (with the Xray-core + telemt submodules)
-        uses: actions/checkout@v6
-        with:
-          # build.sh builds the core from third_party/Xray-core at its pinned commit,
-          # so the submodules have to be there, not just their gitlinks.
-          submodules: recursive
+      - name: Checkout repository
+        uses: actions/checkout@v7
 
-      # The daemon bundle (openvpn, libreswan, strongswan, accel-ppp, ...) is built
-      # inside Docker and is large, so the runner needs headroom. The stock image
-      # carries several GB of SDKs this job never touches.
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h /
-
-      # sqlite is cgo, so a cross build needs that arch's C compiler; build.sh
-      # refuses to guess (the host gcc dies pages deep in linker errors).
-      - name: Install the C cross compiler
-        if: matrix.cc_pkg != ''
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ${{ matrix.cc_pkg }}
-
-      # The repository the in-panel updater downloads its next release from.
-      #
-      # build.sh otherwise derives it from the "origin" remote, and "origin" is
-      # whatever the CLONE was pointed at — in this project that is not always
-      # the repository that publishes the release. A binary stamped with the
-      # wrong repo updates itself from the wrong place, so the workflow states
-      # the answer explicitly.
-      - name: Pin the updater's release repository
-        env:
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          echo "VPNUI_REPO=$REPOSITORY" >> "$GITHUB_ENV"
-          echo "::notice::the in-panel updater will fetch releases from $REPOSITORY"
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - name: Setup Go
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache: true
+          check-latest: true
 
-      # Stamp the release tag into config/version BEFORE the build, so the version
-      # embedded in the binary always equals the tag. The in-app updater compares
-      # the binary's embedded version against the GitHub release tag; when the
-      # committed file and the tag drift (e.g. the file says 2.2.0 while the tag is
-      # v2.2.2), the panel keeps advertising an update it has already installed.
-      # Stamping here makes that divergence impossible.
-      - name: Stamp the release tag into config/version
-        env:
-          EVENT: ${{ github.event_name }}
-          INPUT_TAG: ${{ inputs.tag }}
-        run: |
-          set -euo pipefail
-          if [[ "$EVENT" == "workflow_dispatch" ]]; then tag="$INPUT_TAG"; else tag="$GITHUB_REF_NAME"; fi
-          tag="${tag//[[:space:]]/}"
-          if [[ -z "$tag" ]]; then
-            echo "no tag on this run (build only): keeping committed config/version = $(cat config/version)"
-            exit 0
-          fi
-          [[ "$tag" =~ ^v[0-9] ]] || { echo "::error::tag '$tag' must look like v1.0.0"; exit 1; }
-          printf '%s\n' "${tag#v}" > config/version
-          echo "stamped config/version = $(cat config/version) (from $tag)"
-
-      # The asset must be built from the commit the tag points at.
-      #
-      # A manual dispatch checks out the selected workflow ref but publishes
-      # under an arbitrary `inputs.tag`, and it never checked that the two
-      # agree. A dispatch of an old ref under a new tag produced an asset that
-      # claimed the tag's version but contained a DIFFERENT commit's code —
-      # and the panel's own version check cannot see that, because the stamp
-      # makes the binary claim the right version.
-      #
-      # So: the tag must already exist, and the checked-out HEAD must BE that
-      # tag. A tag that does not exist is refused rather than created on the
-      # fly — a release has to point at a commit someone chose.
-      - name: Verify the build matches the tag
-        env:
-          EVENT: ${{ github.event_name }}
-          INPUT_TAG: ${{ inputs.tag }}
-        run: |
-          set -euo pipefail
-          if [[ "$EVENT" == "workflow_dispatch" ]]; then tag="$INPUT_TAG"; else tag="$GITHUB_REF_NAME"; fi
-          tag="${tag//[[:space:]]/}"
-          if [[ -z "$tag" ]]; then
-            echo "::notice::build-only run: nothing to verify"
-            exit 0
-          fi
-
-          # A shallow checkout does not carry every tag, and a dispatch run
-          # checks out a branch, not the tag at all. Fetch the one tag this
-          # run is about before comparing anything.
-          if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-            git fetch --no-tags --depth=1 origin "refs/tags/$tag:refs/tags/$tag" \
-              || git fetch origin "refs/tags/$tag:refs/tags/$tag"
-          fi
-
-          if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-            echo "::error::tag '$tag' does not exist in this repository. Create and push the tag first."
-            exit 1
-          fi
-
-          tag_commit="$(git rev-list -n 1 "$tag")"
-          head_commit="$(git rev-parse HEAD)"
-          echo "::notice::tag '$tag' -> ${tag_commit:0:12}, HEAD -> ${head_commit:0:12}"
-          if [[ "$tag_commit" != "$head_commit" ]]; then
-            echo "::error::HEAD (${head_commit:0:12}) is not the commit tag '$tag' points at (${tag_commit:0:12})."
-            echo "::error::Building here would publish a binary that does not match its own tag."
-            exit 1
-          fi
-          echo "::notice::the build matches tag '$tag'"
-
-      - name: Build the panel (core + geo files + daemon bundle + binary)
-        env:
-          CC: ${{ matrix.cc }}
-        run: bash build.sh --arch ${{ matrix.arch }}
-
-      # A build that "succeeded" but produced no binary, or an HTML error page, must
-      # not reach the release. deploy.sh applies the same ELF check before installing.
-      #
-      # The embedded version is checked too: the stamp above writes the tag's
-      # version into config/version, and the binary must carry exactly that.
-      # Without this check a build that ignored the stamp would publish a
-      # binary the panel's own updater would then keep offering as an update.
-      - name: Verify the binary
-        env:
-          EVENT: ${{ github.event_name }}
-          INPUT_TAG: ${{ inputs.tag }}
-          ARCH: ${{ matrix.arch }}
-          FILE_TOKEN: ${{ matrix.file_token }}
-        run: |
-          set -euo pipefail
-          test -x "build/out/vpn-ui-$ARCH"
-          # ELF magic catches an HTML error page; the machine token makes sure
-          # the cross build really emitted THIS leg's architecture.
-          file "build/out/vpn-ui-$ARCH" | grep -q ELF
-          file "build/out/vpn-ui-$ARCH" | grep -q "$FILE_TOKEN"
-          ls -lh build/out/
-
-          if [[ "$EVENT" == "workflow_dispatch" ]]; then tag="$INPUT_TAG"; else tag="$GITHUB_REF_NAME"; fi
-          tag="${tag//[[:space:]]/}"
-          if [[ -z "$tag" ]]; then
-            echo "::notice::build-only run: no version to check"
-            exit 0
-          fi
-          embedded="$(cat config/version)"
-          expected="${tag#v}"
-          if [[ "$embedded" != "$expected" ]]; then
-            echo "::error::the built binary carries version '$embedded' but the tag says '$expected'"
-            exit 1
-          fi
-          echo "::notice::the binary carries version $embedded"
-
-      # Runs on a v* tag, or on a manual run whose "tag" box was filled in. Both get
-      # here through env vars rather than inline `${{ }}`, so a tag typed into the
-      # dispatch box can never be spliced into the shell as code.
-      - name: Publish the release asset
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          INPUT_TAG: ${{ inputs.tag }}
-          ARCH: ${{ matrix.arch }}
-        run: |
-          set -euo pipefail
-          if [[ "$EVENT" == "workflow_dispatch" ]]; then tag="$INPUT_TAG"; else tag="$GITHUB_REF_NAME"; fi
-          tag="${tag//[[:space:]]/}"
-          # The in-app updater strips a leading "v" before comparing versions, so the
-          # tag has to keep the v the rest of the project uses. Refuse anything else
-          # rather than publish a release the panel cannot parse.
-          [[ "$tag" =~ ^v[0-9] ]] || { echo "::error::tag '$tag' must look like v1.0.0"; exit 1; }
-          # The release must be PUBLISHED (not a draft) and marked LATEST, because
-          # both the in-panel updater and deploy.sh resolve
-          # releases/latest/download/<asset>. A draft is invisible to that URL, so
-          # a draft release looks exactly like "no release at all" to every
-          # operator — which is what the 2.8.7 update button reported.
-          #
-          # A release that already exists (a moved tag, a re-run of this workflow)
-          # is edited rather than created: it must end up published and latest too,
-          # or the updater keeps offering the PREVIOUS version.
-          # Every arch leg lands on the SAME release in parallel, so create/edit
-          # must tolerate the sibling that got there first; the upload itself is
-          # per-arch and cannot collide.
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --title "$tag" --generate-notes --draft=false --latest \
-              || gh release create "$tag" --title "$tag" --generate-notes --draft=false \
-              || true
-          fi
-          gh release edit "$tag" --draft=false --latest \
-            || gh release edit "$tag" --draft=false \
-            || true
-          gh release upload "$tag" "build/out/vpn-ui-$ARCH" --clobber
-          gh release view "$tag" --json assets --jq '.assets[].name' | grep -qx "vpn-ui-$ARCH" \
-            || { echo "::error::release $tag does not carry vpn-ui-$ARCH after upload"; exit 1; }
-
-          # The API is the authority on "latest", and the write is spelled out
-          # here because the CLI's --latest flag is recent: a release that is
-          # published but NOT the latest one still serves the PREVIOUS asset
-          # from releases/latest/download, which is the same invisible failure
-          # a draft causes.
-          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .id)"
-          # -F sends a real boolean for draft; -f sends the string the API wants
-          # for make_latest ("true", not true).
-          #
-          # Every arch leg PATCHes make_latest in parallel, and the API can
-          # conflict a sibling's PATCH or answer "latest" from before the
-          # last leg landed (v3.2.1: four legs uploaded their asset fine,
-          # then raced here and went red even though the release ended up
-          # complete and latest). Retry PATCH + verify a few times; only a
-          # release that never becomes latest is a real failure.
-          latest_ok=""
-          latest_tag=""
-          for attempt in 1 2 3 4 5 6; do
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
-              -F draft=false -f make_latest=true >/dev/null || true
-            latest_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name || true)"
-            if [ "$latest_tag" = "$tag" ]; then latest_ok=1; break; fi
-            sleep 10
-          done
-
-          # Verify the way the updater actually resolves the asset: the "latest"
-          # release must be THIS one, published, and carry the binary.
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
-            --jq '{tag: .tag_name, draft: .draft, prerelease: .prerelease, assets: [.assets[].name]}'
-          if [ -z "$latest_ok" ]; then
-            echo "::error::the latest release is '$latest_tag', not '$tag'; the updater would keep serving the old binary"
-            exit 1
-          fi
-          echo "published and latest: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
-
-      - name: Keep the binary as a workflow artifact (manual builds)
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+      # Frontend dist must be built BEFORE go build — Go's //go:embed
+      # all:dist directive in internal/web/web.go requires internal/web/dist/ to exist
+      # at compile time. internal/web/dist/ is .gitignored, so on a fresh CI
+      # checkout it doesn't exist until vite emits it.
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
         with:
-          name: vpn-ui-${{ matrix.arch }}
-          path: build/out/vpn-ui-${{ matrix.arch }}
+          node-version-file: .nvmrc
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend bundle
+        run: |
+          npm ci
+          npm run build
+        working-directory: frontend
+
+      - name: Build 3X-UI
+        run: |
+          CURL_RETRY="--retry 5 --retry-all-errors --retry-delay 3"
+          fetch() { wget -q --tries=5 --waitretry=10 --retry-on-http-error=429,500,502,503 "$@"; }
+          export CGO_ENABLED=1
+          export GOOS=linux
+          export GOARCH=${{ matrix.platform }}
+          # Use Bootlin prebuilt cross-toolchains (musl 1.2.5 in stable series)
+          case "${{ matrix.platform }}" in
+            amd64) BOOTLIN_ARCH="x86-64" ;;
+            arm64) BOOTLIN_ARCH="aarch64" ;;
+            armv7) BOOTLIN_ARCH="armv7-eabihf"; export GOARCH=arm GOARM=7 ;;
+            armv6) BOOTLIN_ARCH="armv6-eabihf"; export GOARCH=arm GOARM=6 ;;
+            armv5) BOOTLIN_ARCH="armv5-eabi"; export GOARCH=arm GOARM=5 ;;
+            386) BOOTLIN_ARCH="x86-i686" ;;
+            s390x) BOOTLIN_ARCH="s390x-z13" ;;
+          esac
+          echo "Resolving Bootlin musl toolchain for arch=$BOOTLIN_ARCH (platform=${{ matrix.platform }})"
+          TARBALL_BASE="https://toolchains.bootlin.com/downloads/releases/toolchains/$BOOTLIN_ARCH/tarballs/"
+          TARBALL_URL=$(curl -fsSL $CURL_RETRY "$TARBALL_BASE" | grep -oE "${BOOTLIN_ARCH}--musl--stable-[^\"]+\\.tar\\.xz" | sort -r | head -n1)
+          [ -z "$TARBALL_URL" ] && { echo "Failed to locate Bootlin musl toolchain for arch=$BOOTLIN_ARCH" >&2; exit 1; }
+          echo "Downloading: $TARBALL_URL"
+          cd /tmp
+          curl -fL -sS $CURL_RETRY -o "$(basename "$TARBALL_URL")" "$TARBALL_BASE/$TARBALL_URL"
+          tar -xf "$(basename "$TARBALL_URL")"
+          TOOLCHAIN_DIR=$(find . -maxdepth 1 -type d -name "${BOOTLIN_ARCH}--musl--stable-*" | head -n1)
+          export PATH="$(realpath "$TOOLCHAIN_DIR")/bin:$PATH"
+          export CC=$(realpath "$(find "$TOOLCHAIN_DIR/bin" -name '*-gcc.br_real' -type f -executable | head -n1)")
+          [ -z "$CC" ] && { echo "No gcc.br_real found in $TOOLCHAIN_DIR/bin" >&2; exit 1; }
+          cd -
+          # Stamp the commit into per-commit (dev channel) builds only; tagged
+          # stable releases stay unstamped so config.IsDevBuild() returns false.
+          LDFLAGS="-w -s -linkmode external -extldflags '-static'"
+          if [[ "$GITHUB_REF" != refs/tags/* ]]; then
+            LDFLAGS="$LDFLAGS -X github.com/mhsanaei/3x-ui/v3/internal/config.buildCommit=${GITHUB_SHA::8} -X github.com/mhsanaei/3x-ui/v3/internal/config.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          fi
+          go build -buildvcs=true -ldflags "$LDFLAGS" -o xui-release -v .
+          file xui-release
+          ldd xui-release || echo "Static binary confirmed"
+
+          mkdir x-ui
+          cp xui-release x-ui/
+          cp x-ui.service.debian x-ui/
+          cp x-ui.service.arch x-ui/
+          cp x-ui.service.rhel x-ui/
+          cp x-ui.sh x-ui/
+          mkdir -p x-ui/deploy/postgres-maintenance x-ui/scripts
+          cp deploy/postgres-maintenance/3x-ui-pg-maintenance.service x-ui/deploy/postgres-maintenance/
+          cp deploy/postgres-maintenance/3x-ui-pg-maintenance.timer x-ui/deploy/postgres-maintenance/
+          cp scripts/install-postgres-maintenance.sh x-ui/scripts/
+          mv x-ui/xui-release x-ui/x-ui
+          mkdir x-ui/bin
+          cd x-ui/bin
+
+          # Download dependencies
+          Xray_URL="https://github.com/XTLS/Xray-core/releases/download/v26.12.22/"
+          if [ "${{ matrix.platform }}" == "amd64" ]; then
+            fetch ${Xray_URL}Xray-linux-64.zip
+            unzip Xray-linux-64.zip
+            rm -f Xray-linux-64.zip
+          elif [ "${{ matrix.platform }}" == "arm64" ]; then
+            fetch ${Xray_URL}Xray-linux-arm64-v8a.zip
+            unzip Xray-linux-arm64-v8a.zip
+            rm -f Xray-linux-arm64-v8a.zip
+          elif [ "${{ matrix.platform }}" == "armv7" ]; then
+            fetch ${Xray_URL}Xray-linux-arm32-v7a.zip
+            unzip Xray-linux-arm32-v7a.zip
+            rm -f Xray-linux-arm32-v7a.zip
+          elif [ "${{ matrix.platform }}" == "armv6" ]; then
+            fetch ${Xray_URL}Xray-linux-arm32-v6.zip
+            unzip Xray-linux-arm32-v6.zip
+            rm -f Xray-linux-arm32-v6.zip
+          elif [ "${{ matrix.platform }}" == "386" ]; then
+            fetch ${Xray_URL}Xray-linux-32.zip
+            unzip Xray-linux-32.zip
+            rm -f Xray-linux-32.zip
+          elif [ "${{ matrix.platform }}" == "armv5" ]; then
+            fetch ${Xray_URL}Xray-linux-arm32-v5.zip
+            unzip Xray-linux-arm32-v5.zip
+            rm -f Xray-linux-arm32-v5.zip
+          elif [ "${{ matrix.platform }}" == "s390x" ]; then
+            fetch ${Xray_URL}Xray-linux-s390x.zip
+            unzip Xray-linux-s390x.zip
+            rm -f Xray-linux-s390x.zip
+          fi
+          rm -f geoip.dat geosite.dat
+          fetch https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat
+          fetch https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat
+          mv xray xray-linux-${{ matrix.platform }}
+          # mtg-multi (MTProto sidecar) ships prebuilt release binaries whose
+          # platform labels match our matrix, so download and unpack the matching
+          # archive. Only the platforms the fork publishes are packaged — the tag
+          # lookup lives inside that branch so unpackaged platforms (s390x) never
+          # depend on it. The tag comes from the release-page redirect on
+          # github.com — the host the downloads need anyway — because api.github.com
+          # has 503'd whole release runs while asset downloads kept working.
+          case "${{ matrix.platform }}" in
+            amd64|arm64|armv7|armv6|386)
+              MTG_MULTI_VER=$(curl -sf $CURL_RETRY -o /dev/null -w '%{redirect_url}' "https://github.com/mhsanaei/mtg-multi/releases/latest" | sed -n 's#.*/releases/tag/##p')
+              if [ -z "$MTG_MULTI_VER" ]; then echo "could not resolve the latest mtg-multi release tag"; exit 1; fi
+              MTG_PKG="mtg-multi-${MTG_MULTI_VER#v}-linux-${{ matrix.platform }}"
+              curl -sfLRO $CURL_RETRY "https://github.com/mhsanaei/mtg-multi/releases/download/${MTG_MULTI_VER}/${MTG_PKG}.tar.gz"
+              tar -xzf "${MTG_PKG}.tar.gz"
+              mv "${MTG_PKG}/mtg-multi" "mtg-linux-${{ matrix.platform }}"
+              rm -rf "${MTG_PKG}" "${MTG_PKG}.tar.gz"
+              ;;
+          esac
+          cd ../..
+
+      - name: Package
+        run: |
+          tar -zcvf x-ui-linux-${{ matrix.platform }}.tar.gz x-ui
+          sha256sum x-ui-linux-${{ matrix.platform }}.tar.gz > x-ui-linux-${{ matrix.platform }}.tar.gz.sha256
+
+      - name: Upload files to Artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: x-ui-linux-${{ matrix.platform }}
+          path: |
+            ./x-ui-linux-${{ matrix.platform }}.tar.gz
+            ./x-ui-linux-${{ matrix.platform }}.tar.gz.sha256
+
+      - name: Upload files to GH release
+        uses: svenstaro/upload-release-action@v2
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          tag: ${{ github.ref_name }}
+          file: x-ui-linux-${{ matrix.platform }}.tar.gz*
+          file_glob: true
+          overwrite: true
+          prerelease: true
+
+  # =================================
+  #  Windows Build
+  # =================================
+  build-windows:
+    name: Build for Windows
+    permissions:
+      contents: write
+    strategy:
+      matrix:
+        platform:
+          - amd64
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      # Frontend dist must be built BEFORE go build — see comment on the
+      # Linux job above. This step is identical except npm runs on the
+      # Windows runner here.
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend bundle
+        shell: pwsh
+        run: |
+          npm ci
+          npm run build
+        working-directory: frontend
+
+      - name: Install MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-sqlite3
+            mingw-w64-ucrt-x86_64-pkg-config
+
+      - name: Build 3X-UI for Windows (CGO)
+        shell: msys2 {0}
+        run: |
+          export PATH="/c/hostedtoolcache/windows/go/$(ls /c/hostedtoolcache/windows/go | sort -V | tail -n1)/x64/bin:$PATH"
+
+          export CGO_ENABLED=1
+          export GOOS=windows
+          export GOARCH=amd64
+          export CC=x86_64-w64-mingw32-gcc
+
+          which go
+          go version
+          gcc --version
+
+          # Version info + manifest resource: a bare stripped Go exe scores high on AV heuristics.
+          PANEL_VERSION=$(tr -d '[:space:]' < internal/config/version)
+          go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64 \
+            --product-version "$PANEL_VERSION" --file-version "$PANEL_VERSION"
+
+          # Stamp the commit into per-commit (dev channel) builds only.
+          LDFLAGS="-w -s"
+          if [[ "$GITHUB_REF" != refs/tags/* ]]; then
+            LDFLAGS="$LDFLAGS -X github.com/mhsanaei/3x-ui/v3/internal/config.buildCommit=${GITHUB_SHA:0:8} -X github.com/mhsanaei/3x-ui/v3/internal/config.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          fi
+          go build -buildvcs=true -ldflags "$LDFLAGS" -o xui-release.exe -v .
+
+      - name: Copy and download resources
+        shell: pwsh
+        run: |
+          $retry = @{ MaximumRetryCount = 5; RetryIntervalSec = 10 }
+          mkdir x-ui
+          Copy-Item xui-release.exe x-ui\3x-ui.exe
+          mkdir x-ui\bin
+          cd x-ui\bin
+
+          # Download Xray for Windows
+          $Xray_URL = "https://github.com/XTLS/Xray-core/releases/download/v26.12.22/"
+          Invoke-WebRequest @retry -Uri "${Xray_URL}Xray-windows-64.zip" -OutFile "Xray-windows-64.zip"
+          Expand-Archive -Path "Xray-windows-64.zip" -DestinationPath .
+          Remove-Item "Xray-windows-64.zip"
+          Remove-Item geoip.dat, geosite.dat -ErrorAction SilentlyContinue
+          Invoke-WebRequest @retry -Uri "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat" -OutFile "geoip.dat"
+          Invoke-WebRequest @retry -Uri "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat" -OutFile "geosite.dat"
+          Rename-Item xray.exe xray-windows-amd64.exe
+
+          # mtg-multi (MTProto sidecar) publishes a prebuilt Windows binary, so
+          # download and unpack it instead of compiling. The tag comes from the
+          # release-page redirect on github.com — not api.github.com, whose
+          # outages have failed release runs while asset downloads kept working.
+          $MTG_MULTI_VER = (curl.exe -sf --retry 5 --retry-all-errors --retry-delay 3 -o NUL -w '%{redirect_url}' "https://github.com/mhsanaei/mtg-multi/releases/latest") -replace '^.*/releases/tag/', ''
+          if (-not $MTG_MULTI_VER -or $MTG_MULTI_VER -notmatch '^v[\d.]+$') { throw "could not resolve the latest mtg-multi release tag" }
+          $MTG_PKG = "mtg-multi-$($MTG_MULTI_VER.TrimStart('v'))-windows-amd64"
+          curl.exe -sfLRO --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/mhsanaei/mtg-multi/releases/download/$MTG_MULTI_VER/$MTG_PKG.zip"
+          Expand-Archive -Path "$MTG_PKG.zip" -DestinationPath "mtg-tmp" -Force
+          Move-Item "mtg-tmp/$MTG_PKG/mtg-multi.exe" "mtg-windows-amd64.exe"
+          Remove-Item -Recurse -Force "mtg-tmp", "$MTG_PKG.zip"
+
+          cd ..
+          Copy-Item -Path ..\windows_files\* -Destination . -Recurse
+          cd ..
+
+      - name: Package to Zip
+        shell: pwsh
+        run: |
+          Compress-Archive -Path .\x-ui -DestinationPath "x-ui-windows-amd64.zip"
+          $hash = (Get-FileHash x-ui-windows-amd64.zip -Algorithm SHA256).Hash.ToLower()
+          [IO.File]::WriteAllText("$PWD\x-ui-windows-amd64.zip.sha256", "$hash  x-ui-windows-amd64.zip`n")
+
+      - name: Upload files to Artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: x-ui-windows-amd64
+          path: |
+            ./x-ui-windows-amd64.zip
+            ./x-ui-windows-amd64.zip.sha256
+
+      - name: Upload files to GH release
+        uses: svenstaro/upload-release-action@v2
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          tag: ${{ github.ref_name }}
+          file: x-ui-windows-amd64.zip*
+          file_glob: true
+          overwrite: true
+          prerelease: true
+
+  # =================================
+  #  Rolling dev channel (per-commit)
+  # =================================
+  # Publishes/overwrites the build artifacts to a single fixed-tag pre-release
+  # `dev-latest`, force-moved to the new commit on every push to main. The panel's
+  # "Dev" update channel installs from this tag. `--latest=false` is load-bearing:
+  # it keeps releases/latest pointing at the real stable tag, so the stable
+  # channel is unaffected.
+  publish-dev:
+    name: Publish rolling dev release
+    needs: [build, build-windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # Serialize racing pushes; never cancel an in-flight upload, or the dev
+    # release could be left with a partial asset set.
+    concurrency:
+      group: dev-release
+      cancel-in-progress: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: dev-artifacts
+          merge-multiple: true
+
+      - name: Publish dev-latest pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -e
+          retry() {
+            for i in 1 2 3 4 5; do
+              "$@" && return 0
+              echo "attempt $i failed: ${*:1:3}" >&2
+              sleep $((i * 5))
+            done
+            return 1
+          }
+          short="${COMMIT::8}"
+          notes="Rolling development build — installs via the panel's Dev update channel.
+
+          commit=${COMMIT}
+          built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+          Automated per-commit build from main. Not a stable release."
+
+          # Force-move the dev-latest tag to this commit so the release tracks it.
+          git tag -f dev-latest "${COMMIT}"
+          retry git push -f origin refs/tags/dev-latest
+
+          # The release exists on every run but the first; edit-first avoids an
+          # existence probe that can 503 and mis-route into create (422).
+          if ! retry gh release edit dev-latest --prerelease --latest=false \
+              --title "Dev build ${short}" --notes "${notes}"; then
+            retry gh release create dev-latest --prerelease --latest=false \
+              --target "${COMMIT}" --title "Dev build ${short}" --notes "${notes}"
+          fi
+
+          retry gh release upload dev-latest dev-artifacts/*.tar.gz dev-artifacts/*.zip dev-artifacts/*.sha256 --clobber

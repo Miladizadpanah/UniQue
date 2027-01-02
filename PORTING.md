@@ -171,9 +171,10 @@ Only `github.com`, `codeload.github.com`, `api.github.com`,
   recorded), full mechanical + design rebrand (emerald UQ identity), Go module
   mirrors set up (wintun mirror hash-verified), `node_wire.pb.go` regenerated,
   PORTING.md created. Verified green: `go build ./...`, `go vet ./...`,
-  `go test ./...` (full suite; one initial failure was a port clash with the
-  live preview, passes with the panel stopped), frontend `build` +
-  `typecheck` + `oxlint` (0 errors), vitest `unit` + `components` projects.
+  `go test ./...` — **69 packages ok, 0 failures** (run with the panel
+  stopped; a live preview clashes on default ports 2053/2096), frontend
+  `build` + `typecheck` + `oxlint` (0 errors), vitest `unit` + `components`:
+  **316 files / 3395 tests passed** (browser-story project runs in CI only).
   Panel boots and serves the rebranded login/panel (preview creds admin/admin
   via `uq-ui setting`). Next: Tier 1 protocols (L2TP/IPsec + SSTP) onto the
   new-base system-protocol pattern.
